@@ -1,0 +1,369 @@
+# PCB Kart Analiz Arayüzü: Şartname (SPEC)
+
+Bu belge, bir elektronik kartın netlist'ini ve datasheet'lerini analiz edip test amaçlı bilgi JSON'u üreten masaüstü uygulamasının tam tanımıdır. Claude Code bu belgeyi uygulamanın tek doğru kaynağı olarak kullanır. Belirsiz bir nokta olursa varsayım yapmadan önce kullanıcıya sorar.
+
+---
+
+## 1. Amaç
+
+Girdi: `netlist.json` + datasheet JSON klasörü.
+Çıktı: Kartı tam anlamıyla anlatan **kart bilgi JSON'u**. Bu JSON daha sonra şu işler için kullanılacak:
+- test arıza analizi
+- yeni test tasarımı
+- kullanıcı bilgilendirme
+
+Bakış açısı: **elektrik-elektronik kart test tasarım uzmanı**.
+
+Temel zorluk: Netlist ve datasheet'lerin tamamı modelin token limitine (256k / 512k) sığmaz ve çok uzun bağlamda ayrıntılar kaçar. Çözüm: **bilgiyi kodla ön işleyip, modellere fonksiyonel blok bazında parça parça vermek.**
+
+---
+
+## 2. Güvenlik ve çalışma kuralları (ÖNEMLİ)
+
+1. Gerçek netlist ve datasheet'ler gizlidir. Analiz sırasında veri **yalnızca kullanıcının girdiği şirket içi API adreslerine** gider. Başka hiçbir yere (telemetri, log servisi, harici API) veri gönderilmez.
+2. Claude Code geliştirme sırasında gerçek `netlist.json` ve datasheet dosyalarını **Read ile açmaz, cat/head ile yazdırmaz**. Gerçek dosyaların yapısını öğrenmek için `tools/inspect_netlist.py` çalıştırılır. Bu script yalnızca anahtar adları, eleman sayıları, alan tipleri ve en fazla 1-2 maskelenmiş örnek yazar. Claude Code yalnızca bu özeti okur.
+3. Geliştirme ve testler **sentetik veriyle** yapılır (`tests/fixtures/`). Sahte bir OpenAI uyumlu sunucu (`tests/mock_llm_server.py`) ile test edilir.
+4. API anahtarları dosyaya düz metin yazılmaz. İşletim sistemi anahtar deposu (`keyring`) kullanılır. Anahtar yoksa ortam değişkeni, o da yoksa oturumluk bellek.
+5. Loglara ham netlist veya model istemi tamamının yazılması varsayılan olarak kapalıdır. Hata ayıklama modu ayrı bir ayardır.
+6. Veri kaynağı olarak bilinmeyen alan veya kayıp bilgi için **uydurma yapılmaz**. Bilinmeyen `null` olur ve `uncertainties` listesine yazılır.
+
+---
+
+## 3. Teknoloji
+
+- Python 3.11+
+- Arayüz: PySide6 (masaüstü)
+- HTTP: `httpx` (SSL doğrulama kapatılabilir/özel CA verilebilir, zaman aşımı ayarlı)
+- Doğrulama: `jsonschema` veya `pydantic`
+- Grafik: `networkx` (bağlantı grafiği ve blok ayırma)
+- Test: `pytest`
+- Paket: `pyproject.toml`, kurulum `pip install -e .`
+
+Önerilen yapı:
+
+```
+pcb_analyzer/
+  CLAUDE.md
+  SPEC.md
+  pyproject.toml
+  tools/inspect_netlist.py
+  src/pcb_analyzer/
+    config.py            # model ayarları, eşikler, regex listeleri
+    netlist/loader.py    # parse + iç tutarlılık kontrolü
+    netlist/graph.py     # networkx grafiği
+    datasheets/loader.py # klasör tarama + MPN eşleştirme
+    rails.py             # besleme/ground tespiti
+    blocks.py            # fonksiyonel blok ayırma
+    discrepancy.py       # datasheet <-> netlist uyumsuzluk tespiti
+    tokens.py            # token tahmini + kalibrasyon
+    llm/client.py        # OpenAI uyumlu istemci, retry, usage okuma
+    llm/prompts.py       # üretici ve hakem istemleri
+    pipeline/produce.py  # üretim aşaması
+    pipeline/judge.py    # çapraz skorlama
+    pipeline/validate.py # kod ile doğrulama skoru
+    pipeline/merge.py    # merged_best.json
+    pipeline/summary.py  # kart özeti
+    schema/board_info.schema.json
+    ui/                  # PySide6 pencereleri
+  tests/
+    fixtures/
+    mock_llm_server.py
+```
+
+---
+
+## 4. Girdi formatları
+
+Gerçek dosyalar henüz görülmedi. Aşağıdakiler kullanıcının gönderdiği **örnek parçalardan** çıkarıldı. `tools/inspect_netlist.py` ile gerçek yapı doğrulanmalı, farklıysa kullanıcıya sorulup bu bölüm güncellenmeli.
+
+### 4.1 netlist.json
+
+```json
+{
+  "components": [
+    {
+      "refdes": "ASW101",
+      "part_number": "15648524",
+      "manufacturer_pn": "DG449DS-T1-E3",
+      "type": "Analog-Switch",
+      "manufacturer": "VISHAY",
+      "description": "ASW(SING,SPDT,155NS)",
+      "populated": true,
+      "pins": [ { "pin": "3", "net": "GROUND", "pintype": "power_in" }, { "pin": "1", "net": "/N$13935" } ]
+    },
+    {
+      "refdes": "R4", "type": "Resistor", "populated": false,
+      "dnp_note": "BOM durum kolonu: dizili değil",
+      "pins": [ { "pin": "1", "net": "/TIA_A_IN_CONTROL", "pintype": "passive" } ]
+    }
+  ],
+  "nets": [
+    { "name": "/-5V", "class": "power", "connections": [ { "refdes": "FB202", "pin": "1" } ] }
+  ]
+}
+```
+
+Notlar:
+- Bağlantı bilgisi iki yerde var (`components[].pins` ve `nets[].connections`). Loader ikisini çapraz kontrol eder, tutarsızlıkları `netlist_issues` olarak raporlar.
+- `populated: false` olan parçalar (DNP) bağlantı grafiğinden çıkarılır, ama bileşen listesinde kalır ve `dnp_impact` için kullanılır.
+- Pasiflerde değer alanı (10k, 100nF) olabilir. Alan adı gerçek dosyadan doğrulanacak.
+- `/N$13935` gibi otomatik net adları tek başına anlam taşımaz, anlamı komşu parçalardan çıkarılır.
+- Konnektör ve test noktaları netlist'te vardır (refdes önekleri ve `type` alanından tanınır, liste ayarlanabilir).
+
+### 4.2 Datasheet JSON (parça başına bir dosya)
+
+Dosya adı ve içindeki `"Parça numarası (MPN)"` alanı netlist'teki `manufacturer_pn` ile eşleşir. Yapı (Türkçe anahtarlar):
+- `"1. TEMEL BİLGİLER"`: üretici, MPN, tip, ürün ailesi, tanım
+- `"2. NE İŞE YARAR?"`: açıklama
+- `"3. TEKNİK ÖZELLİKLER"`: besleme, lojik seviyeler, zamanlar, sıcaklık vb. (alan seti parçaya göre değişir, bazı değerler `"Datasheet'te bulunmuyor"`)
+- `"4. PINLER VE PIN FONKSİYONLARI"`: liste; her eleman `Pin numarası`, `Pin adı`, `Görevi`, `Elektriksel karakteristiği`, `Bağlantı şekli`, `Önemli diğer elektriksel ayrıntılar`
+
+**Datasheet JSON'ları mutlak doğru kabul edilmez.** Bunlar muhtemelen PDF'ten bir AI ile üretildi. Kanıt: DG449 JSON'unda parça SPST, pin 6 ve 8 "NC (bağlantısız)" denmiş, ama netlist'te parça `SPDT` ve pin 6'ya bir kontrol sinyali bağlı. "NC" büyük olasılıkla "Normally Closed" demek. Böyle durumlar `discrepancies` olarak işaretlenir ve modele iki kaynak da gösterilir.
+
+Eşleşme kuralları: büyük/küçük harf ve sonek farkını (`-T1-E3`, bant/makara kodları) normalize ederek eşleştir. Eşleşmeyen parçalar `datasheet_status: "missing"` olur. Bu parçalar yalnızca tip, değer ve bağlantılarla analiz edilir.
+
+---
+
+## 5. İş akışı (pipeline)
+
+### Adım 0. Yükleme ve iç kontrol
+Netlist'i yükle, iki bağlantı kaynağını çapraz kontrol et, DNP parçaları ayır, datasheet'leri tara ve eşleştir. Özet göster: bileşen sayısı, DNP sayısı, eşleşen/eşleşmeyen datasheet sayısı.
+
+### Adım 1. Besleme ve ground onayı (kullanıcı adımı)
+Analiz başlamadan önce kullanıcıya liste gösterilir. Hiçbir model çağrılmadan önce bu adım tamamlanır.
+
+**Aday tespiti (modelsiz):**
+1. İsimden (regex). Net adındaki hiyerarşi öneki (`/`, `/BLOK/`) ve büyük/küçük harf yok sayılır, desenler tam eşleşme için sabitlenir.
+   - Pozitif besleme: `VCC`, `VDD`, `AVDD`, `DVDD`, `VBAT`, `VBUS`, `VIN`, `+5V`, `5V`, `3V3`, `1V8`, `+3.3V`, `12V`, `V+` (sonek `_A`, `_FILT` olabilir)
+   - Negatif besleme: `-5V`, `-12V`, `VEE`, `VNEG`, `V-`
+   - Ground: `GND`, `GROUND`, `AGND`, `DGND`, `PGND`, `SGND`, `VSS`, `AVSS`, `CHASSIS`, `EARTH`, `0V`
+   - `VREF` gibi belirsiz adlar "olası" etiketlenir. `TIA_GAIN_SELECT_IN` içindeki "IN" besleme sayılmaz.
+   - Desen listesi arayüzden düzenlenebilir (örn. `PWR_3P3` eklenebilir).
+2. Pin bilgisinden: netlist `pintype: power_in` ve datasheet pin adı (V+, V-, VCC, GND vb.).
+3. Net sayımı: bir net için sayı = o net'e bağlı **benzersiz entegre sayısı**. Direnç, kondansatör, ferrit, diyot, test noktası, konnektör ve DNP parçalar sayılmaz. Entegre tanıma sırası: (a) netlist `type` alanı (Analog-Switch, Op-Amp, Regulator...), (b) datasheet'i bulunan parçalar entegre sayılır, (c) pasif türleri/önekleri (R, C, L, FB, D, TP, J) hariç. Pasif listesi ayarlanabilir.
+
+**Listeye giriş ve varsayılan işaret:**
+- Regex ile eşleşen net: entegre sayısından bağımsız listeye girer, **varsayılan işaretli**.
+- Regex'e uymayıp 3'ten fazla entegreye giden net (eşik ayarlanabilir): listeye girer, **varsayılan işaretsiz** (aday).
+- Hiçbir kurala uymayan ama bir entegrenin besleme/ground pinine bağlı net: "Elenenler" katlanır bölümünde, işaretsiz.
+- İsim ile pin bilgisi çelişirse (adı `GND` ama bir IC'nin V+ pinine bağlı) satır uyarı simgesiyle gösterilir.
+
+**Liste sütunları:** onay kutusu, net adı, entegre sayısı, bağlı IC pinleri (`ASW101.4, OP102.7`), tür (pozitif besleme / negatif besleme / ground / rail değil), gerilim, tespit kaynağı, uyarı.
+Kullanıcı türü ve gerilimi değiştirebilir, ground'u analog/dijital/şasi diye ayırabilir, listede olmayan bir net'i elle ekleyebilir.
+
+Sonuç `verified_rails` olarak kaydedilir ve tüm modellerin istemine "kullanıcı doğrulamış gerçek" olarak eklenir. Kullanıcının yaptığı değişiklikler loga yazılır.
+
+### Adım 2. Blok ayırma (modelsiz)
+Bloklar kodla çıkarılır, modeller blok sınırlarını belirlemez. Böylece üç modelin çıktıları blok bazında değiştirilebilir.
+
+Önerilen algoritma:
+1. Bağlantı grafiğini kur, DNP parçaları ve **verified_rails'teki tüm net'leri çıkar** (aksi halde her şey GROUND üzerinden tek blok olur).
+2. Kalan sinyal net'leri üzerinden bağlı bileşen kümelerini bul.
+3. Çok büyük kümeleri entegre merkezlerine göre böl (örn. her aktif entegre ve ona bağlı pasifler, aralarındaki net'ler blok arayüzü olur).
+4. Çok küçük kümeleri komşu bloğa birleştir.
+5. Konnektörleri ve test noktalarını ilgili bloğa ata, ortak olanları ayrı "arayüz" bloğuna koy.
+6. Her blok için: bileşen listesi, kullanılan raylar, giren/çıkan/kontrol net'leri (blok arayüzü).
+7. Blok boyutu (tahmini token), en küçük model penceresine ve girdi bütçesine göre sınırlandırılır.
+
+Blok sınırlarının doğruluğu önemlidir. Sonucu kullanıcıya göstermek için basit bir blok önizleme ekranı (blok listesi + bileşenler) eklenir.
+
+### Adım 3. Uyumsuzluk raporu (modelsiz)
+Her datasheet'li parça için kod şunları kontrol eder:
+- Datasheet pin adı besleme/ground ise netlist'te besleme/ground'a bağlı mı (polarite dahil)?
+- "NC / bağlantısız" denen pinde sinyal var mı?
+- Pin sayısı eşleşiyor mu? Netlist `description` ile datasheet tipi uyuyor mu (SPDT/SPST gibi)?
+- Netlist'te beslemesi olmayan IC, kontrol pini boşta (floating) olan IC.
+- Besleme gerilimi, datasheet'in izin verdiği aralığın dışında mı?
+- Lojik pin sürücüsü ile datasheet'in HIGH/LOW eşikleri uyuyor mu (yalnızca belirli olduğunda)?
+
+Her uyumsuzluk bir `discrepancy` kaydı olur (id, refdes, tür, datasheet iddiası, netlist kanıtı). Karar alanları boş bırakılır, modeller doldurur.
+
+### Adım 4. Üretim (3 model, her biri ayrı JSON)
+- Hangi modellerin çalışacağı baştan seçilir (2 veya 3). **2 model seçilirse üçüncü model hiç çağrılmaz.**
+- Her model, her blok için aynı girdiyle çalışır: blok bağlantı özeti, ilgili datasheet'ler, uyumsuzluklar, verified_rails.
+- Model yalnızca yorum alanlarını yazar: `function`, `summary`, `signal_flow`, `claims`, bileşen `role`/`key_specs`/`expected_operation`, uyumsuzluk kararı, `test_knowledge`, `fault_hints`. **Bağlantı verisini (pin-net) yeniden yazmaz.** Bu çıktı token'ını azaltır ve uydurma riskini düşürür.
+- Her model kendi tam çıktısını verir: `model1.json`, `model2.json`, `model3.json`. Bunlar sonradan değiştirilmez.
+- Modellerin çıktı limiti küçük olabileceği için blok bazlı çağrı yapılır, bir blok için de çıktı kesilirse devam turu yapılır.
+- Şemaya uymayan çıktı reddedilir ve modele hata mesajıyla düzeltme turu verilir (en fazla N deneme).
+- Paralel çalıştırma (modeller arası), her model için hız sınırı/yeniden deneme ayarı.
+
+### Adım 5. Çapraz skorlama
+- 3 model: her model diğer ikisini skorlar (1→2,3 / 2→1,3 / 3→1,2). Kimse kendi çıktısını skorlamaz.
+- 2 model: ikisi birbirini skorlar, her adayın tek skoru olur. Bu skorlar "düşük güvenli" işaretlenir.
+- Skorlama **blok bazındadır**. Hakem; blok girdisini (netlist parçası, datasheet'ler, uyumsuzluklar) ve iki adayın bloğunu görür.
+- **Kör değerlendirme:** adaylar "Aday A / Aday B" olarak verilir, model adı gizlenir, sıra her seferinde rastgele.
+- Kriterler (0-10, ağırlıklar arayüzden ayarlanır, varsayılanlar yanda):
+  - refdes/pin/net doğruluğu, uydurma yok (30)
+  - datasheet'in doğru kullanımı (15)
+  - uyumsuzlukların fark edilip gerekçeli karara bağlanması (20)
+  - kapsam (10)
+  - test mühendisi için kullanışlılık (15)
+  - geçerli JSON/şema uyumu (10)
+- Hakem her puan için kanıt yazar (hangi refdes, hangi hata).
+- **Kod doğrulama skoru (modelsiz):** adayın bahsettiği refdes/pin/net netlist'te var mı, iddia edilen bağlantı gerçek mi, JSON şemaya uyuyor mu, her iddiada `refs` var mı.
+- **Nihai blok skoru** = %70 hakem ortalaması + %30 kod doğrulama skoru (oran ayarlanabilir). Beraberlikte kod doğrulama skoru belirleyicidir.
+- İki hakemin aynı adaya skor farkı eşiği (varsayılan 3 puan) aşarsa blok **tartışmalı** işaretlenir.
+
+### Adım 6. Birleştirme: `merged_best.json`
+- Her bloğun en yüksek nihai skorlu versiyonu alınır. Blok kimlikleri ve arayüzleri kodla sabit olduğundan değiştirilebilir.
+- Her blokta `source_model` ve `block_score` yazılır, `meta.source_model_map` dolar.
+- **Kod tutarlılık kontrolü:** her refdes tam bir kez geçiyor mu, tüm net'ler bir bloğa bağlı mı, bloklar arası arayüz iddiaları birbirini tutuyor mu. Çelişkiler loga yazılır, ilgili blok işaretlenir.
+- İki modelde seçilmeyen model bu aşamada da çalışmaz.
+
+### Adım 7. Kart özeti
+- Birleştirmeden **sonra** yazılır. Yazan model: varsayılan genel skoru en yüksek model, arayüzden değiştirilebilir.
+- Girdi: birleştirilmiş blok özetleri, güç mimarisi, blok arayüzleri, uyumsuzluklar. Ham netlist'e dönülmez.
+- İki seviye: `executive` (2-4 cümle) ve `technical` (ayrıntılı). Ayrıca güç mimarisi, sinyal zinciri, arayüzler, test değerlendirmesi, riskler.
+- Kod doğrulaması: anlatılan refdes ve bloklar gerçekten var mı, her iddia bir bloğa/refdes'e bağlı mı. **İkinci model kontrolü yoktur.**
+- Her modelin kendi JSON'undaki `board_summary` de saklanır. Logda birleştirilmiş özetle farkları kısaca yorumlanır.
+
+### Adım 8. Log ve karar
+- `scoring_log.md`: okunabilir yorum. Kim kimi değerlendirdi, hangi kriterde kaç puan, kanıtlar, modellerin ayrıştığı noktalar, tartışmalı bloklar, kullanıcının ray değişiklikleri, nihai karar gerekçesi.
+- `scoring_log.json`: aynı bilgi makine okunabilir.
+- Logun sonunda **"tek model kazananı" ile "birleştirilmiş JSON" arasındaki skor farkı** yazılır. Kullanıcı hangisine güveneceğine karar verir.
+- Tüm JSON seviyesinde kazanan (en yüksek ortalama) de belirtilir.
+
+---
+
+## 6. Token yönetimi
+
+- Her model için ayarlar: bağlam penceresi, maks. çıktı token'ı (varsayılan 8k), girdi bütçesi oranı (varsayılan pencerenin %50-60'ı).
+- Blok boyutu, çalışan modeller arasındaki **en küçük** pencereye göre sabitlenir (aynı bloğu üç model de aynı girdiyle görmeli). Alternatif olarak her modele göre ayrı boyut verilmez, çünkü skorlama için aynı girdi gerekir.
+- Token tahmini başlangıçta muhafazakâr: JSON'da yaklaşık 3 karakter = 1 token. API cevabındaki `usage` bilgisiyle otomatik kalibre edilir.
+- Datasheet JSON'ları bloğa eklenirken tekrarlanan parça türü için bir kez eklenir (aynı MPN için tek kopya). Gereksiz alanlar ("Datasheet'te bulunmuyor") ayıklanır.
+- Bir blok yine de sığmazsa daha küçük bloklara bölünür.
+
+---
+
+## 7. Model ayarları (arayüzden girilir, 3 adet)
+
+Her model için: görünen ad (model1/2/3), API URL, model adı, API anahtarı, zaman aşımı, bağlam penceresi, maks. çıktı token'ı, sıcaklık (varsayılan düşük, örn. 0.1), SSL doğrulama (açık/kapalı/özel CA dosyası), kullanılsın/kullanılmasın seçimi, rol seçimleri (üretici, hakem, özet yazarı).
+
+- Varsayılan API formatı: OpenAI uyumlu `/v1/chat/completions`. Farklıysa `llm/client.py` içinde adapter eklenir.
+- "Bağlantıyı test et" düğmesi. Cevaptaki `usage` bilgisi okunur.
+- JSON çıktısı için model destekliyorsa `response_format` kullanılır, desteklemiyorsa istem içinde şema + "yalnızca JSON" talimatı ve ayrıştırma/onarma.
+- Ayarlar yerel bir yapılandırma dosyasında saklanır (anahtar hariç).
+
+---
+
+## 8. Çıktı JSON şeması
+
+Üç modele de aynı şema verilir. Anahtarlar İngilizce, değerler (özet, gerekçe, yorum) Türkçe.
+
+Üst düzey: `schema_version`, `meta`, `board_summary`, `verified_rails`, `blocks`, `components`, `discrepancies`, `test_knowledge`, `uncertainties`.
+
+**Kod doldurur:** `meta`, `verified_rails`, blok kimliği/bileşen listesi/raylar/arayüzler, bileşenlerin pin-net listesi, `datasheet_status`, uyumsuzluk kayıtlarının kanıt alanları.
+**Model doldurur:** `function`, `summary`, `signal_flow`, `claims`, `role`, `key_specs`, `expected_operation`, `model_decision`/`reasoning`/`confidence`/`severity`, `test_knowledge`, `board_summary`.
+
+```json
+{
+  "schema_version": "1.0",
+  "meta": {
+    "generated_at": "", "netlist_file": "", "netlist_hash": "sha256:...",
+    "datasheet_count": 0, "component_count": 0, "dnp_count": 0,
+    "model": { "id": "model2", "name": "", "role": "producer" },
+    "source_model_map": {}
+  },
+  "board_summary": {
+    "written_by": "", "executive": "", "technical": "", "power_architecture": "",
+    "signal_chain": "", "interfaces": "", "test_considerations": "", "risks": "",
+    "code_validation": { "unknown_refdes": [], "unlinked_claims": 0, "passed": true }
+  },
+  "verified_rails": [
+    { "net": "/-5V", "type": "negative_supply", "nominal_voltage": -5.0, "ground_kind": null,
+      "ic_count": 6, "ic_pins": ["ASW101.7"], "detected_by": ["name_regex", "pintype"],
+      "user_confirmed": true, "user_changed": false, "warning": null }
+  ],
+  "blocks": [
+    { "block_id": "B03", "name": "", "function": "", "components": [], "supply_rails": [], "ground": [],
+      "interfaces": { "inputs": [{"net": "", "from_block": "", "kind": "analog"}],
+                      "outputs": [{"net": "", "to_block": "", "kind": "analog"}],
+                      "control": [{"net": "", "from": "", "kind": "digital"}] },
+      "summary": "", "signal_flow": "",
+      "claims": [ { "text": "", "basis": "netlist|datasheet|inferred", "refs": [], "confidence": "low|medium|high" } ],
+      "source_model": null, "block_score": null }
+  ],
+  "components": [
+    { "refdes": "ASW101", "block_id": "B03", "type": "", "mpn": "", "value": null, "populated": true,
+      "datasheet_status": "found|missing", "role": "",
+      "pins": [ { "pin": "7", "net": "/-5V", "pintype": null, "datasheet_name": "V+",
+                  "datasheet_function": "", "effective_function": "",
+                  "function_source": "model_decision", "discrepancy_id": "D012" } ],
+      "key_specs": {}, "expected_operation": "", "confidence": "low|medium|high" }
+  ],
+  "discrepancies": [
+    { "id": "D012", "refdes": "", "kind": "pin_function_mismatch", "datasheet_claim": "",
+      "netlist_evidence": "", "model_decision": "netlist_trusted|datasheet_trusted|unresolved",
+      "reasoning": "", "confidence": "", "needs_human_check": true, "severity": "low|medium|high" }
+  ],
+  "test_knowledge": {
+    "power_tree": [ { "rail": "", "source": "", "feeds_blocks": [], "expected_voltage": 5.0, "tolerance": "" } ],
+    "test_points": [ { "refdes": "", "net": "", "block_id": "", "accessible": true } ],
+    "inaccessible_critical_nets": [ { "net": "", "reason": "", "block_id": "" } ],
+    "expected_measurements": [ { "net": "", "condition": "", "expected": "", "basis": "" } ],
+    "fault_hints": [ { "block_id": "", "symptom": "", "possible_causes": [], "check_order": [], "basis": "inferred" } ],
+    "dnp_impact": [ { "refdes": "", "effect": "" } ]
+  },
+  "uncertainties": []
+}
+```
+
+Kurallar:
+- `fault_hints` ilk sürümde üretilir ama her zaman `basis: "inferred"` etiketlidir.
+- `uncertainties` tek yerde toplar: datasheet'i olmayan parçalar, çözülmemiş uyumsuzluklar, tartışmalı bloklar, düşük güvenli seçimler.
+- Büyük kartlarda `components` ve `test_knowledge` blok bazında ayrı dosyalara bölünebilir (arıza analizi aracı yalnızca ilgili bloğu yükler).
+- Şemanın makine okunur hali `schema/board_info.schema.json` dosyasında tutulur, doğrulama bununla yapılır.
+
+Skor logu şeması (`scoring_log.json`): `mode`, `rounds[]` (block_id, candidate, judge, scores, code_validation_score, comment, evidence, low_confidence), `block_results[]` (block_id, winner, avg_score, disputed), `overall_winner`, `merged_vs_best_single`, `user_rail_edits`, `decision_comment`.
+
+Çıktı dosyaları: `model1.json`, `model2.json`, `model3.json`, `merged_best.json`, `scoring_log.md`, `scoring_log.json`.
+
+---
+
+## 9. Arayüz
+
+Adım adım ilerleyen pencereler:
+1. **Ayarlar:** 3 model (bölüm 7), eşikler (varsayılan 3 entegre, token bütçesi oranı, skor farkı eşiği, skor ağırlıkları, hibrit oran), regex ve pasif listesi.
+2. **Girdi:** netlist dosyası ve datasheet klasörü seçimi, yükleme özeti, eşleşmeyen datasheet listesi.
+3. **Ray onayı:** bölüm 5 Adım 1 listesi.
+4. **Blok önizleme:** kodla çıkan bloklar, bileşen sayıları, tahmini token.
+5. **Çalıştırma:** hangi modeller çalışacak (2/3 seçimi), ilerleme (blok/model bazında), tahmini ve gerçek token kullanımı, iptal/devam etme. Uzun işlerde ilerleme diske kaydedilir, uygulama kapanırsa kaldığı yerden devam eder.
+6. **Sonuç:** skor tablosu, tartışmalı bloklar, kazanan, birleştirilmiş JSON ile tek model kazananının karşılaştırması, log görüntüleme, dosyaları dışa aktarma.
+
+UI iş parçacıklarında çalışır (arayüz donmaz), tüm ağ çağrıları arka planda.
+
+---
+
+## 10. Test stratejisi
+
+- Küçük sentetik kart (30-50 parça: regülatör, op-amp, analog anahtar, pasifler, konnektör, test noktaları, birkaç DNP) ve sahte datasheet JSON'ları. İçine bilerek uyumsuzluk koy (SPST/SPDT, yanlış polarite, NC pininde sinyal).
+- Sentetik **büyük** kart üreticisi (binlerce parça) ile blok ayırma ve token bütçesi testi.
+- `mock_llm_server.py`: OpenAI uyumlu, iyi/kötü/bozuk JSON/kesilmiş çıktı/zaman aşımı senaryoları, farklı `usage` değerleri.
+- Birim testleri: loader tutarlılığı, MPN eşleştirme, regex ray tespiti, entegre sayımı, blok ayırma, uyumsuzluk tespiti, skor hesabı (hibrit, beraberlik, 2 model modu), birleştirme tutarlılık kontrolü, şema doğrulama.
+- Uçtan uca test: mock sunucularla tüm pipeline.
+
+---
+
+## 11. Uygulama sırası (aşamalar)
+
+Her aşama sonunda testler çalıştırılır, kullanıcıya kısa özet verilir ve sonraki aşamaya geçmeden onay beklenir.
+
+1. **İskelet + `tools/inspect_netlist.py`**: kullanıcı gerçek netlist'te çalıştırıp yapı özetini yapıştırır. Bu özetle bölüm 4 doğrulanır.
+2. Netlist/datasheet loader, MPN eşleştirme, bağlantı grafiği, sentetik fixture'lar.
+3. Ray tespiti + ray onay ekranı.
+4. Blok ayırma + önizleme + token tahmini.
+5. Uyumsuzluk raporu.
+6. LLM istemcisi, ayarlar ekranı, mock sunucu, bağlantı testi.
+7. Üretim aşaması (istemler, şema doğrulama, düzeltme turları, ilerleme kaydı).
+8. Kod doğrulama skoru + çapraz skorlama + log.
+9. Birleştirme + tutarlılık kontrolü + kart özeti.
+10. Sonuç ekranı, dışa aktarma, uçtan uca test, paketleme (`pip install`) ve kullanım kılavuzu.
+
+---
+
+## 12. Henüz netleşmemiş noktalar (varsayılanlarla ilerle, kullanıcıya bildir)
+
+- Gerçek netlist'in tam alan adları (özellikle pasiflerde değer alanı, konnektör/test noktası türleri).
+- Şirket içi API'nin gerçekten OpenAI uyumlu olup olmadığı.
+- Modellerin gerçek maks. çıktı token'ı.
+- Blok ayırma sonucunun mühendis gözüyle uygunluğu (ilk gerçek kartta kullanıcıyla gözden geçirilecek).

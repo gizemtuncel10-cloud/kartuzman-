@@ -1,0 +1,54 @@
+# PCB Kart Analiz Arayüzü
+
+Bir elektronik kartın netlist'ini ve datasheet JSON'larını analiz edip test amaçlı **kart bilgi JSON'u** üreten masaüstü uygulaması. Tam tanım: [SPEC.md](SPEC.md). Geliştirme kuralları: [CLAUDE.md](CLAUDE.md).
+
+## Durum
+
+**Aşama 1 tamamlandı** (SPEC bölüm 11): proje iskeleti, `tools/inspect_netlist.py`, ayarlar ve adım adım ilerleyen 6 ekranlık arayüz iskeleti.
+
+| Ekran | Durum |
+|---|---|
+| 1. Ayarlar (3 model, eşikler, skor ağırlıkları, desenler) | Çalışıyor: kaydetme, regex doğrulama, API anahtarı keyring'de |
+| 2. Girdi | Dosya seçimi çalışıyor; yükleme Aşama 2'de |
+| 3. Ray onayı | Tablo hazır; tespit Aşama 3'te |
+| 4. Blok önizleme | Bütçe hesabı çalışıyor; blok ayırma Aşama 4'te |
+| 5. Çalıştırma | 2/3 model seçimi çalışıyor; pipeline Aşama 7-9'da |
+| 6. Sonuç | Düzen hazır; veriler Aşama 8-10'da |
+
+## Kurulum
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+# source .venv/bin/activate     # Linux / macOS
+pip install -e ".[dev]"
+```
+
+## Çalıştırma
+
+```bash
+pcb-analyzer
+# veya
+python -m pcb_analyzer
+```
+
+## Gerçek netlist yapısını özetleme (gizli veri göstermeden)
+
+```bash
+python tools/inspect_netlist.py C:\yol\netlist.json --datasheets C:\yol\datasheetler -o yapi_ozeti.txt
+```
+
+Çıktıda yalnızca anahtar yolları, sayılar, alan tipleri ve en fazla 2 **maskeli** örnek bulunur (`/N$13935` → `"/X$99999"`). Ham değer yazılmaz. `yapi_ozeti.txt` içeriğini kontrol edip paylaşabilirsiniz.
+
+## Testler
+
+```bash
+pytest
+```
+
+Testler yalnızca `tests/fixtures/` altındaki sentetik veriyi kullanır.
+
+## Ayarlar ve anahtarlar
+
+- Ayar dosyası: Windows'ta `%APPDATA%\pcb_analyzer\settings.json`, Linux'ta `~/.config/pcb_analyzer/settings.json` (`PCB_ANALYZER_CONFIG_DIR` ile değiştirilebilir).
+- API anahtarları dosyaya yazılmaz. Sıra: işletim sistemi anahtar deposu (keyring), sonra `PCB_ANALYZER_API_KEY_MODEL1` gibi ortam değişkenleri, en son yalnızca oturum belleği.

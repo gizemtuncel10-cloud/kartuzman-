@@ -1,0 +1,221 @@
+"""Uygulama ayarları: model ayarları, eşikler, ray desenleri ve pasif listeleri (SPEC 5, 6, 7, 9).
+
+API anahtarları bu dosyada TUTULMAZ; bkz. ``keystore.py``.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+CONFIG_DIR_ENV = "PCB_ANALYZER_CONFIG_DIR"
+CONFIG_FILE_NAME = "settings.json"
+MODEL_IDS = ("model1", "model2", "model3")
+
+SSL_MODES = ("on", "off", "custom_ca")
+
+
+@dataclass
+class ModelConfig:
+    model_id: str = "model1"
+    display_name: str = "model1"
+    api_url: str = ""
+    model_name: str = ""
+    timeout_s: float = 120.0
+    context_window: int = 128_000
+    max_output_tokens: int = 8_192
+    input_budget_ratio: float = 0.55
+    temperature: float = 0.1
+    ssl_mode: str = "on"
+    ca_file: str = ""
+    enabled: bool = True
+    role_producer: bool = True
+    role_judge: bool = True
+    role_summarizer: bool = False
+    max_retries: int = 3
+    requests_per_minute: int = 0  # 0 = sınırsız
+
+
+@dataclass
+class ScoreWeights:
+    accuracy: float = 30.0          # refdes/pin/net doğruluğu, uydurma yok
+    datasheet_usage: float = 15.0   # datasheet'in doğru kullanımı
+    discrepancies: float = 20.0     # uyumsuzlukların gerekçeli kararı
+    coverage: float = 10.0          # kapsam
+    usefulness: float = 15.0        # test mühendisi için kullanışlılık
+    schema_validity: float = 10.0   # geçerli JSON/şema uyumu
+
+
+@dataclass
+class Thresholds:
+    rail_ic_count: int = 3                 # regex dışı net için entegre eşiği
+    dispute_score_diff: float = 3.0        # iki hakem farkı bu eşiği aşarsa tartışmalı
+    judge_ratio: float = 0.70              # nihai skor = oran*hakem + (1-oran)*kod
+    chars_per_token: float = 3.0           # muhafazakâr token tahmini
+    max_correction_rounds: int = 3         # şemaya uymayan çıktı için düzeltme turu
+    debug_logging: bool = False            # ham istem/netlist loglama (varsayılan kapalı)
+
+
+@dataclass
+class Patterns:
+    """Ray tespiti ve parça sınıflandırma desenleri.
+
+    Ray desenleri regex parçasıdır; ``compile_rail_pattern`` ile ``^...$`` olarak sabitlenir
+    ve sona ``rail_suffix`` eklenir. Hiyerarşi öneki (``/``, ``/BLOK/``) eşleştirmeden önce atılır.
+    """
+
+    positive_supply: list[str] = field(default_factory=lambda: [
+        "VCC", "VDD", "AVDD", "DVDD", "VBAT", "VBUS", "VIN",
+        r"\+?\d+(\.\d+)?V",   # +5V, 5V, +3.3V, 12V
+        r"\d+V\d+",           # 3V3, 1V8
+        r"V\+",
+    ])
+    negative_supply: list[str] = field(default_factory=lambda: [
+        r"-\d+(\.\d+)?V",     # -5V, -12V
+        "VEE", "VNEG", r"V-",
+    ])
+    ground: list[str] = field(default_factory=lambda: [
+        "GND", "GROUND", "AGND", "DGND", "PGND", "SGND",
+        "VSS", "AVSS", "CHASSIS", "EARTH", "0V",
+    ])
+    ambiguous: list[str] = field(default_factory=lambda: [r"VREF\w*"])
+    rail_suffix: str = r"(_A|_D|_FILT)?"
+    passive_types: list[str] = field(default_factory=lambda: [
+        "Resistor", "Capacitor", "Inductor", "Ferrite", "Ferrite-Bead",
+        "Diode", "Test-Point", "Connector",
+    ])
+    passive_prefixes: list[str] = field(default_factory=lambda: [
+        "R", "C", "L", "FB", "D", "TP", "J",
+    ])
+    connector_prefixes: list[str] = field(default_factory=lambda: ["J", "P", "CN", "X"])
+    test_point_prefixes: list[str] = field(default_factory=lambda: ["TP"])
+
+
+@dataclass
+class AppConfig:
+    models: list[ModelConfig] = field(default_factory=lambda: [
+        ModelConfig(model_id=mid, display_name=mid, role_summarizer=(mid == "model1"))
+        for mid in MODEL_IDS
+    ])
+    thresholds: Thresholds = field(default_factory=Thresholds)
+    weights: ScoreWeights = field(default_factory=ScoreWeights)
+    patterns: Patterns = field(default_factory=Patterns)
+    last_netlist_path: str = ""
+    last_datasheet_dir: str = ""
+    output_dir: str = ""
+
+    def model(self, model_id: str) -> ModelConfig:
+        for m in self.models:
+            if m.model_id == model_id:
+                return m
+        raise KeyError(model_id)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "AppConfig":
+        cfg = cls()
+        models_by_id = {m.get("model_id"): m for m in data.get("models", []) if isinstance(m, dict)}
+        cfg.models = [
+            _dataclass_from(ModelConfig, models_by_id.get(mid, {}), ModelConfig(model_id=mid, display_name=mid))
+            for mid in MODEL_IDS
+        ]
+        cfg.thresholds = _dataclass_from(Thresholds, data.get("thresholds", {}), Thresholds())
+        cfg.weights = _dataclass_from(ScoreWeights, data.get("weights", {}), ScoreWeights())
+        cfg.patterns = _dataclass_from(Patterns, data.get("patterns", {}), Patterns())
+        for name in ("last_netlist_path", "last_datasheet_dir", "output_dir"):
+            if isinstance(data.get(name), str):
+                setattr(cfg, name, data[name])
+        return cfg
+
+
+def _dataclass_from(cls, data: dict, default):
+    """Bilinmeyen anahtarları atlayıp tip uyumsuz değerlerde varsayılanı koruyarak doldurur."""
+    if not isinstance(data, dict):
+        return default
+    for f in fields(cls):
+        if f.name not in data:
+            continue
+        value = data[f.name]
+        current = getattr(default, f.name)
+        if isinstance(current, bool):
+            ok = isinstance(value, bool)
+        elif isinstance(current, float):
+            ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+            value = float(value) if ok else value
+        elif isinstance(current, int):
+            ok = isinstance(value, int) and not isinstance(value, bool)
+        elif isinstance(current, list):
+            ok = isinstance(value, list) and all(isinstance(v, str) for v in value)
+        else:
+            ok = isinstance(value, type(current))
+        if ok:
+            setattr(default, f.name, value)
+    return default
+
+
+def config_dir() -> Path:
+    override = os.environ.get(CONFIG_DIR_ENV)
+    if override:
+        return Path(override)
+    if sys.platform.startswith("win"):
+        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    return base / "pcb_analyzer"
+
+
+def config_path() -> Path:
+    return config_dir() / CONFIG_FILE_NAME
+
+
+def load_config(path: Path | None = None) -> AppConfig:
+    path = path or config_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return AppConfig()
+    return AppConfig.from_dict(data if isinstance(data, dict) else {})
+
+
+def save_config(cfg: AppConfig, path: Path | None = None) -> Path:
+    path = path or config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def compile_rail_pattern(fragment: str, suffix: str = "") -> re.Pattern:
+    """Ray desenini tam eşleşme için sabitler, büyük/küçük harf duyarsız derler."""
+    return re.compile(rf"^(?:{fragment})(?:{suffix})$", re.IGNORECASE)
+
+
+def validate_patterns(patterns: Patterns) -> list[str]:
+    """Geçersiz regex'leri Türkçe hata mesajı olarak döndürür (boş liste = hepsi geçerli)."""
+    errors = []
+    try:
+        re.compile(patterns.rail_suffix)
+    except re.error as exc:
+        errors.append(f"Sonek deseni geçersiz: {patterns.rail_suffix!r} ({exc})")
+        return errors
+    groups = {
+        "Pozitif besleme": patterns.positive_supply,
+        "Negatif besleme": patterns.negative_supply,
+        "Ground": patterns.ground,
+        "Olası (belirsiz)": patterns.ambiguous,
+    }
+    for label, items in groups.items():
+        for item in items:
+            try:
+                compile_rail_pattern(item, patterns.rail_suffix)
+            except re.error as exc:
+                errors.append(f"{label} deseni geçersiz: {item!r} ({exc})")
+    return errors

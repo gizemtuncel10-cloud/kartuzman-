@@ -1,0 +1,9 @@
+{
+  "1. TEMEL BİLGİLER": { "Üretici": "SENTETIK", "Parça numarası (MPN)": "SYNSW42", "Tip": "Analog anahtar" },
+  "2. NE İŞE YARAR?": "Sentetik test parçası.",
+  "3. TEKNİK ÖZELLİKLER": { "Besleme": "4.5V - 5.5V", "Sıcaklık": "Datasheet'te bulunmuyor" },
+  "4. PINLER VE PIN FONKSİYONLARI": [
+    { "Pin numarası": "6", "Pin adı": "NC", "Görevi": "bağlantısız", "Elektriksel karakteristiği": "-",
+      "Bağlantı şekli": "-", "Önemli diğer elektriksel ayrıntılar": "-" }
+  ]
+}

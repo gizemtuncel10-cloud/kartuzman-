@@ -1,0 +1,376 @@
+"""Ekran 1: Ayarlar (SPEC 7 ve 9.1)."""
+from __future__ import annotations
+
+from dataclasses import fields
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
+    QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
+    QTabWidget, QVBoxLayout, QWidget,
+)
+
+from ... import keystore
+from ...config import AppConfig, ModelConfig, Patterns, ScoreWeights, save_config, validate_patterns
+from ..widgets import PageHeader
+
+SSL_LABELS = {"on": "Açık", "off": "Kapalı", "custom_ca": "Özel CA dosyası"}
+KEY_SOURCE_LABELS = {
+    "keyring": "Anahtar deposunda kayıtlı",
+    "env": "Ortam değişkeninden okunuyor",
+    "session": "Yalnızca bu oturumda (bellekte)",
+    "none": "Anahtar girilmedi",
+}
+WEIGHT_LABELS = {
+    "accuracy": "Refdes/pin/net doğruluğu, uydurma yok",
+    "datasheet_usage": "Datasheet'in doğru kullanımı",
+    "discrepancies": "Uyumsuzlukların gerekçeli kararı",
+    "coverage": "Kapsam",
+    "usefulness": "Test mühendisi için kullanışlılık",
+    "schema_validity": "Geçerli JSON / şema uyumu",
+}
+PATTERN_LABELS = {
+    "positive_supply": "Pozitif besleme",
+    "negative_supply": "Negatif besleme",
+    "ground": "Ground",
+    "ambiguous": "Olası (belirsiz, ör. VREF)",
+    "passive_types": "Pasif parça türleri (netlist 'type')",
+    "passive_prefixes": "Pasif refdes önekleri",
+    "connector_prefixes": "Konnektör refdes önekleri",
+    "test_point_prefixes": "Test noktası refdes önekleri",
+}
+
+
+def _spin(lo: int, hi: int, step: int = 1, suffix: str = "") -> QSpinBox:
+    box = QSpinBox()
+    box.setRange(lo, hi)
+    box.setSingleStep(step)
+    box.setGroupSeparatorShown(True)
+    if suffix:
+        box.setSuffix(suffix)
+    return box
+
+
+def _dspin(lo: float, hi: float, step: float, decimals: int = 2, suffix: str = "") -> QDoubleSpinBox:
+    box = QDoubleSpinBox()
+    box.setRange(lo, hi)
+    box.setSingleStep(step)
+    box.setDecimals(decimals)
+    if suffix:
+        box.setSuffix(suffix)
+    return box
+
+
+class ModelForm(QWidget):
+    def __init__(self, model_id: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.model_id = model_id
+        form = QFormLayout(self)
+
+        self.enabled = QCheckBox("Bu model kullanılsın")
+        self.display_name = QLineEdit()
+        self.api_url = QLineEdit()
+        self.api_url.setPlaceholderText("https://sirket-ici-sunucu/v1")
+        self.model_name = QLineEdit()
+
+        self.api_key = QLineEdit()
+        self.api_key.setEchoMode(QLineEdit.Password)
+        self.key_status = QLabel()
+        delete_key = QPushButton("Anahtarı sil")
+        delete_key.clicked.connect(self._delete_key)
+        key_row = QHBoxLayout()
+        key_row.addWidget(self.api_key, 1)
+        key_row.addWidget(delete_key)
+
+        self.timeout = _dspin(1, 3600, 10, 0, " sn")
+        self.context_window = _spin(1_000, 4_000_000, 1_000, " token")
+        self.max_output = _spin(256, 1_000_000, 512, " token")
+        self.input_budget = _dspin(0.1, 0.9, 0.05, 2)
+        self.temperature = _dspin(0.0, 2.0, 0.05, 2)
+        self.max_retries = _spin(0, 20)
+        self.rpm = _spin(0, 10_000, 1, " /dk")
+        self.rpm.setSpecialValueText("Sınırsız")
+
+        self.ssl_mode = QComboBox()
+        for key, label in SSL_LABELS.items():
+            self.ssl_mode.addItem(label, key)
+        self.ca_file = QLineEdit()
+        browse_ca = QPushButton("Seç…")
+        browse_ca.clicked.connect(self._browse_ca)
+        ca_row = QHBoxLayout()
+        ca_row.addWidget(self.ca_file, 1)
+        ca_row.addWidget(browse_ca)
+        self.ssl_mode.currentIndexChanged.connect(self._update_ca_enabled)
+
+        self.role_producer = QCheckBox("Üretici")
+        self.role_judge = QCheckBox("Hakem")
+        self.role_summarizer = QCheckBox("Özet yazarı")
+        roles = QHBoxLayout()
+        for box in (self.role_producer, self.role_judge, self.role_summarizer):
+            roles.addWidget(box)
+        roles.addStretch(1)
+
+        self.test_button = QPushButton("Bağlantıyı test et")
+        self.test_button.setEnabled(False)
+        self.test_button.setToolTip("LLM istemcisi Aşama 6'da eklenecek.")
+
+        form.addRow(self.enabled)
+        form.addRow("Görünen ad", self.display_name)
+        form.addRow("API URL", self.api_url)
+        form.addRow("Model adı", self.model_name)
+        form.addRow("API anahtarı", key_row)
+        form.addRow("", self.key_status)
+        form.addRow("Zaman aşımı", self.timeout)
+        form.addRow("Bağlam penceresi", self.context_window)
+        form.addRow("Maks. çıktı", self.max_output)
+        form.addRow("Girdi bütçesi oranı", self.input_budget)
+        form.addRow("Sıcaklık", self.temperature)
+        form.addRow("Yeniden deneme", self.max_retries)
+        form.addRow("Hız sınırı", self.rpm)
+        form.addRow("SSL doğrulama", self.ssl_mode)
+        form.addRow("CA dosyası", ca_row)
+        form.addRow("Roller", roles)
+        form.addRow(self.test_button)
+
+    def load(self, m: ModelConfig) -> None:
+        self.enabled.setChecked(m.enabled)
+        self.display_name.setText(m.display_name)
+        self.api_url.setText(m.api_url)
+        self.model_name.setText(m.model_name)
+        self.timeout.setValue(m.timeout_s)
+        self.context_window.setValue(m.context_window)
+        self.max_output.setValue(m.max_output_tokens)
+        self.input_budget.setValue(m.input_budget_ratio)
+        self.temperature.setValue(m.temperature)
+        self.max_retries.setValue(m.max_retries)
+        self.rpm.setValue(m.requests_per_minute)
+        self.ssl_mode.setCurrentIndex(max(0, self.ssl_mode.findData(m.ssl_mode)))
+        self.ca_file.setText(m.ca_file)
+        self.role_producer.setChecked(m.role_producer)
+        self.role_judge.setChecked(m.role_judge)
+        self.role_summarizer.setChecked(m.role_summarizer)
+        self.api_key.clear()
+        self._update_ca_enabled()
+        self.refresh_key_status()
+
+    def store(self, m: ModelConfig) -> None:
+        m.enabled = self.enabled.isChecked()
+        m.display_name = self.display_name.text().strip() or self.model_id
+        m.api_url = self.api_url.text().strip()
+        m.model_name = self.model_name.text().strip()
+        m.timeout_s = self.timeout.value()
+        m.context_window = self.context_window.value()
+        m.max_output_tokens = self.max_output.value()
+        m.input_budget_ratio = self.input_budget.value()
+        m.temperature = self.temperature.value()
+        m.max_retries = self.max_retries.value()
+        m.requests_per_minute = self.rpm.value()
+        m.ssl_mode = self.ssl_mode.currentData()
+        m.ca_file = self.ca_file.text().strip()
+        m.role_producer = self.role_producer.isChecked()
+        m.role_judge = self.role_judge.isChecked()
+        m.role_summarizer = self.role_summarizer.isChecked()
+
+    def save_key_if_entered(self) -> str | None:
+        """Alana yeni anahtar yazıldıysa saklar; alan hemen temizlenir."""
+        value = self.api_key.text().strip()
+        if not value:
+            return None
+        source = keystore.set_api_key(self.model_id, value)
+        self.api_key.clear()
+        self.refresh_key_status()
+        return source
+
+    def refresh_key_status(self) -> None:
+        _, source = keystore.get_api_key(self.model_id)
+        self.key_status.setText(KEY_SOURCE_LABELS[source])
+        self.api_key.setPlaceholderText(
+            "Değiştirmek için yeni anahtar girin" if source != "none" else "API anahtarı"
+        )
+
+    def _delete_key(self) -> None:
+        keystore.delete_api_key(self.model_id)
+        self.refresh_key_status()
+
+    def _update_ca_enabled(self) -> None:
+        self.ca_file.setEnabled(self.ssl_mode.currentData() == "custom_ca")
+
+    def _browse_ca(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "CA dosyası seç", "", "Sertifika (*.pem *.crt *.cer);;Tümü (*)")
+        if path:
+            self.ca_file.setText(path)
+
+
+class SettingsPage(QWidget):
+    config_saved = Signal()
+
+    def __init__(self, config: AppConfig, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.config = config
+        layout = QVBoxLayout(self)
+        layout.addWidget(PageHeader(
+            "1. Ayarlar",
+            "Modelleri, eşikleri ve ray tespit desenlerini girin. API anahtarları işletim sistemi "
+            "anahtar deposunda saklanır, ayar dosyasına yazılmaz.",
+        ))
+
+        tabs = QTabWidget()
+        self.model_forms: dict[str, ModelForm] = {}
+        for m in config.models:
+            form = ModelForm(m.model_id)
+            self.model_forms[m.model_id] = form
+            tabs.addTab(_scroll(form), m.model_id)
+        tabs.addTab(_scroll(self._build_thresholds()), "Eşikler ve skor")
+        tabs.addTab(_scroll(self._build_patterns()), "Desenler")
+        layout.addWidget(tabs, 1)
+
+        bottom = QHBoxLayout()
+        self.status = QLabel()
+        save = QPushButton("Kaydet")
+        save.setDefault(True)
+        save.clicked.connect(self.save)
+        reset = QPushButton("Kaydedilen değerlere dön")
+        reset.clicked.connect(self.load)
+        bottom.addWidget(self.status, 1)
+        bottom.addWidget(reset)
+        bottom.addWidget(save)
+        layout.addLayout(bottom)
+
+        self.load()
+
+    def _build_thresholds(self) -> QWidget:
+        w = QWidget()
+        outer = QVBoxLayout(w)
+
+        general = QGroupBox("Eşikler")
+        form = QFormLayout(general)
+        self.rail_ic_count = _spin(1, 1000)
+        self.dispute_diff = _dspin(0.0, 10.0, 0.5, 1, " puan")
+        self.judge_ratio = _dspin(0.0, 1.0, 0.05, 2)
+        self.chars_per_token = _dspin(1.0, 8.0, 0.1, 1)
+        self.max_correction = _spin(0, 10)
+        self.debug_logging = QCheckBox("Hata ayıklama modu (ham istem ve netlist loga yazılır)")
+        form.addRow("Ray adayı için entegre eşiği (>)", self.rail_ic_count)
+        form.addRow("Tartışmalı blok skor farkı", self.dispute_diff)
+        form.addRow("Hakem oranı (kalanı kod doğrulama)", self.judge_ratio)
+        form.addRow("Token tahmini: karakter / token", self.chars_per_token)
+        form.addRow("Şema düzeltme turu (maks.)", self.max_correction)
+        form.addRow(self.debug_logging)
+
+        weights = QGroupBox("Skor ağırlıkları")
+        wform = QFormLayout(weights)
+        self.weight_boxes: dict[str, QDoubleSpinBox] = {}
+        for f in fields(ScoreWeights):
+            box = _dspin(0.0, 100.0, 1.0, 1)
+            box.valueChanged.connect(self._update_weight_sum)
+            self.weight_boxes[f.name] = box
+            wform.addRow(WEIGHT_LABELS[f.name], box)
+        self.weight_sum = QLabel()
+        wform.addRow("Toplam", self.weight_sum)
+
+        outer.addWidget(general)
+        outer.addWidget(weights)
+        outer.addStretch(1)
+        return w
+
+    def _build_patterns(self) -> QWidget:
+        w = QWidget()
+        outer = QVBoxLayout(w)
+        outer.addWidget(QLabel(
+            "Her satıra bir desen (regex). Net adındaki hiyerarşi öneki ve büyük/küçük harf yok "
+            "sayılır, desenler tam eşleşme için sabitlenir."
+        ))
+        suffix_form = QFormLayout()
+        self.rail_suffix = QLineEdit()
+        suffix_form.addRow("İzin verilen sonek", self.rail_suffix)
+        outer.addLayout(suffix_form)
+        self.pattern_edits: dict[str, QPlainTextEdit] = {}
+        for f in fields(Patterns):
+            if f.name == "rail_suffix":
+                continue
+            box = QGroupBox(PATTERN_LABELS[f.name])
+            inner = QVBoxLayout(box)
+            edit = QPlainTextEdit()
+            edit.setFixedHeight(90)
+            inner.addWidget(edit)
+            self.pattern_edits[f.name] = edit
+            outer.addWidget(box)
+        outer.addStretch(1)
+        return w
+
+    def _update_weight_sum(self) -> None:
+        total = sum(box.value() for box in self.weight_boxes.values())
+        self.weight_sum.setText(f"{total:g} (skorlar bu toplama göre normalize edilir)")
+
+    def load(self) -> None:
+        cfg = self.config
+        for m in cfg.models:
+            self.model_forms[m.model_id].load(m)
+        t = cfg.thresholds
+        self.rail_ic_count.setValue(t.rail_ic_count)
+        self.dispute_diff.setValue(t.dispute_score_diff)
+        self.judge_ratio.setValue(t.judge_ratio)
+        self.chars_per_token.setValue(t.chars_per_token)
+        self.max_correction.setValue(t.max_correction_rounds)
+        self.debug_logging.setChecked(t.debug_logging)
+        for name, box in self.weight_boxes.items():
+            box.setValue(getattr(cfg.weights, name))
+        self._update_weight_sum()
+        self.rail_suffix.setText(cfg.patterns.rail_suffix)
+        for name, edit in self.pattern_edits.items():
+            edit.setPlainText("\n".join(getattr(cfg.patterns, name)))
+        self.status.clear()
+
+    def collect(self) -> AppConfig:
+        """Form değerlerini yeni bir AppConfig'e yazar (kaydetmeden)."""
+        cfg = AppConfig.from_dict(self.config.to_dict())
+        for m in cfg.models:
+            self.model_forms[m.model_id].store(m)
+        t = cfg.thresholds
+        t.rail_ic_count = self.rail_ic_count.value()
+        t.dispute_score_diff = self.dispute_diff.value()
+        t.judge_ratio = self.judge_ratio.value()
+        t.chars_per_token = self.chars_per_token.value()
+        t.max_correction_rounds = self.max_correction.value()
+        t.debug_logging = self.debug_logging.isChecked()
+        for name, box in self.weight_boxes.items():
+            setattr(cfg.weights, name, box.value())
+        cfg.patterns.rail_suffix = self.rail_suffix.text().strip()
+        for name, edit in self.pattern_edits.items():
+            lines = [ln.strip() for ln in edit.toPlainText().splitlines() if ln.strip()]
+            setattr(cfg.patterns, name, lines)
+        return cfg
+
+    def save(self) -> bool:
+        new_cfg = self.collect()
+        errors = validate_patterns(new_cfg.patterns)
+        if sum(box.value() for box in self.weight_boxes.values()) <= 0:
+            errors.append("Skor ağırlıklarının toplamı sıfırdan büyük olmalı.")
+        if errors:
+            QMessageBox.warning(self, "Ayarlar kaydedilmedi", "\n".join(errors))
+            self._set_status("Kaydedilmedi: hatalı değerler var.", ok=False)
+            return False
+
+        # Mevcut nesneyi yerinde güncelle; diğer ekranlar aynı referansı kullanıyor.
+        self.config.__dict__.update(new_cfg.__dict__)
+        save_config(self.config)
+        key_notes = []
+        for model_id, form in self.model_forms.items():
+            source = form.save_key_if_entered()
+            if source == "session":
+                key_notes.append(f"{model_id}: anahtar deposu yok, anahtar yalnızca bu oturumda tutuluyor")
+        self._set_status("Kaydedildi." + (" " + "; ".join(key_notes) if key_notes else ""), ok=True)
+        self.config_saved.emit()
+        return True
+
+    def _set_status(self, text: str, ok: bool) -> None:
+        self.status.setObjectName("statusOk" if ok else "statusError")
+        self.status.setStyleSheet("")  # objectName değişikliğinin stile yansıması için
+        self.status.setText(text)
+
+
+def _scroll(widget: QWidget) -> QScrollArea:
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setWidget(widget)
+    return area

@@ -1,0 +1,27 @@
+{
+  "components": [
+    {
+      "refdes": "U1", "part_number": "SYN0001", "manufacturer_pn": "SYNSW42-T1",
+      "type": "Analog-Switch", "manufacturer": "SENTETIK", "description": "ASW(SING,SPDT,100NS)",
+      "populated": true,
+      "pins": [
+        { "pin": "1", "net": "/N$00017" },
+        { "pin": "3", "net": "GND", "pintype": "power_in" },
+        { "pin": "7", "net": "/+5V", "pintype": "power_in" },
+        { "pin": "6", "net": "/SYN_CTRL_SECRETNAME" }
+      ]
+    },
+    {
+      "refdes": "R7", "type": "Resistor", "value": "10k", "populated": false,
+      "dnp_note": "sentetik DNP",
+      "pins": [ { "pin": "1", "net": "/SYN_CTRL_SECRETNAME", "pintype": "passive" },
+                { "pin": "2", "net": "GND", "pintype": "passive" } ]
+    }
+  ],
+  "nets": [
+    { "name": "/+5V", "class": "power", "connections": [ { "refdes": "U1", "pin": "7" } ] },
+    { "name": "GND", "class": "power", "connections": [ { "refdes": "U1", "pin": "3" }, { "refdes": "R7", "pin": "2" } ] },
+    { "name": "/SYN_CTRL_SECRETNAME", "connections": [ { "refdes": "U1", "pin": "6" }, { "refdes": "R7", "pin": "1" } ] },
+    { "name": "/N$00017", "connections": [ { "refdes": "U1", "pin": "1" } ] }
+  ]
+}

@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+
+# Gerçek (gizli) veriler depoya girmez
+/data/
+/real_data/
+netlist.json
+/output/
+*.secret
