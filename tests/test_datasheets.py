@@ -1,0 +1,102 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from pcb_analyzer.config import Patterns
+from pcb_analyzer.datasheets.loader import parse_datasheet, scan_datasheets
+from pcb_analyzer.datasheets.matching import DatasheetMatcher, base_mpn, normalize_mpn
+from pcb_analyzer.loading import build_board, load_board
+from pcb_analyzer.netlist.loader import parse_netlist
+from synthetic import small_board
+
+SMALL = Path(__file__).parent / "fixtures" / "small_board"
+
+
+def make_ds(tmp_path, name, mpn):
+    data = {"1. TEMEL BİLGİLER": {"Parça numarası (MPN)": mpn},
+            "4. PINLER VE PIN FONKSİYONLARI": [{"Pin numarası": "1", "Pin adı": "VCC"}]}
+    return parse_datasheet(data, tmp_path / f"{name}.json")
+
+
+def test_parse_turkish_keys_and_not_in_datasheet():
+    _, sheets = small_board()
+    ds = parse_datasheet(sheets["SYNSW449.json"], Path("SYNSW449.json"))
+    assert ds.mpn == "SYNSW449"
+    assert len(ds.pins) == 8
+    pin6 = ds.pins[5]
+    assert (pin6.number, pin6.name, pin6.function) == ("6", "NC", "NC (bağlantısız)")
+    assert pin6.electrical is None  # "Datasheet'te bulunmuyor" -> None
+
+
+def test_key_lookup_is_case_and_accent_insensitive():
+    data = {"1. temel bilgiler": {"PARÇA NUMARASI (MPN)": "ABC123"},
+            "4. Pinler ve Pin Fonksiyonları": [{"pin numarası": 3, "PİN ADI": "GND"}]}
+    ds = parse_datasheet(data, Path("x.json"))
+    assert ds.mpn == "ABC123"
+    assert (ds.pins[0].number, ds.pins[0].name) == ("3", "GND")
+
+
+def test_normalize():
+    assert normalize_mpn("dg449ds-t1-e3") == "DG449DST1E3"
+    assert base_mpn("DG449DS-T1-E3") == "DG449DS"
+    assert base_mpn("LM358 /NOPB") == "LM358"
+
+
+@pytest.mark.parametrize("netlist_mpn,ds_mpn,method", [
+    ("DG449DS-T1-E3", "DG449DS-T1-E3", "exact"),
+    ("dg449ds-t1-e3", "DG449DS-T1-E3", "exact"),
+    ("DG449DS-T1-E3", "DG449DS", "base"),
+    ("DG449DS-T1-E3", "DG449", "prefix"),
+    ("LM358DR", "LM358", "prefix"),
+])
+def test_matching_methods(tmp_path, netlist_mpn, ds_mpn, method):
+    matcher = DatasheetMatcher([make_ds(tmp_path, "a", ds_mpn)])
+    result = matcher.match(netlist_mpn)
+    assert result.status == "found" and result.method == method
+
+
+@pytest.mark.parametrize("netlist_mpn,ds_mpn", [
+    ("LM358DR", "LM3"),           # çok kısa önek
+    ("TL072CDR", "LM358"),
+    ("ADG1419BRMZ", "ADG14"),     # oran düşük (5/11)
+])
+def test_no_false_matches(tmp_path, netlist_mpn, ds_mpn):
+    assert DatasheetMatcher([make_ds(tmp_path, "a", ds_mpn)]).match(netlist_mpn).status == "missing"
+
+
+def test_ambiguous_and_filename_fallback(tmp_path):
+    a, b = make_ds(tmp_path, "a", "OPA2350"), make_ds(tmp_path, "b", "OPA2350")
+    result = DatasheetMatcher([a, b]).match("OPA2350EA")
+    assert result.ambiguous and result.needs_review
+    nameless = parse_datasheet({"4. PINLER VE PIN FONKSİYONLARI": []}, tmp_path / "TPS7A47.json")
+    assert DatasheetMatcher([nameless]).match("TPS7A4701RGWR").status == "found"
+
+
+def test_scan_reports_bad_files(tmp_path):
+    (tmp_path / "bozuk.json").write_text("{", encoding="utf-8")
+    (tmp_path / "liste.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "iyi.json").write_text(json.dumps({"1. TEMEL BİLGİLER": {}}), encoding="utf-8")
+    index = scan_datasheets(tmp_path)
+    assert len(index.datasheets) == 1
+    assert {i.kind for i in index.issues} == {"unreadable", "bad_format", "missing_mpn", "no_pins"}
+    assert scan_datasheets(tmp_path / "yok").issues[0].kind == "missing_folder"
+
+
+def test_load_board_on_small_fixture():
+    board = load_board(SMALL / "synthetic_board.json", SMALL / "datasheets", Patterns())
+    s = board.summary()
+    assert (s.component_count, s.dnp_count, s.ic_count) == (44, 3, 6)
+    assert s.matched_count == 5
+    assert board.missing_ics() == ["U6"]
+    assert board.review_matches() == ["U4"]                     # önek eşleşmesi
+    assert [d.key_mpn for d in board.unused_datasheets] == ["SYNUNUSED"]
+    assert board.matches["C1"].status == "missing"             # pasifler datasheet aranmaz
+    assert board.datasheet_for("U1").key_mpn == "SYNREG5"
+
+
+def test_ic_without_type_or_datasheet_is_still_ic(tmp_path):
+    netlist, _ = small_board()
+    board = build_board(parse_netlist(netlist), scan_datasheets(tmp_path), Patterns())
+    assert board.category("U1") == "ic" and board.category("U6") == "ic"
+    assert board.classes["U1"].reason == "pasif listesinde değil"

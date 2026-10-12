@@ -73,3 +73,43 @@ def test_block_budget_uses_smallest_enabled_window(window):
     window.config.model("model2").input_budget_ratio = 0.5
     window.blocks_page.refresh_budget()
     assert window.blocks_page.block_budget.text() == "32.000 token"
+
+
+def _wait_for_tasks(app):
+    from PySide6.QtCore import QThreadPool
+    QThreadPool.globalInstance().waitForDone(10_000)
+    for _ in range(5):
+        app.processEvents()
+
+
+def test_input_page_loads_small_board_in_background(window, app):
+    from pathlib import Path
+    small = Path(__file__).parent / "fixtures" / "small_board"
+    page = window.input_page
+    page.netlist_path.setText(str(small / "synthetic_board.json"))
+    page.datasheet_dir.setText(str(small / "datasheets"))
+    page.start_load()
+    _wait_for_tasks(app)
+
+    assert window.state.board is not None
+    assert page.component_count.text() == "44"
+    assert page.missing_count.text() == "1"
+    assert page.missing_table.rowCount() == 1
+    assert page.missing_table.item(0, 0).text() == "U6"
+    assert page.parts_table.rowCount() == 44
+    assert page.load_button.isEnabled()
+    # Önek eşleşmesi listenin başında, "kontrol edin" notuyla.
+    assert page.match_table.item(0, 0).text() == "U4"
+    assert "kontrol" in page.match_table.item(0, 3).text()
+
+
+def test_input_page_reports_bad_file(window, app, tmp_path):
+    bad = tmp_path / "bozuk.json"
+    bad.write_text("{", encoding="utf-8")
+    page = window.input_page
+    page.netlist_path.setText(str(bad))
+    page.datasheet_dir.setText("")
+    page.start_load()
+    _wait_for_tasks(app)
+    assert window.state.board is None
+    assert "Yüklenemedi" in page.load_status.text()

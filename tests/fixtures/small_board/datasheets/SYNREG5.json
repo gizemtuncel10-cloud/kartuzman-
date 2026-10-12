@@ -1,0 +1,41 @@
+{
+  "1. TEMEL BİLGİLER": {
+    "Üretici": "SENTETIK",
+    "Parça numarası (MPN)": "SYNREG5",
+    "Tip": "Lineer regülatör",
+    "Ürün ailesi": "Sentetik",
+    "Tanım": "Lineer regülatör"
+  },
+  "2. NE İŞE YARAR?": "Girişi 5V'a düşürür.",
+  "3. TEKNİK ÖZELLİKLER": {
+    "Giriş gerilimi": "7V - 25V",
+    "Çıkış gerilimi": "5V",
+    "Sıcaklık": "Datasheet'te bulunmuyor"
+  },
+  "4. PINLER VE PIN FONKSİYONLARI": [
+    {
+      "Pin numarası": "1",
+      "Pin adı": "IN",
+      "Görevi": "Giriş",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "2",
+      "Pin adı": "GND",
+      "Görevi": "Toprak",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "3",
+      "Pin adı": "OUT",
+      "Görevi": "Çıkış",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    }
+  ]
+}

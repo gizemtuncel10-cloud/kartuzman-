@@ -1,0 +1,21 @@
+{
+  "1. TEMEL BİLGİLER": {
+    "Üretici": "SENTETIK",
+    "Parça numarası (MPN)": "SYNUNUSED",
+    "Tip": "Kullanılmayan parça",
+    "Ürün ailesi": "Sentetik",
+    "Tanım": "Kullanılmayan parça"
+  },
+  "2. NE İŞE YARAR?": "Bu kartta yok.",
+  "3. TEKNİK ÖZELLİKLER": {},
+  "4. PINLER VE PIN FONKSİYONLARI": [
+    {
+      "Pin numarası": "1",
+      "Pin adı": "X",
+      "Görevi": "-",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    }
+  ]
+}

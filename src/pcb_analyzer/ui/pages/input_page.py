@@ -3,28 +3,56 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLineEdit, QListWidget, QPushButton,
-    QVBoxLayout, QWidget,
+    QAbstractItemView, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QListWidget, QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
+    QWidget,
 )
 
 from ...config import AppConfig, save_config
-from ..widgets import PageHeader, StageNotice, summary_label
+from ...loading import LoadedBoard, load_board
+from ...netlist.classify import CATEGORY_LABELS
+from ..state import AppState
+from ..widgets import PageHeader, summary_label
+from ..workers import BackgroundTask
+
+METHOD_LABELS = {"exact": "birebir", "base": "kök", "prefix": "önek (kontrol edin)"}
+
+
+def _table(headers: list[str]) -> QTableWidget:
+    table = QTableWidget(0, len(headers))
+    table.setHorizontalHeaderLabels(headers)
+    table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+    table.setSelectionBehavior(QAbstractItemView.SelectRows)
+    table.verticalHeader().setVisible(False)
+    table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+    table.horizontalHeader().setStretchLastSection(True)
+    return table
+
+
+def _fill(table: QTableWidget, rows: list[list[str]]) -> None:
+    table.setSortingEnabled(False)
+    table.setRowCount(len(rows))
+    for r, row in enumerate(rows):
+        for c, value in enumerate(row):
+            table.setItem(r, c, QTableWidgetItem(value if value is not None else "-"))
+    # Verilen sırayı koru; kullanıcı başlığa tıklayarak sıralayabilir.
+    table.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)
+    table.setSortingEnabled(True)
 
 
 class InputPage(QWidget):
-    def __init__(self, config: AppConfig, parent: QWidget | None = None) -> None:
+    def __init__(self, config: AppConfig, state: AppState, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.config = config
+        self.state = state
+        self._task: BackgroundTask | None = None
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
             "2. Girdi",
             "Netlist dosyasını ve datasheet JSON klasörünü seçin. Dosyalar yalnızca bu bilgisayarda "
             "okunur; içerik yalnızca analiz sırasında ayarlarda girdiğiniz şirket içi API'lere gider.",
-        ))
-        layout.addWidget(StageNotice(
-            "Yükleme, tutarlılık kontrolü ve MPN eşleştirme Aşama 2'de bağlanacak. "
-            "Şimdilik dosya seçimi kaydedilir."
         ))
 
         files = QGroupBox("Dosyalar")
@@ -32,40 +60,61 @@ class InputPage(QWidget):
         self.netlist_path = QLineEdit(config.last_netlist_path)
         self.datasheet_dir = QLineEdit(config.last_datasheet_dir)
         self.output_dir = QLineEdit(config.output_dir)
-        form.addRow("Netlist (netlist.json)", self._with_browse(self.netlist_path, self._browse_netlist))
+        form.addRow("Netlist (JSON)", self._with_browse(self.netlist_path, self._browse_netlist))
         form.addRow("Datasheet klasörü", self._with_browse(self.datasheet_dir, self._browse_datasheets))
         form.addRow("Çıktı klasörü", self._with_browse(self.output_dir, self._browse_output))
+        load_row = QHBoxLayout()
         self.load_button = QPushButton("Yükle ve kontrol et")
-        self.load_button.setEnabled(False)
-        self.load_button.setToolTip("Aşama 2'de etkinleşecek.")
-        form.addRow(self.load_button)
+        self.load_button.clicked.connect(self.start_load)
+        self.load_status = QLabel()
+        load_row.addWidget(self.load_button)
+        load_row.addWidget(self.load_status, 1)
+        form.addRow(load_row)
         layout.addWidget(files)
 
         summary = QGroupBox("Yükleme özeti")
-        sform = QFormLayout(summary)
+        grid = QHBoxLayout(summary)
+        left, right = QFormLayout(), QFormLayout()
+        self.board_name = summary_label()
         self.component_count = summary_label()
         self.dnp_count = summary_label()
         self.net_count = summary_label()
+        self.ic_count = summary_label()
         self.matched_count = summary_label()
-        self.unmatched_count = summary_label()
-        self.netlist_issue_count = summary_label()
-        sform.addRow("Bileşen sayısı", self.component_count)
-        sform.addRow("DNP (dizilmeyen) parça", self.dnp_count)
-        sform.addRow("Net sayısı", self.net_count)
-        sform.addRow("Eşleşen datasheet", self.matched_count)
-        sform.addRow("Eşleşmeyen parça", self.unmatched_count)
-        sform.addRow("Netlist tutarsızlığı", self.netlist_issue_count)
+        self.missing_count = summary_label()
+        self.review_count = summary_label()
+        self.issue_count = summary_label()
+        left.addRow("Kart", self.board_name)
+        left.addRow("Bileşen", self.component_count)
+        left.addRow("DNP (dizilmeyen)", self.dnp_count)
+        left.addRow("Net / pin", self.net_count)
+        left.addRow("Entegre", self.ic_count)
+        right.addRow("Datasheet eşleşen", self.matched_count)
+        right.addRow("Datasheet'i olmayan entegre", self.missing_count)
+        right.addRow("Kontrol edilecek eşleşme", self.review_count)
+        right.addRow("Netlist tutarsızlığı", self.issue_count)
+        grid.addLayout(left, 1)
+        grid.addLayout(right, 1)
         layout.addWidget(summary)
 
-        unmatched = QGroupBox("Datasheet'i bulunamayan parçalar")
-        ulayout = QVBoxLayout(unmatched)
-        self.unmatched_list = QListWidget()
-        ulayout.addWidget(self.unmatched_list)
-        layout.addWidget(unmatched, 1)
+        self.tabs = QTabWidget()
+        self.missing_table = _table(["Refdes", "MPN", "Açıklama", "Sınıflandırma gerekçesi"])
+        self.match_table = _table(["Refdes", "Netlist MPN", "Datasheet MPN", "Yöntem", "Dosya"])
+        self.issue_table = _table(["Tür", "Açıklama"])
+        self.warning_list = QListWidget()
+        self.parts_table = _table(["Refdes", "Sınıf", "Tür", "MPN", "Değer", "Dizili", "Pin"])
+        self.tabs.addTab(self.missing_table, "Datasheet'i olmayan entegreler")
+        self.tabs.addTab(self.match_table, "Datasheet eşleşmeleri")
+        self.tabs.addTab(self.issue_table, "Tutarsızlıklar")
+        self.tabs.addTab(self.warning_list, "Dönüştürücü uyarıları")
+        self.tabs.addTab(self.parts_table, "Tüm parçalar")
+        layout.addWidget(self.tabs, 1)
 
         for edit in (self.netlist_path, self.datasheet_dir, self.output_dir):
             edit.editingFinished.connect(self._remember_paths)
+        self.show_board(None)
 
+    # --- dosya seçimi ---
     @staticmethod
     def _with_browse(edit: QLineEdit, handler) -> QWidget:
         row = QWidget()
@@ -105,3 +154,90 @@ class InputPage(QWidget):
         self.config.last_datasheet_dir = self.datasheet_dir.text().strip()
         self.config.output_dir = self.output_dir.text().strip()
         save_config(self.config)
+
+    # --- yükleme ---
+    def start_load(self) -> None:
+        self._remember_paths()
+        netlist = self.config.last_netlist_path
+        ds_dir = self.config.last_datasheet_dir or None
+        if not netlist:
+            self._status("Önce netlist dosyasını seçin.", ok=False)
+            return
+        patterns = self.config.patterns
+        self.load_button.setEnabled(False)
+        self._status("Yükleniyor…", ok=True)
+        task = BackgroundTask(lambda report, _token: load_board(netlist, ds_dir, patterns, report))
+        task.signals.progress.connect(lambda done, total, msg: self._status(f"{msg} ({done}/{total})", ok=True))
+        task.signals.finished.connect(self._on_loaded)
+        task.signals.failed.connect(self._on_failed)
+        self._task = task.start()
+
+    def _on_loaded(self, board: LoadedBoard) -> None:
+        self.load_button.setEnabled(True)
+        self.state.set_board(board)
+        self.show_board(board)
+        s = board.summary()
+        note = " Kontrol edilmesi gereken noktalar var." if (s.netlist_issue_count or s.review_count or s.missing_ic_count) else ""
+        self._status("Yüklendi." + note, ok=True)
+
+    def _on_failed(self, message: str) -> None:
+        self.load_button.setEnabled(True)
+        self.state.set_board(None)
+        self.show_board(None)
+        self._status(f"Yüklenemedi: {message}", ok=False)
+
+    def _status(self, text: str, ok: bool) -> None:
+        self.load_status.setStyleSheet("" if ok else "color: #c62828;")
+        self.load_status.setText(text)
+
+    # --- gösterim ---
+    def show_board(self, board: LoadedBoard | None) -> None:
+        labels = [self.board_name, self.component_count, self.dnp_count, self.net_count, self.ic_count,
+                  self.matched_count, self.missing_count, self.review_count, self.issue_count]
+        if board is None:
+            for label in labels:
+                label.setText("-")
+            for table in (self.missing_table, self.match_table, self.issue_table, self.parts_table):
+                table.setRowCount(0)
+            self.warning_list.clear()
+            return
+
+        nl, s = board.netlist, board.summary()
+        self.board_name.setText(str(nl.board.get("name") or nl.source_file))
+        self.component_count.setText(str(s.component_count))
+        self.dnp_count.setText(str(s.dnp_count))
+        self.net_count.setText(f"{s.net_count} / {s.pin_count}")
+        self.ic_count.setText(str(s.ic_count))
+        self.matched_count.setText(f"{s.matched_count} (klasörde {s.datasheet_files} dosya, {s.unused_datasheet_count} kullanılmadı)")
+        self.missing_count.setText(str(s.missing_ic_count))
+        self.review_count.setText(str(s.review_count))
+        self.issue_count.setText(f"{s.netlist_issue_count} netlist, {s.datasheet_issue_count} datasheet")
+
+        comps = nl.components
+        _fill(self.missing_table, [
+            [r, comps[r].mpn, comps[r].description, board.classes[r].reason] for r in board.missing_ics()
+        ])
+        match_rows = []
+        for refdes, m in board.matches.items():
+            if m.status != "found":
+                continue
+            method = METHOD_LABELS.get(m.method, m.method)
+            if m.ambiguous:
+                method += f", {len(m.candidates)} aday"
+            match_rows.append([refdes, comps[refdes].mpn, m.datasheet.key_mpn, method, m.datasheet.path.name])
+        match_rows.sort(key=lambda row: (0 if "kontrol" in row[3] or "aday" in row[3] else 1, row[0]))
+        _fill(self.match_table, match_rows)
+        issue_rows = [[i.kind, i.message] for i in nl.issues]
+        issue_rows += [[f"datasheet: {i.kind}", f"{i.file}: {i.message}" if i.file else i.message]
+                       for i in board.datasheets.issues]
+        issue_rows += [["kullanılmayan datasheet", f"{d.path.name} ({d.key_mpn}) hiçbir parçayla eşleşmedi"]
+                       for d in board.unused_datasheets]
+        _fill(self.issue_table, issue_rows)
+        self.warning_list.clear()
+        self.warning_list.addItems(nl.warnings or ["(uyarı yok)"])
+        _fill(self.parts_table, [
+            [c.refdes, CATEGORY_LABELS[board.category(c.refdes)], c.type, c.mpn,
+             (c.value + (" (MPN'den)" if c.value_source == "mpn" else "")) if c.value else None,
+             "evet" if c.populated else "hayır (DNP)", str(len(c.pins))]
+            for c in comps.values()
+        ])

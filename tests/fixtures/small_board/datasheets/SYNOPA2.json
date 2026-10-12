@@ -1,0 +1,80 @@
+{
+  "1. TEMEL BİLGİLER": {
+    "Üretici": "SENTETIK",
+    "Parça numarası (MPN)": "SYNOPA2",
+    "Tip": "Çift op-amp",
+    "Ürün ailesi": "Sentetik",
+    "Tanım": "Çift op-amp"
+  },
+  "2. NE İŞE YARAR?": "İki kanallı işlemsel yükselteç.",
+  "3. TEKNİK ÖZELLİKLER": {
+    "Besleme": "±2.5V - ±6V",
+    "GBW": "10MHz"
+  },
+  "4. PINLER VE PIN FONKSİYONLARI": [
+    {
+      "Pin numarası": "1",
+      "Pin adı": "OUTA",
+      "Görevi": "Çıkış A",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "2",
+      "Pin adı": "-INA",
+      "Görevi": "Eviren giriş A",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "3",
+      "Pin adı": "+INA",
+      "Görevi": "Evirmeyen giriş A",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "4",
+      "Pin adı": "V-",
+      "Görevi": "Negatif besleme",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "5",
+      "Pin adı": "+INB",
+      "Görevi": "Evirmeyen giriş B",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "6",
+      "Pin adı": "-INB",
+      "Görevi": "Eviren giriş B",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "7",
+      "Pin adı": "OUTB",
+      "Görevi": "Çıkış B",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "8",
+      "Pin adı": "V+",
+      "Görevi": "Pozitif besleme",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    }
+  ]
+}

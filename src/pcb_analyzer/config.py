@@ -92,7 +92,7 @@ class Patterns:
     passive_prefixes: list[str] = field(default_factory=lambda: [
         "R", "C", "L", "FB", "D", "TP", "J",
     ])
-    connector_prefixes: list[str] = field(default_factory=lambda: ["J", "P", "CN", "X"])
+    connector_prefixes: list[str] = field(default_factory=lambda: ["J", "P", "CN"])
     test_point_prefixes: list[str] = field(default_factory=lambda: ["TP"])
 
 

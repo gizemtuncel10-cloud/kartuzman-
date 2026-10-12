@@ -4,16 +4,18 @@ Bir elektronik kartın netlist'ini ve datasheet JSON'larını analiz edip test a
 
 ## Durum
 
-**Aşama 1 tamamlandı** (SPEC bölüm 11): proje iskeleti, `tools/inspect_netlist.py`, ayarlar ve adım adım ilerleyen 6 ekranlık arayüz iskeleti.
+**Aşama 2 tamamlandı** (SPEC bölüm 11).
 
 | Ekran | Durum |
 |---|---|
-| 1. Ayarlar (3 model, eşikler, skor ağırlıkları, desenler) | Çalışıyor: kaydetme, regex doğrulama, API anahtarı keyring'de |
-| 2. Girdi | Dosya seçimi çalışıyor; yükleme Aşama 2'de |
+| 1. Ayarlar | Çalışıyor: model bilgileri, eşikler, desenler; API anahtarı keyring'de |
+| 2. Girdi | Çalışıyor: netlist + datasheet yükleme, çapraz kontrol, MPN eşleştirme, parça sınıflandırma |
 | 3. Ray onayı | Tablo hazır; tespit Aşama 3'te |
 | 4. Blok önizleme | Bütçe hesabı çalışıyor; blok ayırma Aşama 4'te |
 | 5. Çalıştırma | 2/3 model seçimi çalışıyor; pipeline Aşama 7-9'da |
 | 6. Sonuç | Düzen hazır; veriler Aşama 8-10'da |
+
+Denemek için sentetik kart: `tests/fixtures/small_board/synthetic_board.json` ve `tests/fixtures/small_board/datasheets/`.
 
 ## Kurulum
 

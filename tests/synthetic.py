@@ -1,0 +1,195 @@
+"""Sentetik test kartı üreticisi (SPEC 10). Gerçek veri içermez.
+
+Küçük kart (44 parça): 3 regülatör, op-amp, analog anahtar, EEPROM, pasifler, 2 konnektör,
+7 test noktası, 3 DNP. Gerçek netlist'teki gibi entegrelerde ``type`` alanı yoktur (U3 hariç).
+
+Bilerek konan uyumsuzluklar (Aşama 5 için):
+  - U4: datasheet SPST diyor, netlist açıklaması SPDT.
+  - U4: datasheet pin 6 "NC (bağlantısız)", netlist'te CTRL_B sinyali bağlı.
+  - U4: datasheet V+ (pin 4) / V- (pin 7); netlist'te ters bağlı (pin 4 -> -5V, pin 7 -> +5V_A).
+  - U6 (EEPROM): datasheet'i yok.
+
+Dosyaları yeniden üretmek için:  python tests/synthetic.py
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+FIXTURE_DIR = Path(__file__).parent / "fixtures" / "small_board"
+POWER_NETS = {"+12V_IN", "+5V", "-5V", "3V3", "+5V_A"}
+GROUND_NETS = {"GND"}
+
+# refdes: (type, mpn, value, description, {pin: net}, populated)
+_ICS = {
+    "U1": (None, "SYNREG5-TR", None, "REG(LIN,5V,1A)", {"1": "+12V_IN", "2": "GND", "3": "+5V"}),
+    "U2": (None, "SYNINV5", None, "CHARGE PUMP INV(-5V)",
+           {"1": "+5V", "2": "GND", "3": "-5V", "4": "N$1", "5": "N$2"}),
+    "U3": ("Op-Amp", "SYNOPA2-REEL", None, "OPAMP(DUAL,RRIO)",
+           {"1": "TIA_OUT", "2": "TIA_INV", "3": "VREF", "4": "-5V",
+            "5": "SW_OUT", "6": "BUF_FB", "7": "SIG_OUT_BUF", "8": "+5V_A"}),
+    "U4": (None, "SYNSW449DS-T1-E3", None, "ASW(SING,SPDT,155NS)",
+           {"1": "SW_OUT", "2": "TIA_OUT", "3": "GND", "4": "-5V",
+            "5": "CTRL_A", "6": "CTRL_B", "7": "+5V_A", "8": "VREF"}),
+    "U5": (None, "SYNLDO33-T1", None, "LDO(3.3V,300MA)", {"1": "+5V", "2": "GND", "3": "3V3"}),
+    "U6": (None, "SYNEE24C02", None, "EEPROM(I2C,2KBIT)",
+           {"1": "GND", "2": "GND", "3": "GND", "4": "GND", "5": "SDA", "6": "SCL", "7": "WP", "8": "3V3"}),
+}
+
+_CAPS = {  # refdes: (net1, net2, value)
+    "C1": ("+12V_IN", "GND", "10uF"), "C2": ("+5V", "GND", "10uF"), "C3": ("N$1", "N$2", "1uF"),
+    "C4": ("-5V", "GND", "10uF"), "C5": ("3V3", "GND", "1uF"), "C6": ("+5V_A", "GND", "10uF"),
+    "C7": ("TIA_OUT", "TIA_INV", "10pF"), "C8": ("VREF", "GND", "100nF"), "C9": ("3V3", "GND", "100nF"),
+    "C10": ("+5V_A", "GND", "100nF"), "C11": ("-5V", "GND", "100nF"), "C12": ("+5V_A", "GND", "100nF"),
+    "C13": ("-5V", "GND", "100nF"), "C14": ("SIG_OUT", "GND", "1nF"),
+}
+_RES = {
+    "R1": ("TIA_OUT", "TIA_INV", "100k"), "R2": ("SIG_IN", "TIA_INV", "10k"),
+    "R3": ("+5V_A", "VREF", "10k"), "R4": ("VREF", "GND", "10k"), "R5": ("BUF_FB", "SIG_OUT_BUF", "0R"),
+    "R6": ("SIG_OUT_BUF", "SIG_OUT", "49.9R"), "R7": ("CTRL_A", "GND", "100k"),
+    "R8": ("CTRL_A_IN", "CTRL_A", "1k"), "R9": ("CTRL_B", "3V3", "10k"), "R10": ("CTRL_B_IN", "CTRL_B", "1k"),
+    "R11": ("WP", "GND", "0R"), "R12": ("SDA", "3V3", "4.7k"), "R13": ("SCL", "3V3", "4.7k"),
+}
+_DNP = {"R9": "BOM durum kolonu: dizili değil", "R11": "BOM durum kolonu: dizili değil",
+        "C14": "BOM durum kolonu: dizili değil"}
+_VALUE_FROM_MPN = {"C3", "C7", "R5", "R6"}
+
+_CONNECTORS = {
+    "J1": {"1": "+12V_IN", "2": "GND", "3": "SIG_IN", "4": "SIG_OUT", "5": "CTRL_A_IN", "6": "CTRL_B_IN"},
+    "J2": {"1": "3V3", "2": "GND", "3": "SDA", "4": "SCL"},
+}
+_TEST_POINTS = {"TP1": "+5V", "TP2": "-5V", "TP3": "3V3", "TP4": "TIA_OUT", "TP5": "SIG_OUT",
+                "TP6": "GND", "TP7": "CTRL_A"}
+
+
+def _net_class(net: str) -> str:
+    if net in GROUND_NETS:
+        return "ground"
+    if net in POWER_NETS:
+        return "power"
+    return "signal"
+
+
+def _pin(number: str, net: str, passive: bool) -> dict:
+    pin = {"pin": number, "net": net}
+    # Dönüştürücü gibi: pintype çıkarımla, yalnız bazı pinlerde.
+    if passive:
+        pin["pintype"] = "passive"
+    elif _net_class(net) in ("power", "ground"):
+        pin["pintype"] = "power_in"
+    return pin
+
+
+def small_board() -> tuple[dict, dict[str, dict]]:
+    components = []
+    for refdes, (typ, mpn, _value, desc, pins) in _ICS.items():
+        comp = {"refdes": refdes, "part_number": f"SYN-{refdes}", "manufacturer_pn": mpn}
+        if typ:
+            comp["type"] = typ
+        comp.update({"manufacturer": "SENTETIK", "description": desc, "populated": True,
+                     "pins": [_pin(n, net, False) for n, net in pins.items()]})
+        components.append(comp)
+    for table, typ, unit in ((_CAPS, "Capacitor", "CAP"), (_RES, "Resistor", "RES")):
+        for refdes, (n1, n2, value) in table.items():
+            comp = {"refdes": refdes, "part_number": f"SYN-{refdes}", "manufacturer_pn": f"SYN{unit}{value.upper()}",
+                    "type": typ, "value": value}
+            if refdes in _VALUE_FROM_MPN:
+                comp["value_source"] = "mpn"
+            comp.update({"manufacturer": "SENTETIK", "description": f"{unit}({value})",
+                         "populated": refdes not in _DNP})
+            if refdes in _DNP:
+                comp["dnp_note"] = _DNP[refdes]
+            comp["pins"] = [_pin("1", n1, True), _pin("2", n2, True)]
+            components.append(comp)
+    components.append({"refdes": "FB1", "part_number": "SYN-FB1", "manufacturer_pn": "SYNFB600R",
+                       "type": "FerriteBead", "manufacturer": "SENTETIK", "description": "FB(600R@100MHZ)",
+                       "populated": True, "pins": [_pin("1", "+5V", True), _pin("2", "+5V_A", True)]})
+    components.append({"refdes": "D1", "part_number": "SYN-D1", "manufacturer_pn": "SYNTVS5V",
+                       "type": "Diode", "manufacturer": "SENTETIK", "description": "TVS(5V)",
+                       "populated": True, "pins": [_pin("1", "SIG_OUT", True), _pin("2", "GND", True)]})
+    for refdes, pins in _CONNECTORS.items():
+        components.append({"refdes": refdes, "part_number": f"SYN-{refdes}", "manufacturer_pn": f"SYNHDR{len(pins)}",
+                           "manufacturer": "SENTETIK", "description": f"HEADER({len(pins)}P)", "populated": True,
+                           "pins": [_pin(n, net, True) for n, net in pins.items()]})
+    for refdes, net in _TEST_POINTS.items():
+        components.append({"refdes": refdes, "type": "TestPoint", "populated": True,
+                           "pins": [{"pin": "1", "net": net}]})
+
+    members: dict[str, list[dict]] = {}
+    for comp in components:
+        for p in comp["pins"]:
+            members.setdefault(p["net"], []).append({"refdes": comp["refdes"], "pin": p["pin"]})
+    nets = [{"name": n, "class": _net_class(n), "connections": conns} for n, conns in sorted(members.items())]
+
+    netlist = {
+        "board": {
+            "name": "SYNBOARD-SMALL",
+            "source_files": ["SYNBOARD-SMALL.tgz", "SYNBOARD-SMALL_bom_filled.xlsx"],
+            "generated_at": "2026-01-01T00:00:00+00:00",
+            "schema_version": "1.0",
+            "stats": {"components": len(components), "nets": len(nets), "circuits": 1,
+                      "pins": sum(len(c["pins"]) for c in components)},
+        },
+        "components": components,
+        "nets": nets,
+        "warnings": [
+            f"BOM: {len(_DNP)} parça DİZİLMİYOR olarak işaretlendi (populated=false) — gerekçe dnp_note alanında",
+            f"{len(_VALUE_FROM_MPN)} pasifin değeri üretici parça numarasından çıkarıldı (value_source: mpn)",
+        ],
+    }
+    return netlist, _datasheets()
+
+
+def _ds(mpn: str, kind: str, purpose: str, specs: dict, pins: list[tuple[str, str, str]]) -> dict:
+    return {
+        "1. TEMEL BİLGİLER": {"Üretici": "SENTETIK", "Parça numarası (MPN)": mpn, "Tip": kind,
+                              "Ürün ailesi": "Sentetik", "Tanım": kind},
+        "2. NE İŞE YARAR?": purpose,
+        "3. TEKNİK ÖZELLİKLER": specs,
+        "4. PINLER VE PIN FONKSİYONLARI": [
+            {"Pin numarası": n, "Pin adı": name, "Görevi": duty, "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+             "Bağlantı şekli": "Datasheet'te bulunmuyor", "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"}
+            for n, name, duty in pins
+        ],
+    }
+
+
+def _datasheets() -> dict[str, dict]:
+    return {
+        "SYNREG5.json": _ds("SYNREG5", "Lineer regülatör", "Girişi 5V'a düşürür.",
+                            {"Giriş gerilimi": "7V - 25V", "Çıkış gerilimi": "5V", "Sıcaklık": "Datasheet'te bulunmuyor"},
+                            [("1", "IN", "Giriş"), ("2", "GND", "Toprak"), ("3", "OUT", "Çıkış")]),
+        "SYNINV5.json": _ds("SYNINV5", "Şarj pompalı evirici", "+5V'tan -5V üretir.",
+                            {"Besleme": "1.5V - 5.5V"},
+                            [("1", "V+", "Besleme"), ("2", "GND", "Toprak"), ("3", "OUT", "Negatif çıkış"),
+                             ("4", "CAP+", "Pompa kondansatörü +"), ("5", "CAP-", "Pompa kondansatörü -")]),
+        "SYNOPA2.json": _ds("SYNOPA2", "Çift op-amp", "İki kanallı işlemsel yükselteç.",
+                            {"Besleme": "±2.5V - ±6V", "GBW": "10MHz"},
+                            [("1", "OUTA", "Çıkış A"), ("2", "-INA", "Eviren giriş A"), ("3", "+INA", "Evirmeyen giriş A"),
+                             ("4", "V-", "Negatif besleme"), ("5", "+INB", "Evirmeyen giriş B"),
+                             ("6", "-INB", "Eviren giriş B"), ("7", "OUTB", "Çıkış B"), ("8", "V+", "Pozitif besleme")]),
+        "SYNSW449.json": _ds("SYNSW449", "SPST analog anahtar", "Tek kutuplu tek yollu analog anahtar.",
+                             {"Besleme": "±4.5V - ±6V", "Lojik HIGH": "2.4V", "Lojik LOW": "0.8V"},
+                             [("1", "D", "Ortak uç"), ("2", "S", "Kaynak"), ("3", "GND", "Toprak"),
+                              ("4", "V+", "Pozitif besleme"), ("5", "IN", "Lojik kontrol girişi"),
+                              ("6", "NC", "NC (bağlantısız)"), ("7", "V-", "Negatif besleme"),
+                              ("8", "NC", "NC (bağlantısız)")]),
+        "SYNLDO33.json": _ds("SYNLDO33", "LDO regülatör", "5V'tan 3.3V üretir.",
+                             {"Giriş gerilimi": "2.5V - 6V", "Çıkış gerilimi": "3.3V"},
+                             [("1", "IN", "Giriş"), ("2", "GND", "Toprak"), ("3", "OUT", "Çıkış")]),
+        "SYNUNUSED.json": _ds("SYNUNUSED", "Kullanılmayan parça", "Bu kartta yok.", {}, [("1", "X", "-")]),
+    }
+
+
+def write_fixtures(target: Path = FIXTURE_DIR) -> None:
+    netlist, datasheets = small_board()
+    ds_dir = target / "datasheets"
+    ds_dir.mkdir(parents=True, exist_ok=True)
+    (target / "synthetic_board.json").write_text(json.dumps(netlist, ensure_ascii=False, indent=2), encoding="utf-8")
+    for name, data in datasheets.items():
+        (ds_dir / name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    write_fixtures()
+    print(f"Yazıldı: {FIXTURE_DIR}")

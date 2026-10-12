@@ -14,6 +14,7 @@ from .pages.rails_page import RailsPage
 from .pages.results_page import ResultsPage
 from .pages.run_page import RunPage
 from .pages.settings_page import SettingsPage
+from .state import AppState
 from .widgets import APP_STYLE
 
 STEP_TITLES = [
@@ -30,12 +31,13 @@ class MainWindow(QMainWindow):
     def __init__(self, config: AppConfig) -> None:
         super().__init__()
         self.config = config
+        self.state = AppState()
         self.setWindowTitle(f"PCB Kart Analizi {__version__}")
         self.resize(1200, 800)
         self.setStyleSheet(APP_STYLE)
 
         self.settings_page = SettingsPage(config)
-        self.input_page = InputPage(config)
+        self.input_page = InputPage(config, self.state)
         self.rails_page = RailsPage(config)
         self.blocks_page = BlocksPage(config)
         self.run_page = RunPage(config)

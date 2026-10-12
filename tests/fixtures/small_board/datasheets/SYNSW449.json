@@ -1,0 +1,81 @@
+{
+  "1. TEMEL BİLGİLER": {
+    "Üretici": "SENTETIK",
+    "Parça numarası (MPN)": "SYNSW449",
+    "Tip": "SPST analog anahtar",
+    "Ürün ailesi": "Sentetik",
+    "Tanım": "SPST analog anahtar"
+  },
+  "2. NE İŞE YARAR?": "Tek kutuplu tek yollu analog anahtar.",
+  "3. TEKNİK ÖZELLİKLER": {
+    "Besleme": "±4.5V - ±6V",
+    "Lojik HIGH": "2.4V",
+    "Lojik LOW": "0.8V"
+  },
+  "4. PINLER VE PIN FONKSİYONLARI": [
+    {
+      "Pin numarası": "1",
+      "Pin adı": "D",
+      "Görevi": "Ortak uç",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "2",
+      "Pin adı": "S",
+      "Görevi": "Kaynak",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "3",
+      "Pin adı": "GND",
+      "Görevi": "Toprak",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "4",
+      "Pin adı": "V+",
+      "Görevi": "Pozitif besleme",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "5",
+      "Pin adı": "IN",
+      "Görevi": "Lojik kontrol girişi",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "6",
+      "Pin adı": "NC",
+      "Görevi": "NC (bağlantısız)",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "7",
+      "Pin adı": "V-",
+      "Görevi": "Negatif besleme",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    },
+    {
+      "Pin numarası": "8",
+      "Pin adı": "NC",
+      "Görevi": "NC (bağlantısız)",
+      "Elektriksel karakteristiği": "Datasheet'te bulunmuyor",
+      "Bağlantı şekli": "Datasheet'te bulunmuyor",
+      "Önemli diğer elektriksel ayrıntılar": "Datasheet'te bulunmuyor"
+    }
+  ]
+}
