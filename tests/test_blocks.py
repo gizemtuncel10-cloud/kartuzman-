@@ -1,0 +1,149 @@
+import time
+from pathlib import Path
+
+import pytest
+
+from pcb_analyzer.blocks import FUNCTIONAL, INTERFACE, POWER, split_blocks
+from pcb_analyzer.config import AppConfig, Patterns
+from pcb_analyzer.datasheets.loader import DatasheetIndex, parse_datasheet
+from pcb_analyzer.loading import build_board
+from pcb_analyzer.netlist.loader import parse_netlist
+from pcb_analyzer.payload import block_payload, compact_datasheet
+from pcb_analyzer.rails import detect_rails, verified_rails
+from pcb_analyzer.tokens import PROMPT_RESERVE_TOKENS, TokenCalibrator, block_budget, estimate_tokens
+from synthetic import large_board, small_board
+
+
+def board_and_rails(builder, *args):
+    netlist, sheets = builder(*args)
+    index = DatasheetIndex([parse_datasheet(d, Path(n)) for n, d in sheets.items()])
+    board = build_board(parse_netlist(netlist), index, Patterns())
+    cands = detect_rails(board, Patterns(), 3)
+    return board, verified_rails(cands, cands)
+
+
+@pytest.fixture(scope="module")
+def small():
+    return board_and_rails(small_board)
+
+
+@pytest.fixture(scope="module")
+def large():
+    return board_and_rails(large_board, 300)
+
+
+def assert_partition(board, result):
+    populated = {c.refdes for c in board.netlist.populated()}
+    seen = [r for b in result.blocks for r in b.components]
+    assert len(seen) == len(set(seen)), "bir parça birden fazla blokta"
+    assert set(seen) == populated
+    assert not ({c.refdes for c in board.netlist.dnp()} & set(seen))
+
+
+def test_small_board_blocks(small):
+    board, rails = small
+    result = split_blocks(board, rails, 60_000)
+    assert_partition(board, result)
+    by_kind = {b.kind: b for b in result.blocks}
+    power = by_kind[POWER]
+    assert {"U1", "U2", "U5", "C3", "FB1", "TP1", "TP6"} <= set(power.components)   # U2: şarj pompası
+    analog = next(b for b in result.blocks if "U3" in b.components)
+    assert analog.kind == FUNCTIONAL and "U4" in analog.components
+    assert {"J1", "TP4", "R1", "D1"} <= set(analog.components)   # J1 yalnız bu bloğa gidiyor
+    assert {"+5V_A", "-5V"} <= set(analog.supply_rails) and analog.ground == ["GND"]
+    eeprom = next(b for b in result.blocks if "U6" in b.components)
+    assert set(eeprom.components) == {"U6", "R12", "R13", "J2"}
+    assert [b.block_id for b in result.blocks] == ["B01", "B02", "B03"]
+    assert result.blocks[0].kind == POWER
+    assert any("U2" in n for n in result.notes)
+
+
+def test_unconfirmed_vref_stays_in_signal_block(small):
+    board, rails = small
+    result = split_blocks(board, rails, 60_000)
+    assert result.block_of["R3"] == result.block_of["U3"]    # VREF bölücü
+
+
+def test_rails_removed_from_graph_else_single_block(small):
+    board, _ = small
+    result = split_blocks(board, [], 60_000)
+    functional = [b for b in result.blocks if b.kind == FUNCTIONAL]
+    assert len(functional) == 1 and len(result.blocks) == 1   # GND üzerinden her şey tek küme
+
+
+def test_large_board_respects_limits_and_is_fast(large):
+    board, rails = large
+    start = time.time()
+    result = split_blocks(board, rails, 20_000, max_ics=6)
+    assert time.time() - start < 10
+    assert_partition(board, result)
+    assert all(len(b.ics) <= 6 for b in result.blocks)
+    assert not result.over_budget()
+    assert len([b for b in result.blocks if b.kind == FUNCTIONAL]) >= 50
+    assert [b.kind for b in result.blocks].count(POWER) >= 2      # dekuplaj grubu bütçe için bölündü
+    assert result.blocks[0].name.endswith("(1/2)")
+    assert result.blocks[-1].kind == INTERFACE
+
+
+def test_large_board_interfaces(large):
+    board, rails = large
+    result = split_blocks(board, rails, 20_000, max_ics=6)
+    total = {"inputs": 0, "outputs": 0, "control": 0}
+    for b in result.blocks:
+        for key in total:
+            total[key] += len(b.interfaces[key])
+        for item in b.interfaces["outputs"]:
+            for other in item["to_block"]:
+                assert other in {x.block_id for x in result.blocks}
+    assert all(total.values())
+    # Zincir: bir bloğun çıkışı, diğer bloğun girişi olarak görünür.
+    outs = {(i["net"], b.block_id) for b in result.blocks for i in b.interfaces["outputs"]}
+    ins = {i["net"] for b in result.blocks for i in b.interfaces["inputs"]}
+    assert {net for net, _ in outs} & ins
+    ctrl = next(i for b in result.blocks for i in b.interfaces["control"])
+    assert ctrl["net"].startswith("CTRL_BUS") and ctrl["kind"] is None
+
+
+def test_tiny_budget_warns(small):
+    board, rails = small
+    result = split_blocks(board, rails, 50)
+    assert result.over_budget()
+    assert all(b.warnings for b in result.over_budget())
+    assert_partition(board, result)
+
+
+def test_payload_compacts_datasheets_once(small):
+    board, rails = small
+    result = split_blocks(board, rails, 60_000)
+    analog = next(b for b in result.blocks if "U3" in b.components)
+    payload = block_payload(board, analog, {r["net"] for r in rails})
+    mpns = [d["mpn"] for d in payload["datasheets"]]
+    assert sorted(mpns) == ["SYNOPA2", "SYNSW449"]
+    text = str(payload)
+    assert "Datasheet'te bulunmuyor" not in text
+    u4 = next(c for c in payload["components"] if c["refdes"] == "U4")
+    assert ["4", "-5V", True] in u4["pins"] and ["6", "CTRL_B", False] in u4["pins"]
+    ds = compact_datasheet(board.datasheet_for("U4"))
+    assert "electrical" not in ds["pins"][0]
+
+
+def test_token_estimate_and_calibration():
+    assert estimate_tokens("x" * 300, 3.0) == 100
+    cal = TokenCalibrator(3.0)
+    cal.observe(3_000, 1_500)          # 2 karakter/token: daha muhafazakâr, hemen kabul
+    assert cal.chars_per_token == 2.0
+    cal.observe(4_000, 1_000)          # 4 karakter/token: yavaş yaklaşır
+    assert 2.0 < cal.chars_per_token < 2.5
+    assert cal.observe(0, 10) == cal.chars_per_token
+
+
+def test_block_budget_uses_smallest_selected_model():
+    cfg = AppConfig()
+    cfg.model("model1").context_window = 256_000
+    cfg.model("model2").context_window = 128_000
+    cfg.model("model3").context_window = 32_000
+    assert block_budget(cfg) == (int(32_000 * 0.55) - PROMPT_RESERVE_TOKENS, "model3")
+    assert block_budget(cfg, ["model1", "model2"])[1] == "model2"   # 2 model modunda üçüncü sayılmaz
+    for m in cfg.models:
+        m.enabled = False
+    assert block_budget(cfg) == (0, None)

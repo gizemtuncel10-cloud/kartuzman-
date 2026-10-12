@@ -181,6 +181,56 @@ def _datasheets() -> dict[str, dict]:
     }
 
 
+def large_board(channels: int = 300, seed: int = 0) -> tuple[dict, dict[str, dict]]:
+    """Binlerce parçalık kart: kanallar zincir hâlinde bağlı (tek dev küme), ortak kontrol hatları,
+    her 20 kanalda bir konnektör, her kanalda dekuplaj. Blok ayırma ve bütçe testleri için."""
+    import random
+    rnd = random.Random(seed)
+    mpns = [f"SYNAMP{i}" for i in range(5)]
+    comps: list[dict] = []
+
+    def add(refdes, typ, mpn, pins, value=None):
+        comp = {"refdes": refdes, "manufacturer_pn": mpn, "populated": True,
+                "pins": [{"pin": n, "net": net} for n, net in pins.items()]}
+        if typ:
+            comp["type"] = typ
+        if value:
+            comp["value"] = value
+        comps.append(comp)
+
+    r = c = 0
+    for ch in range(channels):
+        u = f"U{ch + 1}"
+        inp = f"CH{ch}_OUT" if ch else "CH_IN"
+        out, inv, mid = f"CH{ch + 1}_OUT", f"CH{ch + 1}_INV", f"CH{ch + 1}_MID"
+        add(u, None, rnd.choice(mpns), {"1": out, "2": inv, "3": mid, "4": "-5V", "5": f"CTRL_BUS{ch // 10}",
+                                        "8": "+5V"})
+        for a, b in ((inp, mid), (inv, out), (inv, "GND"), (mid, "GND")):
+            r += 1
+            add(f"R{r}", "Resistor", "SYNRES", {"1": a, "2": b}, "10k")
+        for a, b in (("+5V", "GND"), ("-5V", "GND")):
+            c += 1
+            add(f"C{c}", "Capacitor", "SYNCAP", {"1": a, "2": b}, "100nF")
+        if ch % 20 == 0:
+            add(f"J{ch // 20 + 1}", None, "SYNHDR",
+                {"1": inp, "2": "GND", "3": f"CTRL_BUS{ch // 10}", "4": "+5V"})
+            add(f"TP{ch // 20 + 1}", "TestPoint", None, {"1": out})
+
+    members: dict[str, list[dict]] = {}
+    for comp in comps:
+        for p in comp["pins"]:
+            members.setdefault(p["net"], []).append({"refdes": comp["refdes"], "pin": p["pin"]})
+    nets = [{"name": n, "class": _net_class(n), "connections": v} for n, v in members.items()]
+    netlist = {"board": {"name": "SYNBOARD-LARGE"}, "components": comps, "nets": nets, "warnings": []}
+    sheets = {
+        f"{m}.json": _ds(m, "Op-amp", "Sentetik yükselteç.", {"Besleme": "±5V"},
+                         [("1", "OUT", "Çıkış"), ("2", "-IN", "Eviren giriş"), ("3", "+IN", "Evirmeyen giriş"),
+                          ("4", "V-", "Negatif besleme"), ("5", "EN", "Etkinleştirme"), ("8", "V+", "Pozitif besleme")])
+        for m in mpns
+    }
+    return netlist, sheets
+
+
 def write_fixtures(target: Path = FIXTURE_DIR) -> None:
     netlist, datasheets = small_board()
     ds_dir = target / "datasheets"

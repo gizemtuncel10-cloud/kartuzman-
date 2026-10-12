@@ -72,7 +72,7 @@ def test_block_budget_uses_smallest_enabled_window(window):
     window.config.model("model2").context_window = 64_000
     window.config.model("model2").input_budget_ratio = 0.5
     window.blocks_page.refresh_budget()
-    assert window.blocks_page.block_budget.text() == "32.000 token"
+    assert window.blocks_page.block_budget.text() == "29.000 token"   # 32.000 - istem payı
 
 
 def _wait_for_tasks(app):
@@ -158,3 +158,23 @@ def test_rails_page_rejects_bad_voltage(window, app, monkeypatch):
     page.table.set_voltage_text("+5V", "beş")
     assert not page.confirm_rails()
     assert window.state.verified_rails is None
+
+
+def test_blocks_page_after_rail_confirmation(window, app):
+    page = window.blocks_page
+    _load_small(window, app)
+    assert "rayları onaylayın" in page.info.text()
+    assert page.tree.topLevelItemCount() == 0
+    window.rails_page.confirm_rails()
+    _wait_for_tasks(app)
+    assert page.tree.topLevelItemCount() == 3
+    assert window.state.blocks is not None
+    first = page.tree.topLevelItem(0)
+    assert first.text(0).startswith("B01") and first.text(1) == "Güç"
+    assert "bütçe içinde" in page.info.text()
+    page.tree.setCurrentItem(page.tree.topLevelItem(1))
+    assert "U3" in page.detail.toPlainText()
+    # Ray onayı düşünce bloklar temizlenir.
+    window.rails_page.table.set_checked("+5V", False)
+    _wait_for_tasks(app)
+    assert page.tree.topLevelItemCount() == 0 and window.state.blocks is None

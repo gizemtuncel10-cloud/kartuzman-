@@ -180,6 +180,12 @@ Bloklar kodla çıkarılır, modeller blok sınırlarını belirlemez. Böylece 
 6. Her blok için: bileşen listesi, kullanılan raylar, giren/çıkan/kontrol net'leri (blok arayüzü).
 7. Blok boyutu (tahmini token), en küçük model penceresine ve girdi bütçesine göre sınırlandırılır.
 
+Uygulama notları (Aşama 4):
+- Hiç sinyal net'i olmayan parçalar (regülatör, dekuplaj) ve dışarıya sinyal bağı olmayıp en az iki farklı beslemeye bağlı entegre kümeleri (şarj pompası, DC/DC) "Güç" bloğuna gider.
+- Bölme sınırları ayarlardan gelir: blokta en fazla entegre (varsayılan 6), entegresiz en küçük blok (varsayılan 3 parça) ve token bütçesi.
+- Arayüz yönü yalnızca datasheet pin adından (OUT/IN...) ve net adından (CTRL, EN, SEL, SCL...) çıkarılır. Kanıt yoksa net `unknown` listesine girer; `kind` (analog/dijital) kodla belirlenemediği için `null` kalır.
+- Bütçe = en küçük model penceresi × girdi oranı − istem payı (3.000 token).
+
 Blok sınırlarının doğruluğu önemlidir. Sonucu kullanıcıya göstermek için basit bir blok önizleme ekranı (blok listesi + bileşenler) eklenir.
 
 ### Adım 3. Uyumsuzluk raporu (modelsiz)
@@ -291,9 +297,10 @@ Her model için: görünen ad (model1/2/3), API URL, model adı, API anahtarı, 
   ],
   "blocks": [
     { "block_id": "B03", "name": "", "function": "", "components": [], "supply_rails": [], "ground": [],
-      "interfaces": { "inputs": [{"net": "", "from_block": "", "kind": "analog"}],
-                      "outputs": [{"net": "", "to_block": "", "kind": "analog"}],
-                      "control": [{"net": "", "from": "", "kind": "digital"}] },
+      "interfaces": { "inputs": [{"net": "", "from_block": [], "kind": null}],
+                      "outputs": [{"net": "", "to_block": [], "kind": null}],
+                      "control": [{"net": "", "from": [], "blocks": [], "kind": null}],
+                      "unknown": [{"net": "", "blocks": [], "kind": null}] },
       "summary": "", "signal_flow": "",
       "claims": [ { "text": "", "basis": "netlist|datasheet|inferred", "refs": [], "confidence": "low|medium|high" } ],
       "source_model": null, "block_score": null }

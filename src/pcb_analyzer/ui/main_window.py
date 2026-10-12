@@ -39,7 +39,7 @@ class MainWindow(QMainWindow):
         self.settings_page = SettingsPage(config)
         self.input_page = InputPage(config, self.state)
         self.rails_page = RailsPage(config, self.state)
-        self.blocks_page = BlocksPage(config)
+        self.blocks_page = BlocksPage(config, self.state)
         self.run_page = RunPage(config)
         self.results_page = ResultsPage(config)
         self.pages = [
@@ -94,5 +94,5 @@ class MainWindow(QMainWindow):
 
     def _on_config_saved(self) -> None:
         self.run_page.refresh_models()
-        self.blocks_page.refresh_budget()
+        self.blocks_page.start_split()
         self.statusBar().showMessage("Ayarlar kaydedildi.", 5000)
