@@ -97,6 +97,9 @@ def test_input_page_loads_small_board_in_background(window, app):
     assert page.missing_table.rowCount() == 1
     assert page.missing_table.item(0, 0).text() == "U6"
     assert page.parts_table.rowCount() == 44
+    assert page.untyped_count.text().startswith("3")          # U6, J1, J2
+    sources = {page.parts_table.item(r, 0).text(): page.parts_table.item(r, 3).text() for r in range(44)}
+    assert sources["U1"] == "datasheet" and sources["C1"] == "netlist" and sources["U6"] == "bilinmiyor"
     assert page.load_button.isEnabled()
     # Önek eşleşmesi listenin başında, "kontrol edin" notuyla.
     assert page.match_table.item(0, 0).text() == "U4"

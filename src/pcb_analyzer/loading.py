@@ -9,7 +9,7 @@ from .config import Patterns
 from .datasheets.loader import Datasheet, DatasheetIndex, scan_datasheets
 from .datasheets.matching import MISSING, DatasheetMatcher, MatchResult
 from .netlist.classify import IC, PASSIVE, Classification, classify_component
-from .netlist.loader import Netlist, load_netlist
+from .netlist.loader import TYPE_FROM_DATASHEET, Netlist, load_netlist
 
 Progress = Callable[[int, int, str], None]
 
@@ -25,6 +25,7 @@ class LoadSummary:
     matched_count: int
     missing_ic_count: int
     review_count: int
+    untyped_count: int
     unused_datasheet_count: int
     netlist_issue_count: int
     datasheet_issue_count: int
@@ -51,6 +52,10 @@ class LoadedBoard:
         return [r for r, c in self.classes.items()
                 if c.category == IC and self.matches[r].status == "missing"]
 
+    def untyped(self) -> list[str]:
+        """Türü ne netlist'te ne datasheet'te olan parçalar (yapay zekâ ile tamamlanacak)."""
+        return [r for r, c in self.netlist.components.items() if c.type is None]
+
     def review_matches(self) -> list[str]:
         return [r for r, m in self.matches.items() if m.status == "found" and m.needs_review]
 
@@ -66,6 +71,7 @@ class LoadedBoard:
             matched_count=sum(1 for m in self.matches.values() if m.status == "found"),
             missing_ic_count=len(self.missing_ics()),
             review_count=len(self.review_matches()),
+            untyped_count=len(self.untyped()),
             unused_datasheet_count=len(self.unused_datasheets),
             netlist_issue_count=len(nl.issues),
             datasheet_issue_count=len(self.datasheets.issues),
@@ -81,6 +87,10 @@ def build_board(netlist: Netlist, index: DatasheetIndex, patterns: Patterns) -> 
         pre = classify_component(comp, patterns, has_datasheet=False)
         match = MISSING if pre.category == PASSIVE and comp.type else matcher.match(comp.mpn)
         matches[refdes] = match
+        # Netlist'te tür yoksa ("unknown" dahil) datasheet "Tip" alanı kullanılır (SPEC 4.1).
+        if comp.type is None and match.datasheet is not None and match.datasheet.part_type:
+            comp.type = match.datasheet.part_type
+            comp.type_source = TYPE_FROM_DATASHEET
         classes[refdes] = classify_component(comp, patterns, has_datasheet=match.status == "found")
     used = {id(m.datasheet) for m in matches.values() if m.datasheet is not None}
     unused = [ds for ds in index.datasheets if id(ds) not in used]

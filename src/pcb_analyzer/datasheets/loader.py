@@ -41,6 +41,14 @@ class Datasheet:
     raw: dict = field(default_factory=dict)
 
     @property
+    def part_type(self) -> str | None:
+        """'1. TEMEL BİLGİLER' içindeki 'Tip' alanı (ör. 'SPST analog anahtar')."""
+        for key, value in self.basic.items():
+            if fold(str(key)).strip() in ("tip", "tipi", "tur", "turu", "type"):
+                return _clean(value)
+        return None
+
+    @property
     def key_mpn(self) -> str:
         """Eşleştirmede kullanılan MPN: içerikteki alan, yoksa dosya adı."""
         return self.mpn or self.file_stem

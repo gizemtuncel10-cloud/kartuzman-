@@ -18,6 +18,7 @@ from ..widgets import PageHeader, summary_label
 from ..workers import BackgroundTask
 
 METHOD_LABELS = {"exact": "birebir", "base": "kök", "prefix": "önek (kontrol edin)"}
+TYPE_SOURCE_LABELS = {"netlist": "netlist", "datasheet": "datasheet", "model": "yapay zekâ", None: "bilinmiyor"}
 
 
 def _table(headers: list[str]) -> QTableWidget:
@@ -69,6 +70,11 @@ class InputPage(QWidget):
         self.load_status = QLabel()
         load_row.addWidget(self.load_button)
         load_row.addWidget(self.load_status, 1)
+        self.infer_types = QPushButton("Eksik türleri yapay zekâyla tamamla")
+        self.infer_types.setEnabled(False)
+        self.infer_types.setToolTip("Model bağlantısı Aşama 6'da eklenecek. Modele yalnız parça numarası ve "
+                                    "açıklama gider, bağlantı bilgisi gitmez.")
+        load_row.addWidget(self.infer_types)
         form.addRow(load_row)
         layout.addWidget(files)
 
@@ -83,6 +89,7 @@ class InputPage(QWidget):
         self.matched_count = summary_label()
         self.missing_count = summary_label()
         self.review_count = summary_label()
+        self.untyped_count = summary_label()
         self.issue_count = summary_label()
         left.addRow("Kart", self.board_name)
         left.addRow("Bileşen", self.component_count)
@@ -93,6 +100,7 @@ class InputPage(QWidget):
         right.addRow("Datasheet'i olmayan entegre", self.missing_count)
         right.addRow("Kontrol edilecek eşleşme", self.review_count)
         right.addRow("Netlist tutarsızlığı", self.issue_count)
+        right.addRow("Türü bilinmeyen parça", self.untyped_count)
         grid.addLayout(left, 1)
         grid.addLayout(right, 1)
         layout.addWidget(summary)
@@ -102,7 +110,7 @@ class InputPage(QWidget):
         self.match_table = _table(["Refdes", "Netlist MPN", "Datasheet MPN", "Yöntem", "Dosya"])
         self.issue_table = _table(["Tür", "Açıklama"])
         self.warning_list = QListWidget()
-        self.parts_table = _table(["Refdes", "Sınıf", "Tür", "MPN", "Değer", "Dizili", "Pin"])
+        self.parts_table = _table(["Refdes", "Sınıf", "Tür", "Tür kaynağı", "MPN", "Değer", "Dizili", "Pin"])
         self.tabs.addTab(self.missing_table, "Datasheet'i olmayan entegreler")
         self.tabs.addTab(self.match_table, "Datasheet eşleşmeleri")
         self.tabs.addTab(self.issue_table, "Tutarsızlıklar")
@@ -193,7 +201,8 @@ class InputPage(QWidget):
     # --- gösterim ---
     def show_board(self, board: LoadedBoard | None) -> None:
         labels = [self.board_name, self.component_count, self.dnp_count, self.net_count, self.ic_count,
-                  self.matched_count, self.missing_count, self.review_count, self.issue_count]
+                  self.matched_count, self.missing_count, self.review_count, self.issue_count,
+                  self.untyped_count]
         if board is None:
             for label in labels:
                 label.setText("-")
@@ -211,6 +220,7 @@ class InputPage(QWidget):
         self.matched_count.setText(f"{s.matched_count} (klasörde {s.datasheet_files} dosya, {s.unused_datasheet_count} kullanılmadı)")
         self.missing_count.setText(str(s.missing_ic_count))
         self.review_count.setText(str(s.review_count))
+        self.untyped_count.setText(f"{s.untyped_count} (yapay zekâ ile tamamlanacak)" if s.untyped_count else "0")
         self.issue_count.setText(f"{s.netlist_issue_count} netlist, {s.datasheet_issue_count} datasheet")
 
         comps = nl.components
@@ -236,7 +246,8 @@ class InputPage(QWidget):
         self.warning_list.clear()
         self.warning_list.addItems(nl.warnings or ["(uyarı yok)"])
         _fill(self.parts_table, [
-            [c.refdes, CATEGORY_LABELS[board.category(c.refdes)], c.type, c.mpn,
+            [c.refdes, CATEGORY_LABELS[board.category(c.refdes)], c.type,
+             TYPE_SOURCE_LABELS.get(c.type_source, c.type_source), c.mpn,
              (c.value + (" (MPN'den)" if c.value_source == "mpn" else "")) if c.value else None,
              "evet" if c.populated else "hayır (DNP)", str(len(c.pins))]
             for c in comps.values()

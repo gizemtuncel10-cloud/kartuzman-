@@ -13,6 +13,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+# Bu değerler "tür bilinmiyor" sayılır; tür datasheet'ten veya modelden tamamlanır.
+UNKNOWN_TYPES = {"unknown", "undefined", "none", "null", "n/a", "na", "?", "-", "tbd", "other", "bilinmiyor"}
+
+# Tür kaynağı: netlist alanı, datasheet "Tip" alanı veya model çıkarımı (SPEC 4.1).
+TYPE_FROM_NETLIST = "netlist"
+TYPE_FROM_DATASHEET = "datasheet"
+TYPE_FROM_MODEL = "model"
+
+
 class NetlistFormatError(ValueError):
     """Netlist beklenen yapıda değil (Türkçe mesaj taşır)."""
 
@@ -28,6 +37,8 @@ class Pin:
 class Component:
     refdes: str
     type: str | None = None
+    type_source: str | None = None     # netlist | datasheet | model | None (bilinmiyor)
+    raw_type: str | None = None        # netlist'teki ham değer ("unknown" dahil)
     part_number: str | None = None
     mpn: str | None = None
     manufacturer: str | None = None
@@ -84,6 +95,13 @@ def _opt_str(value) -> str | None:
         return None
     text = str(value).strip()
     return text or None
+
+
+def _known_type(value) -> str | None:
+    text = _opt_str(value)
+    if text is None or text.strip().lower() in UNKNOWN_TYPES:
+        return None
+    return text
 
 
 def load_netlist(path: str | Path) -> Netlist:
@@ -154,7 +172,8 @@ def _parse_component(raw, index: int, issues: list[NetlistIssue]) -> Component |
         populated = True
     comp = Component(
         refdes=refdes,
-        type=_opt_str(raw.get("type")),
+        type=_known_type(raw.get("type")),
+        raw_type=_opt_str(raw.get("type")),
         part_number=_opt_str(raw.get("part_number")),
         mpn=_opt_str(raw.get("manufacturer_pn")),
         manufacturer=_opt_str(raw.get("manufacturer")),
@@ -164,6 +183,8 @@ def _parse_component(raw, index: int, issues: list[NetlistIssue]) -> Component |
         populated=populated,
         dnp_note=_opt_str(raw.get("dnp_note")),
     )
+    if comp.type:
+        comp.type_source = TYPE_FROM_NETLIST
     seen: set[str] = set()
     for p in raw.get("pins") or []:
         if not isinstance(p, dict) or _opt_str(p.get("pin")) is None:

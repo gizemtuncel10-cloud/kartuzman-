@@ -49,6 +49,7 @@ def component_entry(board: LoadedBoard, refdes: str, rail_nets: set[str]) -> dic
         "refdes": refdes,
         "category": board.category(refdes),
         "type": comp.type,
+        "type_source": comp.type_source,
         "mpn": comp.mpn,
         "value": comp.value,
         "value_source": comp.value_source,

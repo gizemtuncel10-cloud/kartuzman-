@@ -110,6 +110,11 @@ Doğrulanan noktalar:
 - Pasif değer alanının adı `value`. Dönüştürücü bazı değerleri üretici parça numarasından çıkarıyor; bu durumda `value_source: "mpn"` alanı olabilir. `value_source: "mpn"` olan değerler kesin kabul edilmez.
 - **`type` alanı her parçada yok.** Pasiflerde var (`Capacitor`, `FerriteBead`, `Transformer` ...), örnekteki entegrelerde yok. Entegre tanıma bu yüzden çoğunlukla (b) datasheet ve (c) "pasif değil" kurallarına dayanır. Tür karşılaştırması büyük/küçük harf ve tire/boşluk farkı gözetmeden yapılır (`FerriteBead` = `Ferrite-Bead`).
 - BOM'da bulunmayan parçalarda yalnızca `refdes`, `type`, `populated`, `pins` var. Eksik alanlar `null` kabul edilir.
+- **Tür tamamlama (kullanıcı kararı, 2026-10-12):** `type` yoksa veya `unknown` (ve benzeri: boş, `n/a`, `?`) ise:
+  1. Datasheet eşleştiyse datasheet `"1. TEMEL BİLGİLER" -> "Tip"` alanı yazılır (`type_source: "datasheet"`).
+  2. Datasheet yoksa model `manufacturer_pn`, `description` ve `manufacturer` bilgisinden türü çıkarır (`type_source: "model"`). Modele bağlantı bilgisi gitmez. Model sabit bir tür listesinden seçer (`component_types.TYPE_VOCABULARY`), emin değilse `Unknown` der; tür `null` kalır ve `uncertainties`'e girer. MPN ve açıklaması da olmayan parça modele sorulmaz.
+  3. Netlist'te tür varsa (`type_source: "netlist"`) hiçbiri onu değiştirmez. Ham değer `raw_type` olarak saklanır.
+  Tür değişince parça sınıflandırması (entegre/pasif) yenilenir. Model çağrısı Girdi ekranındaki "Eksik türleri yapay zekâyla tamamla" düğmesiyle, ray onayından önce yapılır.
 - `pintype` kaynak dosyada yok; dönüştürücü bazı pinler için **çıkarımla** dolduruyor (net sınıfından, pasif parçadan). Yönü bildiren tipler yalnız IC veritabanı kaydından geliyor. Bu yüzden `pintype` ray tespitinde yalnızca zayıf kanıttır.
 - Net'lerde `class` alanı var: `signal`, `power`, `ground`. Ray tespitinde ayrı bir kaynak olarak kullanılır (bkz. 5 Adım 1).
 - Bağlantı bilgisi iki yerde var (`components[].pins` ve `nets[].connections`). Loader ikisini çapraz kontrol eder, tutarsızlıkları `netlist_issues` olarak raporlar. Örnekte dönüştürücü 221 net okuduğunu söylerken `stats.nets` 220; bu tür farklar da raporlanır.
@@ -317,7 +322,8 @@ Her model için: görünen ad (model1/2/3), API URL, model adı, API anahtarı, 
       "source_model": null, "block_score": null }
   ],
   "components": [
-    { "refdes": "ASW101", "block_id": "B03", "type": "", "mpn": "", "value": null, "populated": true,
+    { "refdes": "ASW101", "block_id": "B03", "type": "", "type_source": "netlist|datasheet|model|null",
+      "mpn": "", "value": null, "populated": true,
       "datasheet_status": "found|missing", "role": "",
       "pins": [ { "pin": "7", "net": "/-5V", "pintype": null, "datasheet_name": "V+",
                   "datasheet_function": "", "effective_function": "",
