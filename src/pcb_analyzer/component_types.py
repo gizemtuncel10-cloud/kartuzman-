@@ -109,3 +109,35 @@ def apply_inferred_types(board: LoadedBoard, response: dict, patterns: Patterns)
     for refdes in sorted(asked - seen):
         results.append(TypeInference(refdes, None, None, None, False, "cevapta yok"))
     return results
+
+
+def run_type_inference(board: LoadedBoard, client, patterns: Patterns, batch_size: int = 40,
+                       report=None, token=None) -> tuple[list[TypeInference], list[str]]:
+    """Türü bilinmeyen parçaları gruplar hâlinde modele sorar ve kabul edilenleri uygular.
+
+    (sonuçlar, hata mesajları) döndürür. Bir grubun hatası diğer grupları durdurmaz.
+    """
+    from .llm.client import JSONParseError, LLMError, parse_json_response
+
+    requests = inference_requests(board)
+    batches = [requests[i:i + batch_size] for i in range(0, len(requests), batch_size)]
+    results: list[TypeInference] = []
+    errors: list[str] = []
+    for i, batch in enumerate(batches):
+        if token is not None and token.cancelled:
+            break
+        if report:
+            report(i, len(batches), f"Tür tamamlama: grup {i + 1}/{len(batches)}")
+        try:
+            answer = client.chat(type_inference_prompt(batch), json_mode=True)
+            response = parse_json_response(answer.content)
+        except (LLMError, JSONParseError) as exc:
+            errors.append(f"Grup {i + 1}: {exc}")
+            continue
+        asked = {r["refdes"] for r in batch}
+        items = [it for it in response.get("types", []) if isinstance(it, dict) and it.get("refdes") in asked]
+        results.extend(r for r in apply_inferred_types(board, {"types": items}, patterns)
+                       if r.refdes in asked)
+    if report:
+        report(len(batches), len(batches), "Tür tamamlama bitti")
+    return results, errors

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+    QAbstractItemView, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QListWidget, QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
     QWidget,
 )
@@ -71,10 +71,14 @@ class InputPage(QWidget):
         load_row.addWidget(self.load_button)
         load_row.addWidget(self.load_status, 1)
         self.infer_types = QPushButton("Eksik türleri yapay zekâyla tamamla")
-        self.infer_types.setEnabled(False)
-        self.infer_types.setToolTip("Model bağlantısı Aşama 6'da eklenecek. Modele yalnız parça numarası ve "
-                                    "açıklama gider, bağlantı bilgisi gitmez.")
+        self.infer_types.setToolTip("Türü netlist'te ve datasheet'te olmayan parçaları seçili modele sorar. "
+                                    "Modele yalnız parça numarası, açıklama ve üretici gider; bağlantı bilgisi gitmez.")
+        self.infer_types.clicked.connect(self.start_type_inference)
+        self.infer_model = QComboBox()
+        self.infer_model.setToolTip("Tür tamamlamada kullanılacak model")
+        load_row.addWidget(self.infer_model)
         load_row.addWidget(self.infer_types)
+        self._infer_task: BackgroundTask | None = None
         form.addRow(load_row)
         layout.addWidget(files)
 
@@ -120,6 +124,7 @@ class InputPage(QWidget):
 
         for edit in (self.netlist_path, self.datasheet_dir, self.output_dir):
             edit.editingFinished.connect(self._remember_paths)
+        self.refresh_models()
         self.show_board(None)
 
     # --- dosya seçimi ---
@@ -180,6 +185,64 @@ class InputPage(QWidget):
         task.signals.failed.connect(self._on_failed)
         self._task = task.start()
 
+    def refresh_models(self) -> None:
+        from ...llm import usable_models
+        current = self.infer_model.currentData()
+        self.infer_model.clear()
+        for m in usable_models(self.config):
+            self.infer_model.addItem(m.display_name, m.model_id)
+        if current is not None and self.infer_model.findData(current) >= 0:
+            self.infer_model.setCurrentIndex(self.infer_model.findData(current))
+        self._update_infer_button()
+
+    def _update_infer_button(self) -> None:
+        from ...component_types import inference_requests
+        board = self.state.board
+        pending = len(inference_requests(board)) if board else 0
+        has_model = self.infer_model.count() > 0
+        self.infer_types.setEnabled(bool(pending and has_model) and self._infer_task is None)
+        if not has_model:
+            self.infer_types.setToolTip("Önce Ayarlar'da bir modelin adresini ve adını girin.")
+        self.infer_types.setText(f"Eksik türleri yapay zekâyla tamamla ({pending})" if pending
+                                 else "Eksik türleri yapay zekâyla tamamla")
+
+    def start_type_inference(self) -> None:
+        from ...component_types import run_type_inference
+        from ...llm import make_client
+        board = self.state.board
+        model_id = self.infer_model.currentData()
+        if board is None or model_id is None:
+            return
+        client = make_client(self.config.model(model_id), self.config)
+        patterns = self.config.patterns
+        self.infer_types.setEnabled(False)
+        self._status("Türler yapay zekâya soruluyor…", ok=True)
+        task = BackgroundTask(lambda report, token: run_type_inference(board, client, patterns,
+                                                                       report=report, token=token))
+        task.signals.progress.connect(lambda d, t, msg: self._status(msg, ok=True))
+        task.signals.finished.connect(lambda out: self._on_types_done(board, out))
+        task.signals.failed.connect(self._on_types_failed)
+        self._infer_task = task.start()
+
+    def _on_types_done(self, board: LoadedBoard, out) -> None:
+        self._infer_task = None
+        results, errors = out
+        board.type_inference.extend(results)
+        accepted = sum(r.accepted for r in results)
+        rejected = len(results) - accepted
+        # Sınıflandırma değişmiş olabilir: ray ve blok adımları yeniden hesaplanır.
+        self.state.set_board(board)
+        self.show_board(board)
+        text = f"Tür tamamlama: {accepted} parça tamamlandı, {rejected} parça bilinmiyor olarak kaldı."
+        if errors:
+            text += f" {len(errors)} grup başarısız: {errors[0]}"
+        self._status(text, ok=not errors)
+
+    def _on_types_failed(self, message: str) -> None:
+        self._infer_task = None
+        self._update_infer_button()
+        self._status(f"Tür tamamlama başarısız: {message}", ok=False)
+
     def _on_loaded(self, board: LoadedBoard) -> None:
         self.load_button.setEnabled(True)
         self.state.set_board(board)
@@ -203,6 +266,7 @@ class InputPage(QWidget):
         labels = [self.board_name, self.component_count, self.dnp_count, self.net_count, self.ic_count,
                   self.matched_count, self.missing_count, self.review_count, self.issue_count,
                   self.untyped_count]
+        self._update_infer_button()
         if board is None:
             for label in labels:
                 label.setText("-")

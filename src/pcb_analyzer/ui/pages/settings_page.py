@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import fields
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
@@ -111,8 +111,12 @@ class ModelForm(QWidget):
         roles.addStretch(1)
 
         self.test_button = QPushButton("Bağlantıyı test et")
-        self.test_button.setEnabled(False)
-        self.test_button.setToolTip("LLM istemcisi Aşama 6'da eklenecek.")
+        self.test_button.setToolTip("Formdaki (kaydedilmemiş olsa da) değerlerle küçük bir istek gönderir.")
+        self.test_button.clicked.connect(self.run_connection_test)
+        self.test_result = QLabel()
+        self.test_result.setWordWrap(True)
+        self.test_result.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._test_task = None
 
         # Temel alanlar her zaman görünür; geri kalanlar varsayılanlarla gelir.
         form.addRow(self.enabled)
@@ -121,6 +125,7 @@ class ModelForm(QWidget):
         form.addRow("API anahtarı", key_row)
         form.addRow("", self.key_status)
         form.addRow(self.test_button)
+        form.addRow(self.test_result)
 
         self.advanced = QCheckBox("Gelişmiş ayarları göster (genelde değiştirmeye gerek yok)")
         advanced_body = QGroupBox()
@@ -179,6 +184,45 @@ class ModelForm(QWidget):
         m.role_producer = self.role_producer.isChecked()
         m.role_judge = self.role_judge.isChecked()
         m.role_summarizer = self.role_summarizer.isChecked()
+
+    def form_model(self) -> ModelConfig:
+        m = ModelConfig(model_id=self.model_id)
+        self.store(m)
+        return m
+
+    def run_connection_test(self) -> None:
+        from ...llm import make_client
+        from ..workers import BackgroundTask
+
+        model = self.form_model()
+        typed_key = self.api_key.text().strip() or None
+        self.test_button.setEnabled(False)
+        self.test_result.setStyleSheet("")
+        self.test_result.setText("Test ediliyor…")
+
+        def work(_report, _token):
+            return make_client(model, api_key=typed_key).test_connection()
+
+        task = BackgroundTask(work)
+        task.signals.finished.connect(self._on_test_done)
+        task.signals.failed.connect(self._on_test_failed)
+        self._test_task = task.start()
+
+    def _on_test_done(self, info: dict) -> None:
+        self.test_button.setEnabled(True)
+        usage = (f"usage: {info['prompt_tokens']} girdi / {info['completion_tokens']} çıktı token"
+                 if info["usage_reported"] else "usage bilgisi gelmedi (token tahmini kalibre edilemeyecek)")
+        notes = [f"Bağlantı başarılı ({info['elapsed_s']:.1f} sn, model: {info['model'] or '-'})", usage,
+                 "JSON modu destekleniyor" if info["json_mode"] else "JSON modu yok, istem içi talimat kullanılacak"]
+        if not info["json_ok"]:
+            notes.append("Uyarı: model istenen JSON'u döndürmedi")
+        self.test_result.setStyleSheet("color: #2e7d32;" if info["json_ok"] else "color: #b26a00;")
+        self.test_result.setText("\n".join(notes))
+
+    def _on_test_failed(self, message: str) -> None:
+        self.test_button.setEnabled(True)
+        self.test_result.setStyleSheet("color: #c62828;")
+        self.test_result.setText(f"Bağlantı başarısız: {message.split(': ', 1)[-1]}")
 
     def save_key_if_entered(self) -> str | None:
         """Alana yeni anahtar yazıldıysa saklar; alan hemen temizlenir."""

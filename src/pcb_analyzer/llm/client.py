@@ -1,0 +1,243 @@
+"""OpenAI uyumlu sohbet istemcisi (SPEC 7).
+
+- Yalnızca kullanıcının ayarlarda girdiği adrese istek atar; başka hiçbir yere veri gitmez.
+- Adres biçimleri: ``https://host`` -> ``/v1/chat/completions`` eklenir; ``https://host/v1`` ->
+  ``/chat/completions`` eklenir; tam ``.../chat/completions`` adresi olduğu gibi kullanılır.
+- SSL: açık / kapalı / özel CA dosyası. Zaman aşımı ayarlı.
+- Yeniden deneme: bağlantı hatası, zaman aşımı, 429 ve 5xx için üstel bekleme ile.
+- JSON modu: ``response_format: {"type": "json_object"}`` gönderilir; sunucu 400 ile reddederse
+  bu model için kapatılır ve istem içi "yalnızca JSON" talimatına güvenilir.
+- Hız sınırı: dakikadaki istek sayısı (0 = sınırsız).
+- İstem ve cevap içeriği varsayılan olarak loglanmaz (SPEC 2.5).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+import httpx
+
+from ..config import ModelConfig
+
+log = logging.getLogger(__name__)
+
+
+class LLMError(RuntimeError):
+    """Türkçe, kullanıcıya gösterilebilir hata."""
+
+    def __init__(self, message: str, status: int | None = None, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.status = status
+        self.retryable = retryable
+
+
+class JSONParseError(ValueError):
+    pass
+
+
+@dataclass
+class ChatResult:
+    content: str
+    finish_reason: str | None
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    model: str | None
+    elapsed_s: float
+    request_chars: int
+    attempts: int = 1
+
+    @property
+    def truncated(self) -> bool:
+        return self.finish_reason == "length"
+
+
+def chat_url(api_url: str) -> str:
+    url = api_url.strip().rstrip("/")
+    if not url:
+        raise LLMError("API URL girilmemiş.")
+    if url.endswith("/chat/completions"):
+        return url
+    if url.endswith("/v1"):
+        return url + "/chat/completions"
+    return url + "/v1/chat/completions"
+
+
+def ssl_verify(model: ModelConfig):
+    if model.ssl_mode == "off":
+        return False
+    if model.ssl_mode == "custom_ca":
+        if not model.ca_file:
+            raise LLMError("SSL için özel CA dosyası seçilmemiş.")
+        return model.ca_file
+    return True
+
+
+_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+_TRAILING_COMMA = re.compile(r",\s*([}\]])")
+
+
+def parse_json_response(text: str) -> dict:
+    """Model cevabından JSON nesnesi çıkarır: kod çiti, baştaki/sondaki metin ve sondaki virgüller onarılır."""
+    if not text or not text.strip():
+        raise JSONParseError("Cevap boş.")
+    s = _FENCE.sub("", text.strip())
+    try:
+        value = json.loads(s)
+    except json.JSONDecodeError:
+        start = s.find("{")
+        end = s.rfind("}")
+        if start < 0 or end <= start:
+            raise JSONParseError("Cevapta JSON nesnesi bulunamadı.") from None
+        candidate = _TRAILING_COMMA.sub(r"\1", s[start:end + 1])
+        try:
+            value = json.loads(candidate)
+        except json.JSONDecodeError as exc:
+            raise JSONParseError(f"JSON ayrıştırılamadı: {exc.msg} (konum {exc.pos})") from None
+    if not isinstance(value, dict):
+        raise JSONParseError("Cevap bir JSON nesnesi değil.")
+    return value
+
+
+@dataclass
+class LLMClient:
+    model: ModelConfig
+    api_key: str | None
+    transport: httpx.BaseTransport | None = None        # testler için
+    sleep: Callable[[float], None] = time.sleep
+    debug: bool = False
+    supports_json_mode: bool = True
+    _last_request: float = 0.0
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def _client(self) -> httpx.Client:
+        return httpx.Client(
+            timeout=httpx.Timeout(self.model.timeout_s),
+            verify=ssl_verify(self.model),
+            transport=self.transport,
+            trust_env=False,   # sistem proxy ayarları veriyi başka yere yönlendirmesin
+        )
+
+    def _throttle(self) -> None:
+        rpm = self.model.requests_per_minute
+        if rpm <= 0:
+            return
+        with self._lock:
+            wait = self._last_request + 60.0 / rpm - time.monotonic()
+            if wait > 0:
+                self.sleep(wait)
+            self._last_request = time.monotonic()
+
+    def chat(self, messages: list[dict], json_mode: bool = True, max_tokens: int | None = None,
+             temperature: float | None = None) -> ChatResult:
+        url = chat_url(self.model.api_url)
+        body = {
+            "model": self.model.model_name,
+            "messages": messages,
+            "temperature": self.model.temperature if temperature is None else temperature,
+            "max_tokens": max_tokens or self.model.max_output_tokens,
+        }
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        request_chars = sum(len(str(m.get("content", ""))) for m in messages)
+        if self.debug:
+            log.debug("LLM istemi (%s): %s", self.model.model_id, json.dumps(messages, ensure_ascii=False)[:20000])
+
+        attempts = 0
+        delay = 1.0
+        while True:
+            attempts += 1
+            payload = dict(body)
+            if json_mode and self.supports_json_mode:
+                payload["response_format"] = {"type": "json_object"}
+            self._throttle()
+            start = time.monotonic()
+            try:
+                with self._client() as client:
+                    resp = client.post(url, headers=headers, json=payload)
+                status = resp.status_code
+                if status == 400 and "response_format" in payload and "response_format" in resp.text:
+                    log.info("%s: JSON modu desteklenmiyor, istem içi talimata geçildi.", self.model.model_id)
+                    self.supports_json_mode = False
+                    attempts -= 1
+                    continue
+                if status >= 400:
+                    raise _http_error(status, resp)
+                data = resp.json()
+            except httpx.TimeoutException:
+                error = LLMError(f"Zaman aşımı ({self.model.timeout_s:g} sn).", retryable=True)
+            except httpx.TransportError as exc:
+                error = LLMError(f"Bağlantı hatası: {exc.__class__.__name__}: {exc}", retryable=True)
+            except LLMError as exc:
+                error = exc
+            except ValueError:
+                error = LLMError("Sunucu cevabı JSON değil (OpenAI uyumlu mu?).")
+            else:
+                return _parse_chat(data, time.monotonic() - start, request_chars, attempts)
+            if not error.retryable or attempts > self.model.max_retries:
+                if attempts > 1:
+                    error.args = (f"{error.args[0]} ({attempts} deneme)",)
+                raise error
+            self.sleep(delay)
+            delay = min(delay * 2, 30.0)
+
+    def test_connection(self) -> dict:
+        """Küçük bir istekle bağlantıyı dener; usage bilgisini döndürür."""
+        messages = [
+            {"role": "system", "content": "Yalnızca JSON döndür."},
+            {"role": "user", "content": 'Bağlantı testi. Yalnızca {"ok": true} döndür.'},
+        ]
+        result = self.chat(messages, json_mode=True, max_tokens=50)
+        try:
+            ok = parse_json_response(result.content).get("ok") is True
+        except JSONParseError:
+            ok = False
+        return {
+            "ok": True, "json_ok": ok, "json_mode": self.supports_json_mode,
+            "model": result.model, "elapsed_s": result.elapsed_s,
+            "prompt_tokens": result.prompt_tokens, "completion_tokens": result.completion_tokens,
+            "usage_reported": result.prompt_tokens is not None,
+        }
+
+
+def _http_error(status: int, resp: httpx.Response) -> LLMError:
+    detail = ""
+    try:
+        err = resp.json().get("error")
+        detail = err.get("message", "") if isinstance(err, dict) else str(err or "")
+    except ValueError:
+        detail = resp.text[:200]
+    detail = f": {detail}" if detail else ""
+    if status in (401, 403):
+        return LLMError(f"Yetki reddedildi (HTTP {status}). API anahtarını kontrol edin{detail}", status)
+    if status == 404:
+        return LLMError(f"Adres bulunamadı (HTTP 404). API URL'yi kontrol edin{detail}", status)
+    if status == 429:
+        return LLMError(f"Hız sınırı aşıldı (HTTP 429){detail}", status, retryable=True)
+    if status >= 500:
+        return LLMError(f"Sunucu hatası (HTTP {status}){detail}", status, retryable=True)
+    return LLMError(f"İstek reddedildi (HTTP {status}){detail}", status)
+
+
+def _parse_chat(data: dict, elapsed: float, request_chars: int, attempts: int) -> ChatResult:
+    try:
+        choice = data["choices"][0]
+        content = choice["message"].get("content") or ""
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise LLMError("Cevapta 'choices[0].message.content' yok (OpenAI uyumlu değil mi?).") from None
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    return ChatResult(
+        content=content,
+        finish_reason=choice.get("finish_reason"),
+        prompt_tokens=usage.get("prompt_tokens"),
+        completion_tokens=usage.get("completion_tokens"),
+        model=data.get("model"),
+        elapsed_s=elapsed,
+        request_chars=request_chars,
+        attempts=attempts,
+    )

@@ -198,3 +198,48 @@ def test_blocks_page_lists_discrepancies(window, app):
     assert page.tree.topLevelItem(analog).text(5) == "5"
     page.tree.setCurrentItem(page.tree.topLevelItem(analog))
     assert "Besleme polaritesi" in page.detail.toPlainText()
+
+
+def test_connection_test_button_success_and_failure(window, app):
+    from mock_llm_server import MockLLMServer
+    form = window.settings_page.model_forms["model1"]
+    with MockLLMServer(required_key="dogru") as srv:
+        form.api_url.setText(srv.url)
+        form.model_name.setText("good")
+        form.api_key.setText("dogru")
+        form.run_connection_test()
+        _wait_for_tasks(app)
+        assert "Bağlantı başarılı" in form.test_result.text()
+        assert "120 girdi" in form.test_result.text()
+        form.api_key.setText("yanlis")
+        form.run_connection_test()
+        _wait_for_tasks(app)
+        assert "Bağlantı başarısız" in form.test_result.text() and "Yetki" in form.test_result.text()
+    assert form.test_button.isEnabled()
+
+
+def test_type_inference_button(window, app):
+    import json
+    from mock_llm_server import MockLLMServer
+
+    def responder(messages, model):
+        parts = json.loads(messages[1]["content"])["parts"]
+        return {"types": [{"refdes": p["refdes"], "type": "Connector" if p["refdes"].startswith("J") else "Unknown",
+                           "confidence": "high"} for p in parts]}
+
+    with MockLLMServer(responder=responder) as srv:
+        m = window.config.model("model2")
+        m.api_url, m.model_name = srv.url, "good"
+        window.input_page.refresh_models()
+        _load_small(window, app)
+        page = window.input_page
+        assert page.infer_types.isEnabled() and "(3)" in page.infer_types.text()
+        page.infer_model.setCurrentIndex(page.infer_model.findData("model2"))
+        page.start_type_inference()
+        _wait_for_tasks(app)
+    assert "2 parça tamamlandı, 1 parça bilinmiyor" in page.load_status.text()
+    board = window.state.board
+    assert board.netlist.components["J1"].type_source == "model"
+    assert page.untyped_count.text().startswith("1")
+    assert "(1)" in page.infer_types.text()
+    assert len(board.type_inference) == 3

@@ -281,6 +281,13 @@ Her model için: görünen ad (model1/2/3), API URL, model adı, API anahtarı, 
 - JSON çıktısı için model destekliyorsa `response_format` kullanılır, desteklemiyorsa istem içinde şema + "yalnızca JSON" talimatı ve ayrıştırma/onarma.
 - Ayarlar yerel bir yapılandırma dosyasında saklanır (anahtar hariç).
 
+Uygulama notları (Aşama 6):
+- URL biçimleri: `https://host` → `/v1/chat/completions` eklenir, `https://host/v1` → `/chat/completions` eklenir, tam adres olduğu gibi kullanılır.
+- Yeniden deneme yalnız bağlantı hatası, zaman aşımı, 429 ve 5xx için (üstel bekleme). 401/403/404 hemen raporlanır.
+- `response_format` 400 ile reddedilirse o model için kapatılır; cevap ayrıştırıcısı kod çiti, baştaki/sondaki metin ve sondaki virgülleri onarır.
+- `httpx` sistem proxy ayarlarını kullanmaz (`trust_env=False`); veri yalnızca girilen adrese gider.
+- "Bağlantıyı test et" formdaki kaydedilmemiş değerlerle çalışır; süre, `usage` ve JSON modu desteğini gösterir.
+
 ---
 
 ## 8. Çıktı JSON şeması

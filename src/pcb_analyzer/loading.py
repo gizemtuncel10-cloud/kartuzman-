@@ -38,6 +38,7 @@ class LoadedBoard:
     matches: dict[str, MatchResult]
     classes: dict[str, Classification]
     unused_datasheets: list[Datasheet] = field(default_factory=list)
+    type_inference: list = field(default_factory=list)   # component_types.TypeInference kayıtları
 
     def category(self, refdes: str) -> str:
         return self.classes[refdes].category

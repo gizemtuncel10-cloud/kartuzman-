@@ -94,5 +94,6 @@ class MainWindow(QMainWindow):
 
     def _on_config_saved(self) -> None:
         self.run_page.refresh_models()
+        self.input_page.refresh_models()
         self.blocks_page.start_split()
         self.statusBar().showMessage("Ayarlar kaydedildi.", 5000)

@@ -4,12 +4,12 @@ Bir elektronik kartın netlist'ini ve datasheet JSON'larını analiz edip test a
 
 ## Durum
 
-**Aşama 5 tamamlandı** (SPEC bölüm 11).
+**Aşama 6 tamamlandı** (SPEC bölüm 11).
 
 | Ekran | Durum |
 |---|---|
-| 1. Ayarlar | Çalışıyor: model bilgileri, eşikler, desenler; API anahtarı keyring'de |
-| 2. Girdi | Çalışıyor: netlist + datasheet yükleme, çapraz kontrol, MPN eşleştirme, parça sınıflandırma |
+| 1. Ayarlar | Çalışıyor: model bilgileri, eşikler, desenler, **Bağlantıyı test et**; API anahtarı keyring'de |
+| 2. Girdi | Çalışıyor: netlist + datasheet yükleme, çapraz kontrol, MPN eşleştirme, parça sınıflandırma, eksik türleri yapay zekâyla tamamlama |
 | 3. Ray onayı | Çalışıyor: ad/net sınıfı/datasheet pini ile tespit, çelişki uyarısı, düzenleme ve onay |
 | 4. Blok önizleme | Çalışıyor: kodla blok ayırma, blok arayüzleri, token tahmini, datasheet–netlist uyumsuzluk raporu |
 | 5. Çalıştırma | 2/3 model seçimi çalışıyor; pipeline Aşama 7-9'da |
@@ -43,6 +43,15 @@ python tools/inspect_netlist.py C:\yol\netlist.json --datasheets C:\yol\datashee
 `--show-values` yalnızca adı verilen kategori alanlarının değer listesini (ör. `'Capacitor'×120`) ekler. `refdes`, `net`, `name`, parça numarası ve açıklama alanları bu seçenekle bile gösterilmez.
 
 Çıktıda yalnızca anahtar yolları, sayılar, alan tipleri ve en fazla 2 **maskeli** örnek bulunur (`/N$13935` → `"/X$99999"`). Ham değer yazılmaz. `yapi_ozeti.txt` içeriğini kontrol edip paylaşabilirsiniz.
+
+## Model bağlantısı
+
+- API OpenAI uyumlu olmalı (`/v1/chat/completions`). API URL alanına şunlardan biri yazılabilir:
+  `https://sunucu` (→ `/v1/chat/completions` eklenir), `https://sunucu/v1` (→ `/chat/completions` eklenir) veya tam adres.
+- Şirket içi sertifika kendi imzalıysa: Ayarlar → Gelişmiş → SSL doğrulama → "Özel CA dosyası" (veya "Kapalı").
+- Sistem proxy ayarları kullanılmaz; istek doğrudan girilen adrese gider.
+- Uygulamayı modele bağlamadan denemek için sahte sunucu: `python tests/mock_llm_server.py`
+  (yazdığı adresi API URL'ye, model adına `good` yazın).
 
 ## Testler
 
