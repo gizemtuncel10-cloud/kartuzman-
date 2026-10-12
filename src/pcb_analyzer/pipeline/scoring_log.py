@@ -165,6 +165,32 @@ def render_markdown(log: dict) -> str:
             if cs["problems"]:
                 L.append(f"- {block_id} / {m} ({cs['score']:.2f}): " + "; ".join(cs["problems"][:5]))
     L.append("")
+    merge = log.get("merge")
+    if merge:
+        L.append("## Birleştirme (merged_best.json)")
+        L.append("Blok kaynakları: " + ", ".join(f"{b} ← {m or 'yok'}" for b, m in merge["source_model_map"].items()))
+        if merge["consistency_issues"]:
+            L.append("Tutarlılık sorunları:")
+            L.extend(f"- {i['message']}" for i in merge["consistency_issues"])
+        else:
+            L.append("Tutarlılık kontrolü: sorun yok.")
+        if merge["schema_errors"]:
+            L.append("Şema hataları: " + "; ".join(merge["schema_errors"][:5]))
+        L.append("")
+    summ = log.get("summary")
+    if summ:
+        L.append("## Kart özeti")
+        if summ["status"] == "ok":
+            cv = summ["code_validation"]
+            L.append(f"Yazan: {summ['written_by']}. Kod doğrulaması: " + ("geçti" if cv["passed"] else "GEÇMEDİ")
+                     + (f"; bilinmeyen refdes: {', '.join(cv['unknown_refdes'])}" if cv["unknown_refdes"] else "")
+                     + (f"; bilinmeyen blok: {', '.join(cv['unknown_blocks'])}" if cv["unknown_blocks"] else "")
+                     + (f"; refdes/bloğa bağlanmamış bölüm: {cv['unlinked_claims']}" if cv["unlinked_claims"] else ""))
+        else:
+            L.append(f"Yazılamadı ({summ['written_by']}): {summ['error']}")
+        L.append("Modellerin kendi özetleriyle karşılaştırma:")
+        L.extend(f"- {line}" for line in summ["comparison"])
+        L.append("")
     L.append("## Kullanıcının ray değişiklikleri")
     L.extend(f"- {e}" for e in log["user_rail_edits"]) if log["user_rail_edits"] else L.append("- (değişiklik yok)")
     return "\n".join(L) + "\n"

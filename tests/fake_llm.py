@@ -87,7 +87,10 @@ def responder(messages, model):
     fail_B02  : B02 bloğunda her zaman bozuk JSON
     wrongconn : geçerli ama gerçek olmayan bir pin-net bağlantısı iddia eder (kod skoru düşmeli)
     harsh     : hakem olarak her kritere 3 verir (tartışmalı blok oluşturmak için)
+    nosum     : kart özeti isteklerine bozuk cevap verir
     """
+    if model == "nosum" and "board" in _user(messages):
+        return "özet yazamadım"
     ans = answer(messages, model)
     is_correction = any(m["role"] == "user" and m["content"].startswith("Your JSON was rejected") for m in messages)
     task = _user(messages)

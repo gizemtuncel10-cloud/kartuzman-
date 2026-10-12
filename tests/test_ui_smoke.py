@@ -272,7 +272,6 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert (tmp_path / "model1.json").exists() and not (tmp_path / "model3.json").exists()
     assert page.model_bars["model1"].value() == 3 and page.model_bars["model1"].format() == "hakem %v / %m"
     assert page.token_table.item(0, 4).text() == "7"          # 3 blok + özet + 3 hakem çağrısı
-    assert "Üretim ve skorlama tamamlandı" in page.stage_label.text()
     log_text = page.log_view.toPlainText()
     assert "model1.json" in log_text and "scoring_log.md" in log_text
     assert (tmp_path / "scoring_log.json").exists()
@@ -281,3 +280,15 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert results.score_table.rowCount() == 3
     assert results.overall_winner.text().startswith("model1")
     assert "Karar" in results.log_browser.toPlainText()
+    assert (tmp_path / "merged_best.json").exists()
+    assert "Yönetici özeti" in results.summary_browser.toPlainText()
+    assert "Tamamlandı" in page.stage_label.text()
+    # Özeti başka modele yeniden yazdır.
+    with MockLLMServer(responder=responder) as srv2:
+        for m in window.config.models:
+            m.api_url = srv2.url
+        results.writer_combo.setCurrentIndex(results.writer_combo.findData("model2"))
+        results.rewrite_summary()
+        _wait_for_tasks(app)
+    assert window.state.production["final"]["writer"] == "model2"
+    assert "Yazan:** model2" in results.summary_browser.toMarkdown() or "model2" in results.summary_browser.toPlainText()

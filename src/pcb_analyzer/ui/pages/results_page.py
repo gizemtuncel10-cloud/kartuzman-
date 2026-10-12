@@ -3,13 +3,18 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QListWidget, QPushButton,
-    QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
+    QAbstractItemView, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget,
+    QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from ...config import AppConfig
 from ..state import AppState
 from ..widgets import PageHeader, StageNotice, summary_label
+from ..workers import BackgroundTask
+
+SUMMARY_TITLES = [("executive", "Yönetici özeti"), ("technical", "Teknik açıklama"),
+                  ("power_architecture", "Güç mimarisi"), ("signal_chain", "Sinyal zinciri"),
+                  ("interfaces", "Arayüzler"), ("test_considerations", "Test değerlendirmesi"), ("risks", "Riskler")]
 
 OUTPUT_FILES = [
     "model1.json", "model2.json", "model3.json", "merged_best.json",
@@ -28,7 +33,7 @@ class ResultsPage(QWidget):
             "Blok skorları, tartışmalı bloklar ve kazanan. Birleştirilmiş JSON ile tek model "
             "kazananı arasındaki farka bakarak hangisine güveneceğinize siz karar verin.",
         ))
-        layout.addWidget(StageNotice("Birleştirme, kart özeti ve dışa aktarma Aşama 9-10'da bağlanacak."))
+        layout.addWidget(StageNotice("Dışa aktarma Aşama 10'da bağlanacak."))
 
         decision = QGroupBox("Karar")
         form = QFormLayout(decision)
@@ -56,8 +61,22 @@ class ResultsPage(QWidget):
         self.log_browser = QTextBrowser()
         self.log_browser.setPlaceholderText("scoring_log.md burada görüntülenecek.")
         tabs.addTab(self.log_browser, "Skor logu")
+        summary_tab = QWidget()
+        st = QVBoxLayout(summary_tab)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Özeti yazan model:"))
+        self.writer_combo = QComboBox()
+        self.rewrite_button = QPushButton("Özeti yeniden yaz")
+        self.rewrite_button.clicked.connect(self.rewrite_summary)
+        self.rewrite_status = QLabel()
+        row.addWidget(self.writer_combo)
+        row.addWidget(self.rewrite_button)
+        row.addWidget(self.rewrite_status, 1)
+        st.addLayout(row)
         self.summary_browser = QTextBrowser()
-        tabs.addTab(self.summary_browser, "Kart özeti")
+        st.addWidget(self.summary_browser, 1)
+        tabs.addTab(summary_tab, "Kart özeti")
+        self._task = None
         self.tabs = tabs
         layout.addWidget(tabs, 1)
 
@@ -85,6 +104,9 @@ class ResultsPage(QWidget):
             self.score_table.setRowCount(0)
             self.disputed_list.clear()
             self.log_browser.clear()
+            self.summary_browser.clear()
+            self.writer_combo.clear()
+            self.rewrite_button.setEnabled(False)
             return
         mv = log["merged_vs_best_single"]
         winner = log["overall_winner"]
@@ -129,3 +151,62 @@ class ResultsPage(QWidget):
         paths = prod.get("log_paths")
         if paths:
             self.log_browser.setMarkdown(paths[1].read_text(encoding="utf-8"))
+        self._show_summary(prod)
+
+    def _show_summary(self, prod: dict) -> None:
+        final = prod.get("final")
+        self.writer_combo.blockSignals(True)
+        self.writer_combo.clear()
+        for m in prod["model_ids"]:
+            self.writer_combo.addItem(m, m)
+        if final:
+            self.writer_combo.setCurrentIndex(max(0, self.writer_combo.findData(final["writer"])))
+        self.writer_combo.blockSignals(False)
+        self.rewrite_button.setEnabled(final is not None and self._task is None)
+        if not final:
+            self.summary_browser.setMarkdown("Birleştirme yapılmadı (çalıştırma iptal edilmiş olabilir).")
+            return
+        doc = final["merged"]
+        bs = doc["board_summary"]
+        cv = bs["code_validation"]
+        lines = [f"**Yazan:** {bs['written_by']} · **Kod doğrulaması:** " + ("geçti" if cv["passed"] else "geçmedi")]
+        if cv.get("unknown_refdes"):
+            lines.append(f"Kartta olmayan refdes: {', '.join(cv['unknown_refdes'])}")
+        if cv.get("unknown_blocks"):
+            lines.append(f"Olmayan blok: {', '.join(cv['unknown_blocks'])}")
+        if bs.get("error"):
+            lines.append(f"**Özet yazılamadı:** {bs['error']}")
+        for key, title in SUMMARY_TITLES:
+            if bs.get(key):
+                lines += [f"### {title}", bs[key]]
+        lines.append("### Birleştirilmiş JSON")
+        lines.append(f"`{final['merged_path']}` · blok kaynakları: " +
+                     ", ".join(f"{b}←{m or 'yok'}" for b, m in doc["meta"]["source_model_map"].items()))
+        if final["issues"]:
+            lines.append("Tutarlılık sorunları:")
+            lines += [f"- {i['message']}" for i in final["issues"]]
+        self.summary_browser.setMarkdown("\n\n".join(lines))
+
+    def rewrite_summary(self) -> None:
+        from ...pipeline.finalize import finalize
+        prod = self.state.production
+        writer = self.writer_combo.currentData()
+        if not prod or not prod.get("final") or writer is None:
+            return
+        run, results, score = prod["run"], prod["results"], prod["score"]
+        edits = list(self.state.rail_edits)
+        self.rewrite_button.setEnabled(False)
+        self.rewrite_status.setText(f"{writer} özeti yazıyor…")
+        task = BackgroundTask(lambda _r, token: finalize(run, results, score, edits, writer, token))
+        task.signals.finished.connect(self._on_rewritten)
+        task.signals.failed.connect(lambda msg: (self.rewrite_status.setText(f"Başarısız: {msg}"),
+                                                 setattr(self, "_task", None), self.rewrite_button.setEnabled(True)))
+        self._task = task.start()
+
+    def _on_rewritten(self, final: dict) -> None:
+        self._task = None
+        prod = self.state.production
+        prod.update(final=final, log=final["log"], log_paths=final["log_paths"])
+        rec = final["summary_record"]
+        self.rewrite_status.setText("Özet güncellendi." if rec["status"] == "ok" else f"Yazılamadı: {rec['error']}")
+        self.refresh()

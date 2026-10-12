@@ -269,12 +269,23 @@ Uygulama notları (Aşama 8):
 - **Kod tutarlılık kontrolü:** her refdes tam bir kez geçiyor mu, tüm net'ler bir bloğa bağlı mı, bloklar arası arayüz iddiaları birbirini tutuyor mu. Çelişkiler loga yazılır, ilgili blok işaretlenir.
 - İki modelde seçilmeyen model bu aşamada da çalışmaz.
 
+Uygulama notları (Aşama 9):
+- `merged_best.json` aynı şemayı kullanır; `meta.model.role = "merged"`, bloklarda ek olarak `disputed`, `low_confidence`, `consistency_flags`. Hiçbir modelin üretemediği blok `status: "failed"` kalır ve `meta.complete = false` olur.
+- Tutarlılık kontrolleri (`pipeline/merge.py`): refdes tekrarı / bloksuz parça, hiçbir bloğa bağlı olmayan sinyal net'i, bir bloğun yalnız başka bloğa ait iç net'e iddiada bulunması, güç ağacında onaylı olmayan ray / onaylı gerilimden %5'ten fazla sapma / aynı ray için farklı kaynak, karar verilmemiş uyumsuzluk. Sorunlar `uncertainties`'e (`consistency_*`) ve skor loguna yazılır.
+- `uncertainties`'e ayrıca tartışmalı bloklar ve düşük güvenli seçimler eklenir.
+
 ### Adım 7. Kart özeti
 - Birleştirmeden **sonra** yazılır. Yazan model: varsayılan genel skoru en yüksek model, arayüzden değiştirilebilir.
 - Girdi: birleştirilmiş blok özetleri, güç mimarisi, blok arayüzleri, uyumsuzluklar. Ham netlist'e dönülmez.
 - İki seviye: `executive` (2-4 cümle) ve `technical` (ayrıntılı). Ayrıca güç mimarisi, sinyal zinciri, arayüzler, test değerlendirmesi, riskler.
 - Kod doğrulaması: anlatılan refdes ve bloklar gerçekten var mı, her iddia bir bloğa/refdes'e bağlı mı. **İkinci model kontrolü yoktur.**
 - Her modelin kendi JSON'undaki `board_summary` de saklanır. Logda birleştirilmiş özetle farkları kısaca yorumlanır.
+
+Uygulama notları (Aşama 9):
+- Özet girdisi birleştirilmiş belgeden kurulur (blok ad/işlev/özet/sinyal akışı, raylar, güç ağacı, arayüzler, uyumsuzluk kararları, test noktası sayısı, erişilemeyen kritik net'ler).
+- Kod doğrulaması: kartta olmayan refdes (yalnız karttaki refdes önekleriyle başlayan kelimeler) ve olmayan blok kimlikleri; `unlinked_claims` = yönetici özeti dışında hiçbir refdes/bloğa atıf yapmayan bölüm sayısı.
+- Karşılaştırma kodla yapılır: her modelin kendi özetiyle ortak/ayrı refdes-blok atıfları ve uzunluk oranı.
+- Sonuç ekranında yazar değiştirilip "Özeti yeniden yaz" ile yalnız özet yeniden üretilir; aynı yazar ve girdi için kayıttan kullanılır.
 
 ### Adım 8. Log ve karar
 - `scoring_log.md`: okunabilir yorum. Kim kimi değerlendirdi, hangi kriterde kaç puan, kanıtlar, modellerin ayrıştığı noktalar, tartışmalı bloklar, kullanıcının ray değişiklikleri, nihai karar gerekçesi.

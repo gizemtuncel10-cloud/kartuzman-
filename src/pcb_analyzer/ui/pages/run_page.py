@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 
 from ...config import AppConfig
 from ...llm import make_client, usable_models
+from ...pipeline.finalize import finalize
 from ...pipeline.judge import ScoringRun
 from ...pipeline.produce import ProductionRun, write_outputs
 from ...pipeline.scoring_log import build_scoring_log, write_scoring_log
@@ -190,13 +191,19 @@ class RunPage(QWidget):
         self._log(f"Başladı. Çıktı klasörü: {out_dir}")
         self.stage_label.setText("Bloklar analiz ediliyor…")
 
+        rail_edits = list(self.state.rail_edits)
+
         def work(_report, token):
             results = run.run(task.signals.event.emit, token)
             if token.cancelled:
-                return results, None
+                return results, None, None
             task.signals.event.emit({"type": "phase", "message": "Çapraz skorlama başladı."})
             score = ScoringRun(run, results).run(task.signals.event.emit, token)
-            return results, score
+            if token.cancelled:
+                return results, score, None
+            task.signals.event.emit({"type": "phase", "message": "Birleştirme ve kart özeti…"})
+            final = finalize(run, results, score, list(rail_edits), None, token)
+            return results, score, final
 
         task = BackgroundTask(work)
         task.signals.event.connect(self._on_event)
@@ -229,7 +236,7 @@ class RunPage(QWidget):
                 bar.setValue(event["done"])
             self._log(f"[{model}] {event['message']}")
         elif kind == "phase":
-            self.stage_label.setText("Çapraz skorlama yapılıyor…")
+            self.stage_label.setText(event["message"])
             self._log(event["message"])
         elif kind == "usage":
             self._fill_tokens()
@@ -243,17 +250,26 @@ class RunPage(QWidget):
         self._fill_tokens()
 
     def _on_finished(self, out) -> None:
-        results, score = out
+        results, score, final = out
         run = self._run
         outputs = write_outputs(run, results)
         log = paths = None
-        if score is not None:
+        if final is not None:
+            log, paths = final["log"], final["log_paths"]
+        elif score is not None:
             log = build_scoring_log(run, results, score, self.state.rail_edits)
             paths = write_scoring_log(run.out_dir, log)
         self.state.production = {"results": results, "outputs": outputs, "out_dir": run.out_dir,
                                  "model_ids": run.model_ids, "run": run, "score": score, "log": log,
-                                 "log_paths": paths}
+                                 "log_paths": paths, "final": final}
         self._finish_common()
+        if final is not None:
+            self._log(f"Birleştirilmiş JSON yazıldı: {final['merged_path']}"
+                      + (f" (ŞEMA HATASI: {final['schema_errors'][0]})" if final["schema_errors"] else ""))
+            if final["issues"]:
+                self._log(f"Tutarlılık kontrolü: {len(final['issues'])} sorun (skor logunda).")
+            rec = final["summary_record"]
+            self._log(f"Kart özeti ({final['writer']}): " + ("yazıldı" if rec["status"] == "ok" else f"yazılamadı – {rec['error']}"))
         if paths:
             self._log(f"Skor logu yazıldı: {paths[1]}")
             self._log(log["decision_comment"])
@@ -263,7 +279,8 @@ class RunPage(QWidget):
                 note += f", ŞEMA HATASI: {info['schema_errors'][0]}"
             self._log(f"[{mid}] yazıldı: {info['path']} ({note})")
         failed = sum(info["blocks_total"] - info["blocks_ok"] for info in outputs.values())
-        done = "Üretim ve skorlama tamamlandı." if score is not None else "Üretim tamamlandı."
+        done = ("Tamamlandı: üretim, skorlama, birleştirme ve kart özeti." if final is not None else
+                "Üretim ve skorlama tamamlandı." if score is not None else "Üretim tamamlandı.")
         self.stage_label.setText(done + (f" {failed} başarısız blok var; "
                                          "'Başlat / devam et' ile yeniden denenebilir." if failed else ""))
         self.state.production_finished.emit()
