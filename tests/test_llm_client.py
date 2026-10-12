@@ -99,7 +99,8 @@ def test_non_openai_server():
 
 
 def test_connection_refused():
-    cfg = ModelConfig(api_url="http://127.0.0.1:9/v1", model_name="x", timeout_s=2, max_retries=0)
+    # Windows kapalı porta ~2 sn yeniden denedikten sonra reddeder; zaman aşımı bundan uzun olmalı.
+    cfg = ModelConfig(api_url="http://127.0.0.1:9/v1", model_name="x", timeout_s=10, max_retries=0)
     with pytest.raises(LLMError, match="Bağlantı hatası"):
         LLMClient(cfg, None, sleep=lambda s: None).chat([{"role": "user", "content": "x"}])
 
