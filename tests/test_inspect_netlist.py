@@ -29,9 +29,21 @@ def test_netlist_report_shows_structure_not_values():
         "$.components[].value",
     ):
         assert path in report
-    assert "liste uzunluğu: toplam 2" in report      # components
-    assert "liste uzunluğu: toplam 6" in report      # tüm pin listeleri
+    assert "$.board.stats.pins" in report
+    assert "$.warnings[]" in report
+    assert "liste uzunluğu: toplam 3" in report      # components
+    assert "liste uzunluğu: toplam 7" in report      # tüm pin listeleri
+    assert "değerler" not in report                  # --show-values verilmedikçe değer listesi yok
     for raw in RAW_VALUES:
+        assert raw not in report, raw
+
+
+def test_show_values_lists_category_fields_but_never_secret_ones():
+    report = inspect_netlist(NETLIST, {"type", "class", "pintype", "refdes", "net"})
+    assert "'Resistor'×1" in report and "'Transformer'×1" in report
+    assert "'ground'×1" in report and "'signal'×2" in report
+    assert "'power_in'×2" in report
+    for raw in ("U1", "R7", "SECRETNAME", "N$00017"):
         assert raw not in report, raw
 
 

@@ -35,8 +35,10 @@ python -m pcb_analyzer
 ## Gerçek netlist yapısını özetleme (gizli veri göstermeden)
 
 ```bash
-python tools/inspect_netlist.py C:\yol\netlist.json --datasheets C:\yol\datasheetler -o yapi_ozeti.txt
+python tools/inspect_netlist.py C:\yol\netlist.json --datasheets C:\yol\datasheetler --show-values type,class,pintype,value_source -o yapi_ozeti.txt
 ```
+
+`--show-values` yalnızca adı verilen kategori alanlarının değer listesini (ör. `'Capacitor'×120`) ekler. `refdes`, `net`, `name`, parça numarası ve açıklama alanları bu seçenekle bile gösterilmez.
 
 Çıktıda yalnızca anahtar yolları, sayılar, alan tipleri ve en fazla 2 **maskeli** örnek bulunur (`/N$13935` → `"/X$99999"`). Ham değer yazılmaz. `yapi_ozeti.txt` içeriğini kontrol edip paylaşabilirsiniz.
 

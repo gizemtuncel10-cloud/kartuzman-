@@ -6,13 +6,16 @@ Yalnızca şunlar yazdırılır:
   - eleman sayıları, alan tipleri, farklı değer sayısı,
   - alan başına en fazla 2 MASKELENMİŞ örnek (harf -> x/X, rakam -> 9).
 
-Ham değerler hiçbir zaman yazdırılmaz. Çok fazla anahtarı olan sözlükler (ör. refdes ile
+Ham değerler varsayılan olarak hiçbir zaman yazdırılmaz. ``--show-values`` ile adı verilen
+kategori alanlarının (ör. ``type``, ``class``) değer listesi isteğe bağlı olarak gösterilebilir;
+refdes, net adı, parça numarası gibi alanlar için bu seçenek kullanılmamalıdır. Çok fazla anahtarı olan sözlükler (ör. refdes ile
 anahtarlanmış yapı) ``{*}`` olarak daraltılır ki anahtar adları veri sızdırmasın.
 
 Kullanım:
     python tools/inspect_netlist.py netlist.json
     python tools/inspect_netlist.py netlist.json --datasheets datasheet_klasoru/
     python tools/inspect_netlist.py --datasheets datasheet_klasoru/
+    python tools/inspect_netlist.py netlist.json --show-values type,class,pintype,value_source
 """
 from __future__ import annotations
 
@@ -28,6 +31,9 @@ MAX_SAMPLES = 2
 # Bu sayıdan fazla anahtarı olan sözlük "veri sözlüğü" kabul edilir ve anahtarları daraltılır.
 DICT_COLLAPSE_THRESHOLD = 50
 DISTINCT_CAP = 100_000
+SHOW_VALUES_CAP = 60
+# Bu adlar --show-values ile istense bile gösterilmez (gizli veri).
+NEVER_SHOW = {"refdes", "net", "name", "part_number", "manufacturer_pn", "description", "pin"}
 MASK_MAX_LEN = 40
 
 
@@ -81,6 +87,7 @@ class PathStats:
     list_lengths: list = field(default_factory=list)
     dict_key_counts: list = field(default_factory=list)
     collapsed: bool = False
+    values: Counter | None = None
 
     def add_scalar(self, value: object) -> None:
         if not self.distinct_overflow:
@@ -89,19 +96,26 @@ class PathStats:
             if len(self.distinct) > DISTINCT_CAP:
                 self.distinct_overflow = True
                 self.distinct.clear()
+        if self.values is not None:
+            if value in self.values or len(self.values) < SHOW_VALUES_CAP:
+                self.values[value] += 1
         masked = mask_value(value)
         if len(self.samples) < MAX_SAMPLES and masked not in self.samples:
             self.samples.append(masked)
 
 
 class StructureCollector:
-    def __init__(self) -> None:
+    def __init__(self, show_values: set[str] | None = None) -> None:
         self.paths: dict[str, PathStats] = {}
+        self.show_values = (show_values or set()) - NEVER_SHOW
 
     def _stats(self, path: str) -> PathStats:
         stats = self.paths.get(path)
         if stats is None:
             stats = self.paths[path] = PathStats()
+            field_name = path.rsplit(".", 1)[-1].removesuffix("[]")
+            if field_name in self.show_values:
+                stats.values = Counter()
         return stats
 
     def walk(self, value: object, path: str = "$") -> None:
@@ -148,6 +162,10 @@ class StructureCollector:
                 distinct = f">{DISTINCT_CAP}" if st.distinct_overflow else str(len(st.distinct))
                 parts.append(f"  farklı değer: {distinct}")
                 parts.append(f"  maskeli örnek: {', '.join(st.samples)}")
+            if st.values:
+                shown = ", ".join(f"{v!r}×{n}" for v, n in st.values.most_common())
+                more = f" (ilk {SHOW_VALUES_CAP} farklı değer)" if len(st.values) >= SHOW_VALUES_CAP else ""
+                parts.append(f"  değerler{more}: {shown}")
             lines.append("\n".join(parts))
         return lines
 
@@ -157,9 +175,9 @@ def _load_json(path: Path) -> object:
         return json.load(fh)
 
 
-def inspect_netlist(path: Path) -> str:
+def inspect_netlist(path: Path, show_values: set[str] | None = None) -> str:
     data = _load_json(path)
-    collector = StructureCollector()
+    collector = StructureCollector(show_values)
     collector.walk(data)
     header = [
         "=== NETLIST YAPI ÖZETİ ===",
@@ -206,6 +224,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("netlist", nargs="?", type=Path, help="netlist.json yolu")
     parser.add_argument("--datasheets", type=Path, help="datasheet JSON klasörü")
     parser.add_argument("-o", "--output", type=Path, help="özeti dosyaya yaz")
+    parser.add_argument(
+        "--show-values",
+        default="",
+        help="değer listesi gösterilecek kategori alanları, virgülle (ör. type,class,pintype). "
+             "refdes/net/parça no gibi alanlar her durumda gizli kalır.",
+    )
     args = parser.parse_args(argv)
 
     if args.netlist is None and args.datasheets is None:
@@ -213,7 +237,8 @@ def main(argv: list[str] | None = None) -> int:
 
     sections = []
     if args.netlist is not None:
-        sections.append(inspect_netlist(args.netlist))
+        show = {f.strip() for f in args.show_values.split(",") if f.strip()}
+        sections.append(inspect_netlist(args.netlist, show))
     if args.datasheets is not None:
         if not args.datasheets.is_dir():
             parser.error(f"klasör bulunamadı: {args.datasheets}")

@@ -84,8 +84,10 @@ class Patterns:
     ambiguous: list[str] = field(default_factory=lambda: [r"VREF\w*"])
     rail_suffix: str = r"(_A|_D|_FILT)?"
     passive_types: list[str] = field(default_factory=lambda: [
-        "Resistor", "Capacitor", "Inductor", "Ferrite", "Ferrite-Bead",
-        "Diode", "Test-Point", "Connector",
+        # Karşılaştırma büyük/küçük harf ve tire/boşluk farkı gözetmeden yapılır
+        # (FerriteBead = Ferrite-Bead).
+        "Resistor", "Capacitor", "Inductor", "Ferrite", "FerriteBead",
+        "Transformer", "Diode", "TestPoint", "Connector",
     ])
     passive_prefixes: list[str] = field(default_factory=lambda: [
         "R", "C", "L", "FB", "D", "TP", "J",

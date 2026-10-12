@@ -78,37 +78,50 @@ Gerçek dosyalar henüz görülmedi. Aşağıdakiler kullanıcının gönderdiğ
 
 ### 4.1 netlist.json
 
+Yapı, kullanıcının gönderdiği **maskelenmiş gerçek örnekle doğrulandı** (2026-10-12). Netlist, ODB++ (`.tgz`) ve BOM (`_bom_filled.xlsx`) dosyalarından bir dönüştürücüyle üretiliyor.
+
 ```json
 {
+  "board": {
+    "name": "...", "source_files": ["....tgz", "..._bom_filled.xlsx"],
+    "generated_at": "2026-10-11T12:43:43+00:00", "schema_version": "1.0",
+    "stats": { "components": 478, "nets": 220, "circuits": 1, "pins": 1190 }
+  },
   "components": [
-    {
-      "refdes": "ASW101",
-      "part_number": "15648524",
-      "manufacturer_pn": "DG449DS-T1-E3",
-      "type": "Analog-Switch",
-      "manufacturer": "VISHAY",
-      "description": "ASW(SING,SPDT,155NS)",
-      "populated": true,
-      "pins": [ { "pin": "3", "net": "GROUND", "pintype": "power_in" }, { "pin": "1", "net": "/N$13935" } ]
-    },
-    {
-      "refdes": "R4", "type": "Resistor", "populated": false,
-      "dnp_note": "BOM durum kolonu: dizili değil",
-      "pins": [ { "pin": "1", "net": "/TIA_A_IN_CONTROL", "pintype": "passive" } ]
-    }
+    { "refdes": "...", "part_number": "...", "manufacturer_pn": "...", "type": "Capacitor",
+      "value": "...", "manufacturer": "...", "description": "...", "populated": true,
+      "pins": [ { "pin": "1", "net": "..." }, { "pin": "2", "net": "..." } ] },
+    { "refdes": "...", "part_number": "...", "manufacturer_pn": "...", "manufacturer": "...",
+      "description": "...", "populated": true,
+      "pins": [ { "pin": "1", "net": "..." } ] },
+    { "refdes": "...", "type": "Transformer", "populated": true,
+      "pins": [ { "pin": "1", "net": "..." } ] }
   ],
   "nets": [
-    { "name": "/-5V", "class": "power", "connections": [ { "refdes": "FB202", "pin": "1" } ] }
-  ]
+    { "name": "...", "class": "signal|power|ground",
+      "connections": [ { "refdes": "...", "pin": "1" } ] }
+  ],
+  "warnings": [ "dönüştürücünün Türkçe uyarı metinleri" ]
 }
 ```
 
-Notlar:
-- Bağlantı bilgisi iki yerde var (`components[].pins` ve `nets[].connections`). Loader ikisini çapraz kontrol eder, tutarsızlıkları `netlist_issues` olarak raporlar.
-- `populated: false` olan parçalar (DNP) bağlantı grafiğinden çıkarılır, ama bileşen listesinde kalır ve `dnp_impact` için kullanılır.
-- Pasiflerde değer alanı (10k, 100nF) olabilir. Alan adı gerçek dosyadan doğrulanacak.
+Doğrulanan noktalar:
+- Üst düzeyde `board` (ad, kaynak dosyalar, istatistikler) ve `warnings` (dönüştürücü uyarıları) var. Loader `board.stats` sayılarını gerçek sayımlarla karşılaştırır, fark varsa `netlist_issues`'a yazar. `warnings` metinleri kullanıcıya yükleme özetinde gösterilir ve `meta` içinde saklanır.
+- Pasif değer alanının adı `value`. Dönüştürücü bazı değerleri üretici parça numarasından çıkarıyor; bu durumda `value_source: "mpn"` alanı olabilir. `value_source: "mpn"` olan değerler kesin kabul edilmez.
+- **`type` alanı her parçada yok.** Pasiflerde var (`Capacitor`, `FerriteBead`, `Transformer` ...), örnekteki entegrelerde yok. Entegre tanıma bu yüzden çoğunlukla (b) datasheet ve (c) "pasif değil" kurallarına dayanır. Tür karşılaştırması büyük/küçük harf ve tire/boşluk farkı gözetmeden yapılır (`FerriteBead` = `Ferrite-Bead`).
+- BOM'da bulunmayan parçalarda yalnızca `refdes`, `type`, `populated`, `pins` var. Eksik alanlar `null` kabul edilir.
+- `pintype` kaynak dosyada yok; dönüştürücü bazı pinler için **çıkarımla** dolduruyor (net sınıfından, pasif parçadan). Yönü bildiren tipler yalnız IC veritabanı kaydından geliyor. Bu yüzden `pintype` ray tespitinde yalnızca zayıf kanıttır.
+- Net'lerde `class` alanı var: `signal`, `power`, `ground`. Ray tespitinde ayrı bir kaynak olarak kullanılır (bkz. 5 Adım 1).
+- Bağlantı bilgisi iki yerde var (`components[].pins` ve `nets[].connections`). Loader ikisini çapraz kontrol eder, tutarsızlıkları `netlist_issues` olarak raporlar. Örnekte dönüştürücü 221 net okuduğunu söylerken `stats.nets` 220; bu tür farklar da raporlanır.
+- `populated: false` olan parçalar (DNP) bağlantı grafiğinden çıkarılır, ama bileşen listesinde kalır ve `dnp_impact` için kullanılır. Gerekçe `dnp_note` alanındadır.
 - `/N$13935` gibi otomatik net adları tek başına anlam taşımaz, anlamı komşu parçalardan çıkarılır.
-- Konnektör ve test noktaları netlist'te vardır (refdes önekleri ve `type` alanından tanınır, liste ayarlanabilir).
+- Konnektör ve test noktaları `type` alanından ve refdes öneklerinden tanınır (liste ayarlanabilir).
+
+Henüz netleşmeyenler (kullanıcıya soruldu):
+- Gerçek refdes'lerin standart önek kullanıp kullanmadığı (R, C, U, J, TP ...).
+- `type` alanının gerçek dosyada aldığı tüm değerler (`inspect_netlist.py --show-values type,class,pintype,value_source` ile).
+- `board.stats.circuits` ve "devre gruplama" bilgisinin parça veya net düzeyinde bir alana yazılıp yazılmadığı.
+- Tek pinli `Transformer` parçalarının gerçekte ne olduğu.
 
 ### 4.2 Datasheet JSON (parça başına bir dosya)
 
@@ -139,11 +152,13 @@ Analiz başlamadan önce kullanıcıya liste gösterilir. Hiçbir model çağrı
    - Ground: `GND`, `GROUND`, `AGND`, `DGND`, `PGND`, `SGND`, `VSS`, `AVSS`, `CHASSIS`, `EARTH`, `0V`
    - `VREF` gibi belirsiz adlar "olası" etiketlenir. `TIA_GAIN_SELECT_IN` içindeki "IN" besleme sayılmaz.
    - Desen listesi arayüzden düzenlenebilir (örn. `PWR_3P3` eklenebilir).
-2. Pin bilgisinden: netlist `pintype: power_in` ve datasheet pin adı (V+, V-, VCC, GND vb.).
-3. Net sayımı: bir net için sayı = o net'e bağlı **benzersiz entegre sayısı**. Direnç, kondansatör, ferrit, diyot, test noktası, konnektör ve DNP parçalar sayılmaz. Entegre tanıma sırası: (a) netlist `type` alanı (Analog-Switch, Op-Amp, Regulator...), (b) datasheet'i bulunan parçalar entegre sayılır, (c) pasif türleri/önekleri (R, C, L, FB, D, TP, J) hariç. Pasif listesi ayarlanabilir.
+2. Net sınıfından: netlist `nets[].class` değeri `power` veya `ground` ise aday olur (tespit kaynağı `net_class`).
+3. Pin bilgisinden: datasheet pin adı (V+, V-, VCC, GND vb.) ve netlist `pintype: power_in`. `pintype` dönüştürücü tarafından çıkarımla doldurulduğu için tek başına bir net'i listeye sokmaz, yalnızca destekleyici kanıttır.
+4. Net sayımı: bir net için sayı = o net'e bağlı **benzersiz entegre sayısı**. Direnç, kondansatör, ferrit, diyot, test noktası, konnektör ve DNP parçalar sayılmaz. Entegre tanıma sırası: (a) netlist `type` alanı (Analog-Switch, Op-Amp, Regulator...), (b) datasheet'i bulunan parçalar entegre sayılır, (c) pasif türleri/önekleri (R, C, L, FB, D, TP, J) hariç. Pasif listesi ayarlanabilir.
 
 **Listeye giriş ve varsayılan işaret:**
 - Regex ile eşleşen net: entegre sayısından bağımsız listeye girer, **varsayılan işaretli**.
+- Regex'e uymayıp net sınıfı `power` veya `ground` olan net: listeye girer, **varsayılan işaretli**, türü sınıftan gelir (gerilim boş kalır, kullanıcı girer).
 - Regex'e uymayıp 3'ten fazla entegreye giden net (eşik ayarlanabilir): listeye girer, **varsayılan işaretsiz** (aday).
 - Hiçbir kurala uymayan ama bir entegrenin besleme/ground pinine bağlı net: "Elenenler" katlanır bölümünde, işaretsiz.
 - İsim ile pin bilgisi çelişirse (adı `GND` ama bir IC'nin V+ pinine bağlı) satır uyarı simgesiyle gösterilir.
@@ -271,7 +286,7 @@ Her model için: görünen ad (model1/2/3), API URL, model adı, API anahtarı, 
   },
   "verified_rails": [
     { "net": "/-5V", "type": "negative_supply", "nominal_voltage": -5.0, "ground_kind": null,
-      "ic_count": 6, "ic_pins": ["ASW101.7"], "detected_by": ["name_regex", "pintype"],
+      "ic_count": 6, "ic_pins": ["ASW101.7"], "detected_by": ["name_regex", "net_class", "pintype"],
       "user_confirmed": true, "user_changed": false, "warning": null }
   ],
   "blocks": [
@@ -363,7 +378,7 @@ Her aşama sonunda testler çalıştırılır, kullanıcıya kısa özet verilir
 
 ## 12. Henüz netleşmemiş noktalar (varsayılanlarla ilerle, kullanıcıya bildir)
 
-- Gerçek netlist'in tam alan adları (özellikle pasiflerde değer alanı, konnektör/test noktası türleri).
+- Gerçek netlist'in `type` değer listesi ve refdes önek yapısı (alan adları 4.1'de doğrulandı).
 - Şirket içi API'nin gerçekten OpenAI uyumlu olup olmadığı.
 - Modellerin gerçek maks. çıktı token'ı.
 - Blok ayırma sonucunun mühendis gözüyle uygunluğu (ilk gerçek kartta kullanıcıyla gözden geçirilecek).

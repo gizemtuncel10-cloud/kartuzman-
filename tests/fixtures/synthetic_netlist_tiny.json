@@ -1,27 +1,41 @@
 {
+  "board": {
+    "name": "SYNBOARD",
+    "source_files": ["SYNBOARD.tgz", "SYNBOARD_bom_filled.xlsx"],
+    "generated_at": "2026-01-01T00:00:00+00:00",
+    "schema_version": "1.0",
+    "stats": { "components": 3, "nets": 4, "circuits": 1, "pins": 7 }
+  },
   "components": [
     {
       "refdes": "U1", "part_number": "SYN0001", "manufacturer_pn": "SYNSW42-T1",
-      "type": "Analog-Switch", "manufacturer": "SENTETIK", "description": "ASW(SING,SPDT,100NS)",
+      "manufacturer": "SENTETIK", "description": "ASW(SING,SPDT,100NS)",
       "populated": true,
       "pins": [
-        { "pin": "1", "net": "/N$00017" },
+        { "pin": "1", "net": "N$00017" },
         { "pin": "3", "net": "GND", "pintype": "power_in" },
-        { "pin": "7", "net": "/+5V", "pintype": "power_in" },
-        { "pin": "6", "net": "/SYN_CTRL_SECRETNAME" }
+        { "pin": "7", "net": "+5V", "pintype": "power_in" },
+        { "pin": "6", "net": "SYN_CTRL_SECRETNAME" }
       ]
     },
     {
-      "refdes": "R7", "type": "Resistor", "value": "10k", "populated": false,
-      "dnp_note": "sentetik DNP",
-      "pins": [ { "pin": "1", "net": "/SYN_CTRL_SECRETNAME", "pintype": "passive" },
+      "refdes": "R7", "part_number": "SYN0002", "manufacturer_pn": "SYNRES10K", "type": "Resistor",
+      "value": "10k", "value_source": "mpn", "populated": false, "dnp_note": "sentetik DNP",
+      "pins": [ { "pin": "1", "net": "SYN_CTRL_SECRETNAME", "pintype": "passive" },
                 { "pin": "2", "net": "GND", "pintype": "passive" } ]
+    },
+    {
+      "refdes": "T9", "type": "Transformer", "populated": true,
+      "pins": [ { "pin": "1", "net": "N$00017" } ]
     }
   ],
   "nets": [
-    { "name": "/+5V", "class": "power", "connections": [ { "refdes": "U1", "pin": "7" } ] },
-    { "name": "GND", "class": "power", "connections": [ { "refdes": "U1", "pin": "3" }, { "refdes": "R7", "pin": "2" } ] },
-    { "name": "/SYN_CTRL_SECRETNAME", "connections": [ { "refdes": "U1", "pin": "6" }, { "refdes": "R7", "pin": "1" } ] },
-    { "name": "/N$00017", "connections": [ { "refdes": "U1", "pin": "1" } ] }
+    { "name": "+5V", "class": "power", "connections": [ { "refdes": "U1", "pin": "7" } ] },
+    { "name": "GND", "class": "ground", "connections": [ { "refdes": "U1", "pin": "3" }, { "refdes": "R7", "pin": "2" } ] },
+    { "name": "SYN_CTRL_SECRETNAME", "class": "signal", "connections": [ { "refdes": "U1", "pin": "6" }, { "refdes": "R7", "pin": "1" } ] },
+    { "name": "N$00017", "class": "signal", "connections": [ { "refdes": "U1", "pin": "1" }, { "refdes": "T9", "pin": "1" } ] }
+  ],
+  "warnings": [
+    "SENTETIK uyarı: BOM'da bulunmayan 1 parça var: T9"
   ]
 }
