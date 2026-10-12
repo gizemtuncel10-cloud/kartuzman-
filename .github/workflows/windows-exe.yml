@@ -1,0 +1,46 @@
+# Windows için tek dosya .exe üretir (PyInstaller). Sonuç: Actions çalıştırmasının "Artifacts"
+# bölümünde PCB-Kart-Analizi-windows (içinde PCB-Kart-Analizi.exe).
+name: Windows exe
+
+on:
+  push:
+    branches: [claude/elegant-dijkstra-alsgxq, main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Bağımlılıklar
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install PySide6-Essentials httpx networkx jsonschema keyring truststore pytest pyinstaller
+          python -m pip install --no-deps -e .
+
+      - name: Testler
+        run: python -m pytest -q
+
+      - name: Exe derle
+        run: pyinstaller packaging/pcb_analyzer.spec --noconfirm
+
+      - name: Exe öz-denetimi
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\PCB-Kart-Analizi.exe -ArgumentList "--self-test" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Öz-denetim başarısız: $($p.ExitCode)" }
+          Get-Item dist\PCB-Kart-Analizi.exe | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PCB-Kart-Analizi-windows
+          path: dist/PCB-Kart-Analizi.exe
+          retention-days: 90

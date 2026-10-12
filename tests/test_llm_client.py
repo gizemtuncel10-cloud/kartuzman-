@@ -110,6 +110,16 @@ def test_custom_ca_requires_file():
         LLMClient(cfg, None).chat([{"role": "user", "content": "x"}])
 
 
+def test_ssl_on_uses_system_store():
+    import ssl
+
+    from pcb_analyzer.llm.client import ssl_verify
+    assert ssl_verify(ModelConfig(ssl_mode="off")) is False
+    assert ssl_verify(ModelConfig(ssl_mode="custom_ca", ca_file="ca.pem")) == "ca.pem"
+    ctx = ssl_verify(ModelConfig(ssl_mode="on"))
+    assert isinstance(ctx, ssl.SSLContext) and ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+
+
 @pytest.mark.parametrize("text,expected", [
     ('{"a": 1}', {"a": 1}),
     ('```json\n{"a": [1, 2,],}\n```', {"a": [1, 2]}),

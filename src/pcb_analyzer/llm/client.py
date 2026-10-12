@@ -74,7 +74,14 @@ def ssl_verify(model: ModelConfig):
         if not model.ca_file:
             raise LLMError("SSL için özel CA dosyası seçilmemiş.")
         return model.ca_file
-    return True
+    # "Açık": işletim sisteminin sertifika deposu (Windows'ta şirket kök sertifikası genelde orada kayıtlı).
+    try:
+        import ssl
+
+        import truststore
+    except ImportError:
+        return True
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)

@@ -8,6 +8,18 @@ Kısa akış: **Ayarlar → Girdi → Ray onayı → Blok önizleme → Çalış
 
 ## 1. Kurulum
 
+### Kolay yol: Windows .exe (Python gerekmez)
+
+`PCB-Kart-Analizi.exe` dosyasını istediğiniz bir klasöre koyup çift tıklayın. Kurulum gerekmez.
+- İlk açılış 10-20 saniye sürebilir, çünkü dosya kendini geçici klasöre açar.
+- Ayarlar her kullanıcı için `%APPDATA%\pcb_analyzer\` altında tutulur. API anahtarları Windows Kimlik Bilgisi Yöneticisi'ne kaydedilir.
+- SSL doğrulama "Açık" iken Windows'un sertifika deposu kullanılır. Şirket kök sertifikası orada kayıtlıysa ek ayar gerekmez.
+- Uygulama açılmazsa hata ayrıntısı `%APPDATA%\pcb_analyzer\baslatma_hatasi.log` dosyasına yazılır.
+
+Exe, depodaki "Windows exe" GitHub Actions iş akışıyla Windows sunucusunda derlenir (`packaging/pcb_analyzer.spec`). Elle derlemek için: `pip install pyinstaller` ve `pyinstaller packaging/pcb_analyzer.spec`.
+
+### Python ile kurulum
+
 Python 3.11 veya üstü gerekir.
 
 ```bash
@@ -16,6 +28,8 @@ python -m venv .venv
 # source .venv/bin/activate     # Linux / macOS
 pip install .                   # geliştirme için: pip install -e ".[dev]"
 ```
+
+Şirket ağı pip'te `CERTIFICATE_VERIFY_FAILED` hatası verirse, önce aynı pencerede `set PIP_TRUSTED_HOST=pypi.org files.pythonhosted.org` yazıp `python -m pip install --upgrade pip` çalıştırın. Güncel pip Windows sertifika deposunu kullanır.
 
 İnternet erişimi olmayan bir makinede, wheel dosyası bağımlılıklarla birlikte başka bir makinede hazırlanıp taşınabilir:
 `pip wheel . -w paketler` ve hedefte `pip install --no-index --find-links paketler pcb-analyzer`.
