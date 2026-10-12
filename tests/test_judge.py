@@ -12,9 +12,11 @@ from pcb_analyzer.config import ScoreWeights
 from test_produce import config_for, make_run, prepare
 
 
-def produce_and_score(tmp_path, names, models=("model1", "model2", "model3"), prepared=None):
+def produce_and_score(tmp_path, names, models=("model1", "model2", "model3"), prepared=None, bias=False):
     with MockLLMServer(responder=responder) as srv:
         cfg = config_for(srv.url, names=names)
+        cfg.thresholds.judge_bias_correction = bias
+        cfg.thresholds.bias_min_blocks = 1
         run = make_run(tmp_path, cfg, models, prepared)
         results = run.run()
         scoring = ScoringRun(run, results)
@@ -152,3 +154,31 @@ def test_scoring_log_files(tmp_path):
     assert json.loads(jpath.read_text(encoding="utf-8"))["overall_winner"] == log["overall_winner"]
     mv = log["merged_vs_best_single"]
     assert mv["merged_score"] >= mv["best_single_score"]
+
+
+def test_bias_correction_neutralises_harsh_judge(tmp_path):
+    _, _, raw, _ = produce_and_score(tmp_path / "a", ("good", "harsh", "good"))
+    assert raw.overall_winner == "model2"                      # düzeltme yokken sert hakem kazanır
+    assert raw.bias_correction["reason"] == "ayarlarda kapalı"
+    _, _, fixed, _ = produce_and_score(tmp_path / "b", ("good", "harsh", "good"), bias=True)
+    assert fixed.bias_correction["applied"]
+    assert fixed.bias_correction["shift"]["model2"] > 3          # sert hakem yukarı kaydırıldı
+    avgs = fixed.model_averages
+    assert avgs["model1"] == pytest.approx(avgs["model2"]) == pytest.approx(avgs["model3"])
+    assert fixed.overall_winner == "model1"                    # eşitlikte model sırası
+    assert not any(b["disputed"] for b in fixed.block_results)
+    r = fixed.rounds[0]
+    assert r.weighted_raw is not None and r.weighted != r.weighted_raw
+
+
+def test_bias_correction_keeps_real_quality_difference(tmp_path):
+    _, _, score, _ = produce_and_score(tmp_path, ("good", "good", "wrongconn"), bias=True)
+    assert score.bias_correction["applied"]
+    assert score.model_averages["model3"] < score.model_averages["model1"]
+    assert all(b["winner"] != "model3" for b in score.block_results)
+
+
+def test_bias_correction_skipped(tmp_path):
+    _, _, two, _ = produce_and_score(tmp_path / "a", ("good", "harsh", "good"), ("model1", "model2"), bias=True)
+    assert two.bias_correction == {"applied": False, "reason": "2 model modunda uygulanmaz", "judge_means": {},
+                                   "global_mean": None, "shift": {}}

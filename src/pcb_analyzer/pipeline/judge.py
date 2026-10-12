@@ -74,6 +74,7 @@ class JudgeRound:
     weighted: float
     comment: str
     low_confidence: bool
+    weighted_raw: float | None = None   # hakem sapması düzeltmesinden önceki ağırlıklı skor
 
     def to_dict(self) -> dict:
         return dict(self.__dict__)
@@ -89,6 +90,7 @@ class ScoringResult:
     overall_winner: str | None
     merged_vs_best_single: dict
     failed_judgements: list[dict] = field(default_factory=list)
+    bias_correction: dict = field(default_factory=dict)
 
     def winner_of(self, block_id: str) -> str | None:
         return next((b["winner"] for b in self.block_results if b["block_id"] == block_id), None)
@@ -210,7 +212,42 @@ class ScoringRun:
                             for m in order)})
         return rounds, failed
 
+    def correct_bias(self, rounds: list[JudgeRound]) -> dict:
+        """Her hakemin ortalamasını tüm hakemlerin ortalamasına kaydırır.
+
+        Sert bir hakem rakiplerini toplu olarak düşürüp kendi modelini kazandıramasın diye.
+        Hakemin kendi içindeki sıralaması değişmez. 2 model modunda uygulanmaz: orada her hakem tek
+        bir rakibi puanlar ve düzeltme modeller arasındaki farkı tamamen silerdi.
+        """
+        t = self.p.config.thresholds
+        for r in rounds:
+            if r.weighted_raw is None:
+                r.weighted_raw = r.weighted
+            r.weighted = r.weighted_raw
+        info = {"applied": False, "reason": None, "judge_means": {}, "global_mean": None, "shift": {}}
+        if not t.judge_bias_correction:
+            info["reason"] = "ayarlarda kapalı"
+        elif len(self.model_ids) != 3:
+            info["reason"] = "2 model modunda uygulanmaz"
+        elif len(self.p.blocks.blocks) < t.bias_min_blocks:
+            info["reason"] = f"blok sayısı {len(self.p.blocks.blocks)} < {t.bias_min_blocks}"
+        elif not rounds:
+            info["reason"] = "hakem puanı yok"
+        if info["reason"]:
+            return info
+        by_judge: dict[str, list[float]] = {}
+        for r in rounds:
+            by_judge.setdefault(r.judge, []).append(r.weighted_raw)
+        means = {j: statistics.mean(v) for j, v in by_judge.items()}
+        overall = statistics.mean(r.weighted_raw for r in rounds)
+        for r in rounds:
+            r.weighted = min(10.0, max(0.0, r.weighted_raw - (means[r.judge] - overall)))
+        info.update(applied=True, judge_means={j: round(v, 2) for j, v in means.items()},
+                    global_mean=round(overall, 2), shift={j: round(overall - v, 2) for j, v in means.items()})
+        return info
+
     def compute(self, rounds: list[JudgeRound], failed: list[dict]) -> ScoringResult:
+        bias = self.correct_bias(rounds)
         code_scores: dict[str, dict[str, dict]] = {}
         block_results = []
         finals: dict[str, list[float]] = {m: [] for m in self.model_ids}
@@ -263,4 +300,5 @@ class ScoringRun:
                                    "best_single_score": averages.get(overall, 0.0),
                                    "difference": round(merged - averages.get(overall, 0.0), 2)},
             failed_judgements=failed,
+            bias_correction=bias,
         )

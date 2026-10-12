@@ -55,6 +55,8 @@ class Thresholds:
     block_max_ics: int = 6                 # bir blokta en fazla entegre (aşılırsa bölünür)
     block_min_components: int = 3          # entegresiz ve bundan küçük küme komşuya katılır
     dispute_score_diff: float = 3.0        # iki hakem farkı bu eşiği aşarsa tartışmalı
+    judge_bias_correction: bool = True     # hakemin genel sertliği/cömertliği düzeltilsin (yalnız 3 model)
+    bias_min_blocks: int = 4               # bundan az blokta düzeltme uygulanmaz (ortalama kararsız)
     judge_ratio: float = 0.70              # nihai skor = oran*hakem + (1-oran)*kod
     chars_per_token: float = 3.0           # muhafazakâr token tahmini
     max_correction_rounds: int = 3         # şemaya uymayan çıktı için düzeltme turu

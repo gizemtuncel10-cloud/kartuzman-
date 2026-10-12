@@ -50,6 +50,11 @@ def decision_comment(score: ScoringResult) -> str:
         parts.append(f"Tartışmalı bloklar elle gözden geçirilmeli: {', '.join(disputed)}.")
     if score.mode == "2_models":
         parts.append("2 model modunda her adayın tek hakem skoru var; skorlar düşük güvenlidir.")
+    bias = score.bias_correction or {}
+    if bias.get("applied"):
+        big = {j: s for j, s in bias["shift"].items() if abs(s) >= 1.0}
+        if big:
+            parts.append("Hakem sapması düzeltildi: " + ", ".join(f"{j} {s:+.1f}" for j, s in big.items()) + ".")
     return " ".join(parts)
 
 
@@ -70,6 +75,7 @@ def build_scoring_log(run: ProductionRun, results: dict[str, dict], score: Scori
         "overall_winner": score.overall_winner,
         "merged_vs_best_single": score.merged_vs_best_single,
         "failed_judgements": score.failed_judgements,
+        "judge_bias_correction": score.bias_correction,
         "production_failures": [
             {"model": m, "block_id": b, "error": rec.get("error")}
             for m, res in results.items() for b, rec in res.get("blocks", {}).items() if rec.get("status") != "ok"],
@@ -92,6 +98,15 @@ def render_markdown(log: dict) -> str:
     L.append(f"- Birleştirilmiş JSON (blok kazananları) skoru: **{mv['merged_score']:.2f}**")
     L.append(f"- Tek model kazananı: **{mv['best_single_model']}** ({mv['best_single_score']:.2f})")
     L.append(f"- Fark: **{mv['difference']:+.2f}**")
+    L.append("")
+    bias = log.get("judge_bias_correction") or {}
+    L.append("## Hakem sapması düzeltmesi")
+    if bias.get("applied"):
+        L.append(f"Uygulandı. Genel hakem ortalaması {bias['global_mean']:.2f}. Hakem ortalamaları ve kaydırma:")
+        for j, mean in bias["judge_means"].items():
+            L.append(f"- {j}: ortalama {mean:.2f}, kaydırma {bias['shift'][j]:+.2f}")
+    else:
+        L.append(f"Uygulanmadı ({bias.get('reason') or '-'}). Skorlar ham hakem puanlarıdır.")
     L.append("")
     L.append("## Model ortalamaları")
     L.append("| Model | Ortalama nihai skor |")
@@ -128,7 +143,9 @@ def render_markdown(log: dict) -> str:
     L.append("## Hakem değerlendirmeleri")
     for r in log["rounds"]:
         L.append(f"### {r['block_id']} · hakem {r['judge']} → aday {r['candidate']} (kör etiket {r['label']})")
-        L.append(f"Ağırlıklı hakem skoru **{r['weighted']:.2f}**, kod doğrulama {r['code_validation_score']:.2f}"
+        raw = r.get("weighted_raw")
+        raw_note = f" (ham {raw:.2f})" if raw is not None and abs(raw - r["weighted"]) > 0.005 else ""
+        L.append(f"Ağırlıklı hakem skoru **{r['weighted']:.2f}**{raw_note}, kod doğrulama {r['code_validation_score']:.2f}"
                  + (" · düşük güvenli" if r["low_confidence"] else ""))
         for k in CRITERIA:
             L.append(f"- {CRITERIA_LABELS[k]}: {r['scores'][k]:g} — {r['evidence'][k]}")

@@ -260,6 +260,7 @@ Uygulama notları (Aşama 8):
 - Hakem skoru alamayan adayın nihai skoru kod skorudur ve düşük güvenli işaretlenir. Beraberlikte kod skoru, o da eşitse model sırası belirler.
 - Model ortalaması tüm bloklar üzerinden alınır; başarısız blok 0 sayılır. Birleştirilmiş skor = blok kazananlarının nihai skor ortalaması.
 - Hakem cevapları da `.pcb_run` altında saklanır; adayların içeriği değişmedikçe yeniden kullanılır.
+- **Hakem sapması düzeltmesi (kullanıcı kararı, 2026-10-12):** Sert bir hakem rakiplerini toplu düşürerek kendi modelini kazandırabildiği için her hakemin ağırlıklı skorları, o hakemin tüm puanlarının ortalaması ile bütün hakemlerin genel ortalaması arasındaki fark kadar kaydırılır (0-10'a sıkıştırılır). Hakemin kendi içindeki sıralaması korunur. Yalnız 3 model modunda ve blok sayısı ayardaki eşiğe (varsayılan 4) eşit/üstündeyse uygulanır; ayarlardan kapatılabilir. Ham skorlar `rounds[].weighted_raw` olarak logda kalır; tartışmalı blok tespiti düzeltilmiş skorlarla yapılır.
 - `scoring_log.json` ek alanları: `code_validation` (blok×model ayrıntı), `model_averages`, `failed_judgements`, `production_failures`, `discrepancy_divergence` (modellerin farklı karar verdiği uyumsuzluklar).
 
 ### Adım 6. Birleştirme: `merged_best.json`
