@@ -1,15 +1,18 @@
 """Ekran 6: Sonuç (SPEC 5 Adım 5-8, 9.6)."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget,
+    QAbstractItemView, QComboBox, QFileDialog, QFormLayout, QMessageBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget,
     QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from ...config import AppConfig
 from ..state import AppState
-from ..widgets import PageHeader, StageNotice, summary_label
+from ..widgets import PageHeader, summary_label
 from ..workers import BackgroundTask
 
 SUMMARY_TITLES = [("executive", "Yönetici özeti"), ("technical", "Teknik açıklama"),
@@ -33,7 +36,6 @@ class ResultsPage(QWidget):
             "Blok skorları, tartışmalı bloklar ve kazanan. Birleştirilmiş JSON ile tek model "
             "kazananı arasındaki farka bakarak hangisine güveneceğinize siz karar verin.",
         ))
-        layout.addWidget(StageNotice("Dışa aktarma Aşama 10'da bağlanacak."))
 
         decision = QGroupBox("Karar")
         form = QFormLayout(decision)
@@ -81,12 +83,18 @@ class ResultsPage(QWidget):
         layout.addWidget(tabs, 1)
 
         buttons = QHBoxLayout()
+        self.action_status = QLabel()
+        self.clear_cache = QPushButton("Çalışma kayıtlarını sil")
+        self.clear_cache.setToolTip("Çıktı klasöründeki .pcb_run klasörünü (ilerleme kaydı ve modellerin ham "
+                                    "cevapları) siler. Çıktı JSON'ları ve loglar kalır.")
         self.open_folder = QPushButton("Çıktı klasörünü aç")
         self.export_button = QPushButton("Dışa aktar…")
-        for b in (self.open_folder, self.export_button):
-            b.setEnabled(False)
-            b.setToolTip("Aşama 10'da etkinleşecek. Dosyalar: " + ", ".join(OUTPUT_FILES))
-        buttons.addStretch(1)
+        self.export_button.setToolTip("Dosyalar: " + ", ".join(OUTPUT_FILES) + ". Ham cevaplar kopyalanmaz.")
+        self.clear_cache.clicked.connect(self.clear_run_cache)
+        self.open_folder.clicked.connect(self.open_output_folder)
+        self.export_button.clicked.connect(self.export)
+        buttons.addWidget(self.action_status, 1)
+        buttons.addWidget(self.clear_cache)
         buttons.addWidget(self.open_folder)
         buttons.addWidget(self.export_button)
         layout.addLayout(buttons)
@@ -98,6 +106,9 @@ class ResultsPage(QWidget):
         prod = self.state.production
         log = prod.get("log") if prod else None
         labels = (self.overall_winner, self.merged_score, self.best_single_score, self.score_diff, self.comment)
+        has_out = bool(prod and prod.get("out_dir"))
+        for b in (self.open_folder, self.export_button, self.clear_cache):
+            b.setEnabled(has_out)
         if not log:
             for lbl in labels:
                 lbl.setText("-")
@@ -186,6 +197,50 @@ class ResultsPage(QWidget):
             lines.append("Tutarlılık sorunları:")
             lines += [f"- {i['message']}" for i in final["issues"]]
         self.summary_browser.setMarkdown("\n\n".join(lines))
+
+    def out_dir(self) -> Path | None:
+        prod = self.state.production
+        return Path(prod["out_dir"]) if prod and prod.get("out_dir") else None
+
+    def open_output_folder(self) -> None:
+        if self.out_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.out_dir())))
+
+    def export(self, target: str | None = None, split: bool | None = None) -> list:
+        from ...pipeline.export import export_outputs
+        src = self.out_dir()
+        if src is None:
+            return []
+        if target is None:
+            target = QFileDialog.getExistingDirectory(self, "Dışa aktarılacak klasör", str(src.parent))
+            if not target:
+                return []
+        if split is None:
+            split = QMessageBox.question(
+                self, "Blok bazında dosyalar",
+                "merged_best.json blok başına ayrı dosyalara da bölünsün mü? (Arıza analizi aracı yalnız "
+                "ilgili bloğu yükleyebilir.)") == QMessageBox.Yes
+        try:
+            copied = export_outputs(src, Path(target), split)
+        except (OSError, ValueError) as exc:
+            self.action_status.setText(f"Dışa aktarılamadı: {exc}")
+            return []
+        self.action_status.setText(f"{len(copied)} dosya dışa aktarıldı: {target}")
+        return copied
+
+    def clear_run_cache(self, confirm: bool = True) -> int:
+        from ...pipeline.export import clear_run_cache
+        src = self.out_dir()
+        if src is None:
+            return 0
+        if confirm and QMessageBox.question(
+                self, "Çalışma kayıtlarını sil",
+                "İlerleme kaydı ve modellerin ham cevapları silinsin mi? Sonra aynı kartı yeniden çalıştırırsanız "
+                "her şey baştan yapılır.") != QMessageBox.Yes:
+            return 0
+        n = clear_run_cache(src)
+        self.action_status.setText(f"Çalışma kayıtları silindi ({n} dosya).")
+        return n
 
     def rewrite_summary(self) -> None:
         from ...pipeline.finalize import finalize

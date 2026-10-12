@@ -1,0 +1,102 @@
+"""Çıktıları dışa aktarma ve blok bazında bölme (SPEC 8 kuralları, 9.6).
+
+Büyük kartlarda arıza analizi aracı yalnız ilgili bloğu yüklesin diye ``merged_best.json``
+blok başına dosyalara bölünebilir: ``blocks/B03.json`` = blok + o bloğun parçaları,
+uyumsuzlukları, test bilgisi ve ilgili belirsizlikler; ``blocks/index.json`` = genel bilgiler.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+OUTPUT_FILES = ["model1.json", "model2.json", "model3.json", "merged_best.json",
+                "scoring_log.md", "scoring_log.json"]
+
+
+def split_by_block(doc: dict) -> dict[str, dict]:
+    """Belgeyi blok başına parçalara ayırır. Dönüş: dosya adı -> içerik."""
+    out: dict[str, dict] = {}
+    tk = doc["test_knowledge"]
+    rail_nets = {r["net"] for r in doc["verified_rails"]}
+    for block in doc["blocks"]:
+        bid = block["block_id"]
+        refs = set(block["components"])
+        comps = [c for c in doc["components"] if c["block_id"] == bid]
+        nets = {p["net"] for c in comps for p in c["pins"] if p["net"] and p["net"] not in rail_nets}
+        # DNP etkisi blok kimliği taşımaz: bu bloğun sinyal net'lerine dokunan DNP parçalarınınki alınır
+        # (raylar her bloğa dokunduğu için sayılmaz).
+        dnp_refs = {c["refdes"] for c in doc["components"]
+                    if not c["populated"] and any(p["net"] in nets for p in c["pins"])}
+
+        def mine(item):
+            return item.get("block_id") == bid
+
+        out[f"{bid}.json"] = {
+            "schema_version": doc["schema_version"],
+            "board_name": doc["meta"].get("board_name"),
+            "netlist_hash": doc["meta"].get("netlist_hash"),
+            "block": block,
+            "components": comps,
+            "discrepancies": [d for d in doc["discrepancies"] if d.get("block_id") == bid],
+            "verified_rails": [r for r in doc["verified_rails"]
+                               if r["net"] in block["supply_rails"] or r["net"] in block["ground"]],
+            "test_knowledge": {
+                "power_tree": [p for p in tk["power_tree"]
+                               if bid in p.get("feeds_blocks", []) or p.get("source") in refs],
+                "test_points": [t for t in tk["test_points"] if mine(t)],
+                "inaccessible_critical_nets": [t for t in tk["inaccessible_critical_nets"] if mine(t)],
+                "expected_measurements": [t for t in tk["expected_measurements"] if mine(t)],
+                "fault_hints": [t for t in tk["fault_hints"] if mine(t)],
+                "dnp_impact": [d for d in tk["dnp_impact"] if d["refdes"] in dnp_refs],
+            },
+            "uncertainties": [u for u in doc["uncertainties"] if bid in u["refs"] or refs & set(u["refs"])],
+        }
+    out["index.json"] = {
+        "schema_version": doc["schema_version"],
+        "meta": doc["meta"],
+        "board_summary": doc["board_summary"],
+        "verified_rails": doc["verified_rails"],
+        "blocks": [{k: b.get(k) for k in ("block_id", "name", "function", "kind", "supply_rails", "ground",
+                                          "interfaces", "source_model", "block_score", "status")}
+                   for b in doc["blocks"]],
+        "files": sorted(k for k in out if k != "index.json"),
+    }
+    return out
+
+
+def write_split(doc: dict, folder: Path) -> list[Path]:
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for name, content in split_by_block(doc).items():
+        path = folder / name
+        path.write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
+        paths.append(path)
+    return paths
+
+
+def export_outputs(src: Path, dst: Path, split: bool = False) -> list[Path]:
+    """Çıktı dosyalarını hedef klasöre kopyalar. ``.pcb_run`` (ham cevaplar) kopyalanmaz."""
+    src, dst = Path(src), Path(dst)
+    if src.resolve() == dst.resolve():
+        raise ValueError("Hedef klasör çıktı klasörüyle aynı.")
+    dst.mkdir(parents=True, exist_ok=True)
+    copied = []
+    for name in OUTPUT_FILES:
+        if (src / name).exists():
+            shutil.copy2(src / name, dst / name)
+            copied.append(dst / name)
+    if split and (src / "merged_best.json").exists():
+        doc = json.loads((src / "merged_best.json").read_text(encoding="utf-8"))
+        copied += write_split(doc, dst / "merged_blocks")
+    return copied
+
+
+def clear_run_cache(out_dir: Path) -> int:
+    """``.pcb_run`` klasörünü siler (ilerleme kaydı ve ham model cevapları). Silinen dosya sayısını döndürür."""
+    run_dir = Path(out_dir) / ".pcb_run"
+    if not run_dir.exists():
+        return 0
+    count = sum(1 for p in run_dir.rglob("*") if p.is_file())
+    shutil.rmtree(run_dir)
+    return count

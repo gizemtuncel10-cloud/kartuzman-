@@ -4,7 +4,7 @@ Bir elektronik kartın netlist'ini ve datasheet JSON'larını analiz edip test a
 
 ## Durum
 
-**Aşama 9 tamamlandı** (SPEC bölüm 11).
+**Aşama 10 tamamlandı** (SPEC bölüm 11): tüm aşamalar uygulandı. Kullanım: [docs/KULLANIM_KILAVUZU.md](docs/KULLANIM_KILAVUZU.md).
 
 | Ekran | Durum |
 |---|---|
@@ -13,7 +13,7 @@ Bir elektronik kartın netlist'ini ve datasheet JSON'larını analiz edip test a
 | 3. Ray onayı | Çalışıyor: ad/net sınıfı/datasheet pini ile tespit, çelişki uyarısı, düzenleme ve onay |
 | 4. Blok önizleme | Çalışıyor: kodla blok ayırma, blok arayüzleri, token tahmini, datasheet–netlist uyumsuzluk raporu |
 | 5. Çalıştırma | Çalışıyor: modellerle blok analizi, düzeltme/devam turları, ilerleme kaydı ve devam, `modelN.json` çıktıları, ardından kör çapraz skorlama (hakem sapması düzeltmeli), birleştirme ve kart özeti |
-| 6. Sonuç | Skor tablosu, kazanan, tartışmalı bloklar, skor logu, kart özeti ve yazarını değiştirme. Dışa aktarma Aşama 10'da |
+| 6. Sonuç | Skor tablosu, kazanan, tartışmalı bloklar, skor logu, kart özeti ve yazarını değiştirme, dışa aktarma (isteğe bağlı blok başına bölme), çalışma kayıtlarını silme |
 
 Denemek için sentetik kart: `tests/fixtures/small_board/synthetic_board.json` ve `tests/fixtures/small_board/datasheets/`.
 
@@ -32,6 +32,12 @@ pip install -e ".[dev]"
 pcb-analyzer
 # veya
 python -m pcb_analyzer
+```
+
+Arayüzsüz (toplu) çalıştırma, rayların varsayılan işaretli satırlarını kabul eder:
+
+```bash
+pcb-analyzer-cli --netlist kart.json --datasheets datasheetler/ --out cikti/ --models model1,model2,model3
 ```
 
 ## Gerçek netlist yapısını özetleme (gizli veri göstermeden)
@@ -59,7 +65,7 @@ python tools/inspect_netlist.py C:\yol\netlist.json --datasheets C:\yol\datashee
 pytest
 ```
 
-Testler yalnızca `tests/fixtures/` altındaki sentetik veriyi kullanır.
+Testler yalnızca `tests/fixtures/` altındaki sentetik veriyi ve sahte model sunucusunu kullanır. `tests/test_end_to_end.py` tüm hattı dosyadan çıktıya kadar çalıştırır.
 
 ## Çıktılar
 
@@ -67,7 +73,8 @@ Testler yalnızca `tests/fixtures/` altındaki sentetik veriyi kullanır.
 - `model1.json`, `model2.json`, `model3.json`: her modelin kart bilgi JSON'u (`src/pcb_analyzer/schema/board_info.schema.json` ile doğrulanır)
 - `merged_best.json`: her bloğun en yüksek skorlu versiyonu + birleştirilmiş kart özeti
 - `scoring_log.md` / `scoring_log.json`: kim kimi nasıl puanladı, kanıtlar, kazananlar, karar yorumu
-- `.pcb_run/`: ilerleme kaydı ve modellerin ham cevapları. Gizli bilgi içerir; iş bitince silinebilir.
+- `.pcb_run/`: ilerleme kaydı ve modellerin ham cevapları. Gizli bilgi içerir; iş bitince Sonuç ekranındaki **Çalışma kayıtlarını sil** ile silinebilir.
+- Sonuç ekranındaki **Dışa aktar…** çıktıları başka klasöre kopyalar (`.pcb_run` hariç) ve istenirse `merged_best.json`'u `merged_blocks/B01.json …` + `index.json` olarak blok başına böler.
 
 ## Ayarlar ve anahtarlar
 

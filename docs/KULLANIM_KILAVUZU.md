@@ -1,0 +1,241 @@
+# Kullanım Kılavuzu
+
+Bu uygulama bir kartın `netlist.json` dosyasını ve datasheet JSON klasörünü okur. Şirket içi 2 veya 3 dil modeliyle kartı blok blok analiz eder ve test amaçlı **kart bilgi JSON'u** üretir. Ayrıntılı tanım için [SPEC.md](../SPEC.md) dosyasına bakın.
+
+Kısa akış: **Ayarlar → Girdi → Ray onayı → Blok önizleme → Çalıştırma → Sonuç**. Pencerenin altındaki `← Geri` / `İleri →` düğmeleriyle veya soldaki adım listesinden ilerlenir.
+
+---
+
+## 1. Kurulum
+
+Python 3.11 veya üstü gerekir.
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+# source .venv/bin/activate     # Linux / macOS
+pip install .                   # geliştirme için: pip install -e ".[dev]"
+```
+
+İnternet erişimi olmayan bir makinede, wheel dosyası bağımlılıklarla birlikte başka bir makinede hazırlanıp taşınabilir:
+`pip wheel . -w paketler` ve hedefte `pip install --no-index --find-links paketler pcb-analyzer`.
+
+Başlatma:
+
+```bash
+pcb-analyzer            # arayüz
+python -m pcb_analyzer  # aynı şey
+```
+
+---
+
+## 2. Ayarlar (1. ekran)
+
+![Ayarlar](screenshots/1_ayarlar.png)
+
+Her model (`model1`, `model2`, `model3`) kendi sekmesindedir:
+
+| Alan | Açıklama |
+|---|---|
+| Bu model kullanılsın | İşaretli olmayan model hiç çağrılmaz. |
+| API URL | `https://sunucu`, `https://sunucu/v1` veya tam `/v1/chat/completions` adresi. |
+| Model adı | Sunucudaki model kimliği. |
+| API anahtarı | İşletim sisteminin anahtar deposuna (keyring) kaydedilir, ayar dosyasına yazılmaz. `Anahtarı sil` ile kaldırılır. |
+
+**Bağlantıyı test et** düğmesi formdaki (henüz kaydedilmemiş) değerlerle kısa bir istek gönderir. Cevap süresini, `usage` bilgisini ve JSON modunun desteklenip desteklenmediğini gösterir.
+
+**Gelişmiş ayarları göster** kutusu şunları açar:
+- zaman aşımı, bağlam penceresi, maksimum çıktı token'ı, sıcaklık
+- SSL doğrulama (Açık / Kapalı / Özel CA dosyası)
+- yeniden deneme sayısı, hız sınırı
+- roller: **Üretici**, **Hakem**, **Özet yazarı**
+
+Hiçbir model hakem olarak işaretlenmezse tüm modeller hakemlik yapar.
+
+Diğer sekmeler:
+- **Eşikler ve skor:**
+  - entegre eşiği (varsayılan 3) ve blok sınırları (en fazla 6 entegre, en az 3 parça)
+  - girdi bütçesi oranı, düzeltme turu sayısı (3)
+  - skor ağırlıkları, hakem/kod oranı (%70 / %30) ve tartışmalı blok eşiği (3 puan)
+  - hakem sapması düzeltmesi ve hata ayıklama modu
+- **Desenler:** besleme ve ground adı desenleri (ör. `PWR_3P3` eklenebilir), pasif tür ve refdes önek listesi, konnektör ve test noktası önekleri.
+
+`Kaydet` düğmesi ayarları dosyaya yazar. `Kaydedilen değerlere dön` düğmesi kaydedilmemiş değişiklikleri geri alır.
+
+> Ayar dosyası: Windows'ta `%APPDATA%\pcb_analyzer\settings.json`, Linux'ta `~/.config/pcb_analyzer/settings.json`. Anahtar yoksa sırasıyla `PCB_ANALYZER_API_KEY_MODEL1` gibi ortam değişkenlerine, sonra yalnızca oturum belleğine bakılır.
+
+---
+
+## 3. Girdi (2. ekran)
+
+![Girdi](screenshots/2_girdi.png)
+
+1. Netlist dosyasını, datasheet klasörünü ve çıktı klasörünü `Seç…` ile seçin. Çıktı klasörü boş bırakılırsa `~/pcb_analyzer_cikti/<kart adı>` kullanılır.
+2. **Yükle ve kontrol et** düğmesine basın. Yükleme arka planda yapılır. Özet kutusunda şunlar görünür:
+   - bileşen sayısı, DNP sayısı, net sayısı
+   - eşleşen ve eşleşmeyen datasheet sayısı
+   - netlist iç tutarsızlıkları
+3. Sekmeler:
+   - **Tüm parçalar:** refdes, tür ve türün kaynağı (`netlist` / `datasheet` / `model`), sınıf (entegre/pasif/konnektör/test noktası), datasheet durumu.
+   - **Datasheet eşleşmeleri:** hangi parça hangi dosyayla, hangi kuralla (tam / sonek atılmış / önek) eşleşti.
+   - **Datasheet'i olmayan entegreler:** bu parçalar yalnızca tür, değer ve bağlantılarıyla analiz edilir.
+   - **Tutarsızlıklar:** `components[].pins` ile `nets[].connections` arasındaki farklar ve `board.stats` sayım farkları.
+   - **Dönüştürücü uyarıları:** netlist'teki `warnings` metinleri.
+
+**Eksik türleri yapay zekâyla tamamla:** Türü olmayan veya `unknown` olan parçalar şu sırayla tamamlanır:
+1. Datasheet'i varsa türü datasheet'teki "Tip" alanından alır. Bunun için modele gidilmez.
+2. Datasheet'i yoksa MPN, açıklama ve üretici bilgisi modele gönderilir. Bağlantı bilgisi gönderilmez. Model sabit bir listeden tür seçer.
+3. Model emin değilse tür boş kalır ve belirsizlikler listesine yazılır.
+
+Netlist'te türü olan parçaya dokunulmaz. Bu düğme ray onayından **önce** kullanılmalıdır, çünkü tür değişince entegre sayımı da değişir.
+
+---
+
+## 4. Ray onayı (3. ekran)
+
+![Ray onayı](screenshots/3_ray_onayi.png)
+
+Hiçbir model çağrılmadan önce besleme ve ground net'leri onaylanır. Liste kodla çıkarılır:
+
+| Satır nereden gelir | Varsayılan |
+|---|---|
+| Adı desenle eşleşen net (`VCC`, `+5V`, `GND`, `-12V`…) | işaretli |
+| Netlist sınıfı `power` / `ground` olan net | işaretli (gerilim boş, siz girersiniz) |
+| Desene uymayan ama 3'ten fazla entegreye giden net | işaretsiz |
+| Yalnız bir entegrenin besleme/ground pinine bağlı net | **Elenenler** bölümünde, işaretsiz |
+
+Sütunlar: onay kutusu, net adı, entegre sayısı, bağlı IC pinleri, tür, gerilim, tespit kaynağı, uyarı.
+- **Tür** ve **gerilim** hücreleri düzenlenebilir. Ground satırında analog / dijital / şasi seçilebilir.
+- ⚠ simgesi, adla pin bilgisinin çeliştiğini gösterir. Örnek: adı `-5V` olan bir net, bir entegrenin `V+` pinine bağlıysa. Böyle satırları mutlaka kontrol edin.
+- **Listede olmayan net ekle…** ile elle ray eklenir. **Yeniden tespit et** düğmesi listeyi baştan kurar.
+- **Rayları onayla** düğmesi `verified_rails` listesini kaydeder. Bu liste tüm modellere "kullanıcının doğruladığı gerçek" olarak verilir. Yaptığınız değişiklikler skor loguna yazılır.
+
+---
+
+## 5. Blok önizleme (4. ekran)
+
+![Blok önizleme](screenshots/4_blok_onizleme.png)
+
+Bloklar kodla ayrılır. Modeller blok sınırlarını belirlemez. Bu ekranda şunlar görünür:
+- **Bloklar:** her bloğun parçaları, kullandığı raylar, arayüz net'leri (giriş / çıkış / kontrol / yönü belirsiz) ve tahmini token sayısı.
+- **Ayırma notları:** bölünen veya birleştirilen kümeler, bütçeyi aşan bloklar.
+- **Uyumsuzluklar:** datasheet ile netlist arasında kodun bulduğu farklar (ör. SPST/SPDT, ters polarite, "NC" pinde sinyal, beslemesiz entegre). Kararı modeller verir.
+
+![Uyumsuzluklar](screenshots/4_uyumsuzluklar.png)
+
+Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hesaplanır: pencere × girdi oranı − 3.000. Ayarları değiştirdiyseniz **Yeniden hesapla** düğmesine basın.
+
+İlk gerçek kartta blok sınırlarını bir mühendis gözüyle kontrol etmeniz önerilir. Uymayanlar için blok sınırlarını (entegre sayısı, en küçük blok) Ayarlar'dan değiştirebilirsiniz.
+
+---
+
+## 6. Çalıştırma (5. ekran)
+
+![Çalıştırma](screenshots/5_calistirma.png)
+
+1. Çalışacak modelleri seçin (2 veya 3). Seçilmeyen model hiçbir aşamada çağrılmaz.
+2. **Başlat / devam et** düğmesine basın. Aşamalar sırasıyla şöyledir:
+   - **Üretim:** Her model her bloğu ayrı analiz eder. Modeller paralel çalışır, bir modelin içinde bloklar sırayla gider. Şemaya uymayan cevap için en fazla 3 düzeltme turu, kesilen cevap için en fazla 2 devam turu yapılır. Denemeleri tükenen blok o model için "başarısız" olur ve model diğer bloklara geçer.
+   - **Çapraz skorlama:** Her hakem diğer modellerin bloklarını model adını görmeden ("Aday A / Aday B") puanlar. Buna kodla hesaplanan doğrulama skoru eklenir.
+   - **Birleştirme ve kart özeti:** Her bloğun en iyi versiyonu alınır, tutarlılık kontrol edilir ve özet yazılır.
+3. Ekranda model başına ilerleme çubukları, tahmini ve gerçek token kullanımı ile olay logu görünür. **İptal** düğmesi çalışmayı güvenli biçimde durdurur.
+
+**Kaldığı yerden devam:** Her cevap çıktı klasöründeki `.pcb_run/` altına hemen kaydedilir. Uygulama kapanırsa ya da iptal edilirse **Başlat / devam et** düğmesi yalnız eksik ve başarısız blokları çalıştırır. Netlist, türler, raylar, bloklar, model adresi/adı veya istem sürümü değişirse eski kayıt kullanılmaz. **Baştan başlat** düğmesi onay aldıktan sonra bu girdiye ait kayıtlı ilerlemeyi silip her şeyi yeniden çalıştırır.
+
+---
+
+## 7. Sonuç (6. ekran)
+
+![Sonuç](screenshots/6_sonuc.png)
+
+- **Skor tablosu:** blok × model nihai skorları (hakem ortalaması ve kod skoru), blok kazananı.
+- **Kazanan** satırında şunlar görünür:
+  - tüm JSON düzeyinde en yüksek ortalamayı alan model
+  - birleştirilmiş JSON'un skoru ve tek model kazananıyla farkı
+  - hangisine güveneceğinize siz karar verirsiniz
+- **Tartışmalı bloklar:** iki hakemin aynı adaya verdiği puanlar arasındaki fark eşiği aşan bloklar. Bunları elle kontrol edin.
+- **Skor logu:** `scoring_log.md` dosyası. Kim kimi nasıl puanladı, kanıtlar, modellerin ayrıştığı uyumsuzluk kararları, ray değişiklikleriniz ve karar gerekçesi.
+- **Kart özeti:** yönetici özeti, teknik ayrıntı, güç mimarisi, sinyal zinciri, arayüzler, test değerlendirmesi, riskler ve kod doğrulama sonucu.
+  - Özeti yazan modeli **Özeti yazan model** listesinden değiştirip **Özeti yeniden yaz** düğmesine basabilirsiniz. Yalnız özet yeniden üretilir.
+
+Düğmeler:
+- **Çıktı klasörünü aç**
+- **Dışa aktar…** çıktı dosyalarını başka bir klasöre kopyalar. İsterseniz `merged_best.json` dosyasını `merged_blocks/B01.json …` biçiminde blok başına dosyalara da böler. Her dosyada bloğun parçaları, uyumsuzlukları, test bilgisi ve belirsizlikleri bulunur, `index.json` genel bilgileri taşır. `.pcb_run/` (ham cevaplar) kopyalanmaz.
+- **Çalışma kayıtlarını sil** `.pcb_run/` klasörünü siler. Bu klasör modellerin ham cevaplarını içerir. Sonuçları aldıktan sonra silmeniz önerilir. Sildikten sonra aynı kart yeniden çalıştırılırsa her şey baştan yapılır.
+
+### Çıktı dosyaları
+
+| Dosya | İçerik |
+|---|---|
+| `model1.json`, `model2.json`, `model3.json` | Her modelin kendi tam çıktısı (sonradan değiştirilmez) |
+| `merged_best.json` | Blok bazında en iyi versiyonlar + birleştirilmiş kart özeti. Her blokta `source_model`, `block_score`, `disputed`, `low_confidence` alanları bulunur |
+| `scoring_log.md` / `scoring_log.json` | Skorlama ve karar logu (okunur / makine okunur) |
+
+Bağlantı verisini (pin-net) her zaman kod yazar. Bilinmeyen alanlar `null` olur ve `uncertainties` listesine girer. `fault_hints` kayıtları her zaman `basis: "inferred"` etiketlidir, yani çıkarımdır.
+
+---
+
+## 8. Komut satırı (arayüzsüz)
+
+Toplu çalıştırma için:
+
+```bash
+pcb-analyzer-cli --netlist kart.json --datasheets datasheetler/ --out cikti/ --models model1,model2,model3 [--writer model2]
+```
+
+- Model bilgileri arayüzde kaydedilen ayarlardan okunur.
+- Ray onayı adımında tespitin **varsayılan işaretli** satırları olduğu gibi kabul edilir. Uyarılı satırlar loga `UYARI` olarak yazılır. İlk gerçek kartta rayları arayüzden kontrol etmeniz önerilir.
+- `--models` verilmezse ayarlarda kullanılabilir olan modeller çalışır. 2 veya 3 model gerekir.
+- Hata olursa çıkış kodu 1 olur ve hata `HATA:` önekiyle yazılır.
+
+---
+
+## 9. Gerçek netlist yapısını paylaşmak
+
+Gerçek netlist'in yapısında bir değişiklik olduğunda (yeni alan, farklı tür değerleri) şu komutu çalıştırın:
+
+```bash
+python tools/inspect_netlist.py netlist.json --datasheets datasheetler --show-values type,class,pintype,value_source -o yapi_ozeti.txt
+```
+
+Çıktıda yalnız anahtar adları, sayılar, alan tipleri ve maskeli örnekler bulunur. Refdes, net adı, parça numarası ve açıklama gösterilmez. Dosyayı kontrol ettikten sonra paylaşabilirsiniz.
+
+---
+
+## 10. Modele bağlanmadan deneme
+
+```bash
+python tests/mock_llm_server.py
+```
+
+1. Yazdığı adresi API URL alanına, model adına `good` yazın.
+2. Netlist olarak `tests/fixtures/small_board/synthetic_board.json`, datasheet klasörü olarak `tests/fixtures/small_board/datasheets/` seçin.
+
+Sahte sunucunun model adına göre davranışları:
+- `good`: düzgün cevap
+- `flaky`: ilk cevapta eksik karar verir, düzeltme turu gerekir
+- `wrongconn`: yanlış bağlantı iddia eder
+- `harsh`: sert hakem gibi puanlar
+
+---
+
+## 11. Güvenlik notları
+
+- Veri **yalnız** Ayarlar'da girilen API adreslerine gider. Telemetri ve harici servis yoktur. Sistem proxy ayarları kullanılmaz.
+- API anahtarları dosyaya yazılmaz.
+- Loglara ham netlist ve model istemleri yazılmaz. **Hata ayıklama modu** açılırsa yazılır. Bu modu yalnız gerektiğinde açın ve sonra logu silin.
+- `.pcb_run/` klasörü modellerin ham cevaplarını, dolayısıyla kart bilgisini içerir. Paylaşmayın, iş bitince silin.
+- Datasheet JSON'ları mutlak doğru kabul edilmez. Netlist ile çelişen datasheet bilgileri uyumsuzluk olarak gösterilir. Modelin kararını ve gerekçesini, özellikle `needs_human_check: true` olan kayıtları, kontrol edin.
+
+---
+
+## 12. Sık karşılaşılan durumlar
+
+| Durum | Ne yapmalı |
+|---|---|
+| Bağlantı testi "SSL" hatası veriyor | Gelişmiş → SSL doğrulama → Özel CA dosyası (şirket sertifikası) |
+| 401 / 403 | API anahtarını kontrol edin. Bu hatalarda yeniden deneme yapılmaz |
+| Model JSON modunu desteklemiyor | Uygulama bunu kendiliğinden kapatır, şemayı isteme ekler ve cevabı onarır |
+| Bir blok sürekli başarısız | Skor logundaki üretim hatalarına bakın. Maksimum çıktı token'ını artırın veya blok sınırlarını küçültün, sonra **Başlat / devam et** |
+| Her şey tek blokta toplanıyor | Ground/besleme net'leri onaylanmamış olabilir. Ray onayına dönün |
+| Çok sayıda "Datasheet'i olmayan entegre" | Dosya adının ve MPN alanının netlist'teki `manufacturer_pn` ile eşleştiğini kontrol edin |

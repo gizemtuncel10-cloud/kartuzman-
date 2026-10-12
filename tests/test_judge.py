@@ -77,8 +77,10 @@ def test_three_model_scoring_blind_and_winner(tmp_path):
         assert "model1" not in content and "wrongconn" not in content and "good" not in content
     # Her aday iki hakemden skor aldı, kendi kendini puanlayan yok.
     assert all(r.judge != r.candidate for r in score.rounds) and len(score.rounds) == 18
-    # Sıra rastgele: en az bir blokta model3 "A" etiketiyle gitti.
-    assert {r.label for r in score.rounds if r.candidate == "model3"} == {"A", "B"}
+    # Etiket model sırasına bağlı değil: en az bir aday hem "A" hem "B" olarak gitti.
+    # (Sıra parmak izine bağlı; sahte sunucunun portu her çalıştırmada değiştiği için tek modele bakılmaz.)
+    assert any({r.label for r in score.rounds if r.candidate == m} == {"A", "B"}
+               for m in ("model1", "model2", "model3"))
     for b in score.block_results:
         assert b["winner"] in ("model1", "model2")
         m3 = b["candidates"]["model3"]

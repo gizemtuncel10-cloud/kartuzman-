@@ -1,0 +1,119 @@
+"""Uçtan uca: dosyadan çıktıya tüm hat, sahte sunucuyla (SPEC 10)."""
+import json
+from pathlib import Path
+
+import pytest
+
+from fake_llm import responder
+from mock_llm_server import MockLLMServer
+from pcb_analyzer import cli
+from pcb_analyzer.config import AppConfig, save_config
+from pcb_analyzer.pipeline.assemble import validate_board_info
+from pcb_analyzer.pipeline.export import clear_run_cache, export_outputs, split_by_block
+from synthetic import large_board, small_board
+
+ALL_FILES = {"model1.json", "model2.json", "model3.json", "merged_best.json", "scoring_log.md", "scoring_log.json"}
+
+
+def write_board(folder: Path, builder, *args) -> tuple[Path, Path]:
+    netlist, sheets = builder(*args)
+    folder.mkdir(parents=True, exist_ok=True)
+    nl = folder / "board.json"
+    nl.write_text(json.dumps(netlist, ensure_ascii=False), encoding="utf-8")
+    ds = folder / "ds"
+    ds.mkdir(exist_ok=True)
+    for name, data in sheets.items():
+        (ds / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return nl, ds
+
+
+def config_for(url, names=("good", "good", "wrongconn")) -> AppConfig:
+    cfg = AppConfig()
+    for m, name in zip(cfg.models, names):
+        m.api_url, m.model_name, m.max_retries = url, name, 0
+    return cfg
+
+
+@pytest.fixture(scope="module")
+def small_outputs(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("e2e")
+    nl, ds = write_board(tmp / "in", small_board)
+    out = tmp / "out"
+    with MockLLMServer(responder=responder) as srv:
+        logs = []
+        result = cli.run_all(nl, ds, out, config_for(srv.url), ["model1", "model2", "model3"], log=logs.append)
+    return out, result, logs
+
+
+def test_cli_run_all_writes_every_output(small_outputs):
+    out, result, logs = small_outputs
+    assert ALL_FILES <= {p.name for p in out.iterdir()}
+    for name in ("model1.json", "model2.json", "model3.json", "merged_best.json"):
+        doc = json.loads((out / name).read_text(encoding="utf-8"))
+        assert validate_board_info(doc) == [], name
+    merged = json.loads((out / "merged_best.json").read_text(encoding="utf-8"))
+    assert "model3" not in merged["meta"]["source_model_map"].values()   # yanlış bağlantı yazan kazanamaz
+    assert any("UYARI -5V" in line for line in logs)                      # ters besleme uyarısı loglandı
+    assert any(line.startswith("Bitti.") for line in logs)
+
+
+def test_split_by_block(small_outputs):
+    out, _, _ = small_outputs
+    doc = json.loads((out / "merged_best.json").read_text(encoding="utf-8"))
+    parts = split_by_block(doc)
+    assert set(parts) == {"B01.json", "B02.json", "B03.json", "index.json"}
+    analog = next(v for k, v in parts.items() if k != "index.json" and "U4" in v["block"]["components"])
+    assert {d["refdes"] for d in analog["discrepancies"]} == {"U4"}
+    assert {c["refdes"] for c in analog["components"]} == set(analog["block"]["components"])
+    assert {t["refdes"] for t in analog["test_knowledge"]["test_points"]} == {"TP4", "TP5", "TP7"}
+    assert {d["refdes"] for d in analog["test_knowledge"]["dnp_impact"]} == {"R9", "C14"}
+    assert all(f["block_id"] == analog["block"]["block_id"] for f in analog["test_knowledge"]["fault_hints"])
+    assert parts["index.json"]["files"] == ["B01.json", "B02.json", "B03.json"]
+    total = sum(len(v["components"]) for k, v in parts.items() if k != "index.json")
+    assert total == sum(1 for c in doc["components"] if c["block_id"])
+
+
+def test_export_and_clear(small_outputs, tmp_path):
+    out, _, _ = small_outputs
+    copied = export_outputs(out, tmp_path / "paylas", split=True)
+    names = {p.relative_to(tmp_path / "paylas").as_posix() for p in copied}
+    assert ALL_FILES <= names and "merged_blocks/index.json" in names
+    assert not (tmp_path / "paylas" / ".pcb_run").exists()                # ham cevaplar kopyalanmaz
+    with pytest.raises(ValueError):
+        export_outputs(out, out)
+    assert (out / ".pcb_run").exists()
+    assert clear_run_cache(out) > 0 and not (out / ".pcb_run").exists()
+    assert clear_run_cache(out) == 0
+    assert (out / "merged_best.json").exists()
+
+
+def test_cli_main_entrypoint(tmp_path, monkeypatch, capsys):
+    nl, ds = write_board(tmp_path / "in", small_board)
+    monkeypatch.setenv("PCB_ANALYZER_CONFIG_DIR", str(tmp_path / "cfg"))
+    with MockLLMServer(responder=responder) as srv:
+        save_config(config_for(srv.url, ("good", "good", "good")))
+        code = cli.main(["--netlist", str(nl), "--datasheets", str(ds), "--out", str(tmp_path / "out"),
+                         "--models", "model1,model2", "--writer", "model2"])
+    assert code == 0
+    merged = json.loads((tmp_path / "out" / "merged_best.json").read_text(encoding="utf-8"))
+    assert merged["board_summary"]["written_by"] == "model2" and merged["meta"]["scoring_mode"] == "2_models"
+    assert not (tmp_path / "out" / "model3.json").exists()
+    assert "Bitti." in capsys.readouterr().out
+    assert cli.main(["--netlist", str(tmp_path / "yok.json"), "--out", str(tmp_path / "o2"),
+                     "--models", "model1,model2"]) == 1
+    assert "HATA" in capsys.readouterr().err
+
+
+def test_medium_board_end_to_end_with_bias_correction(tmp_path):
+    nl, ds = write_board(tmp_path / "in", large_board, 60)
+    with MockLLMServer(responder=responder) as srv:
+        cfg = config_for(srv.url, ("good", "harsh", "good"))
+        cfg.thresholds.block_max_ics = 6
+        result = cli.run_all(nl, ds, tmp_path / "out", cfg, ["model1", "model2", "model3"], log=lambda *_: None)
+    score = result["score"]
+    assert len(score.block_results) >= 10
+    assert score.bias_correction["applied"]
+    assert score.overall_winner != "model2"            # sert hakem kendini kazandıramaz
+    merged = result["final"]["merged"]
+    assert merged["meta"]["complete"] and result["final"]["schema_errors"] == []
+    assert len(merged["components"]) == len(json.loads(nl.read_text(encoding="utf-8"))["components"])

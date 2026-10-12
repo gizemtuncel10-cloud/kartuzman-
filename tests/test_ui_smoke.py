@@ -292,3 +292,11 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
         _wait_for_tasks(app)
     assert window.state.production["final"]["writer"] == "model2"
     assert "Yazan:** model2" in results.summary_browser.toMarkdown() or "model2" in results.summary_browser.toPlainText()
+    # Dışa aktarma (bloklara bölerek) ve çalışma kayıtlarını silme.
+    copied = results.export(target=str(tmp_path / "paylas"), split=True)
+    assert (tmp_path / "paylas" / "merged_blocks" / "index.json") in copied
+    assert "dışa aktarıldı" in results.action_status.text()
+    assert results.export(target=str(tmp_path), split=False) == []          # kaynakla aynı klasör
+    assert "Dışa aktarılamadı" in results.action_status.text()
+    assert results.clear_run_cache(confirm=False) > 0
+    assert not (tmp_path / ".pcb_run").exists() and (tmp_path / "merged_best.json").exists()

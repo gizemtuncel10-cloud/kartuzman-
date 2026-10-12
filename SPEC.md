@@ -411,6 +411,12 @@ Adım adım ilerleyen pencereler:
 
 UI iş parçacıklarında çalışır (arayüz donmaz), tüm ağ çağrıları arka planda.
 
+Uygulama notları (Aşama 10):
+- Sonuç ekranı: "Dışa aktar…" çıktı dosyalarını seçilen klasöre kopyalar (`.pcb_run` hariç, kaynakla aynı klasör reddedilir); istenirse `merged_best.json` blok başına `merged_blocks/<blok>.json` + `index.json` olarak bölünür (`pipeline/export.py`). Blok dosyasında bloğun parçaları, uyumsuzlukları, rayları, test bilgisi ve ilgili belirsizlikler bulunur; DNP etkisi, bloğun ray dışı net'lerine dokunan DNP parçalarından seçilir.
+- "Çalışma kayıtlarını sil" `.pcb_run` klasörünü (ilerleme + ham cevaplar) onayla siler.
+- Arayüzsüz çalıştırma: `pcb-analyzer-cli` (`cli.py`), ray onayında tespitin varsayılan işaretli satırlarını kabul eder ve uyarılı satırları loglar.
+- Kullanım kılavuzu: `docs/KULLANIM_KILAVUZU.md`.
+
 ---
 
 ## 10. Test stratejisi
