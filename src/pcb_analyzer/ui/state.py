@@ -19,6 +19,7 @@ class AppState(QObject):
         self.verified_rails: list[dict] | None = None
         self.rail_edits: list[RailEdit] = []
         self.blocks = None  # BlockResult (SPEC 5 Adım 2)
+        self.discrepancies = None  # list[Discrepancy] (SPEC 5 Adım 3)
 
     def set_board(self, board: LoadedBoard | None) -> None:
         self.board = board

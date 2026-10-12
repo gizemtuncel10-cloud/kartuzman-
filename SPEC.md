@@ -199,6 +199,17 @@ Her datasheet'li parça için kod şunları kontrol eder:
 
 Her uyumsuzluk bir `discrepancy` kaydı olur (id, refdes, tür, datasheet iddiası, netlist kanıtı). Karar alanları boş bırakılır, modeller doldurur.
 
+Uygulama notları (Aşama 5) — `kind` değerleri:
+- `supply_polarity` (besleme pini başka türde raya bağlı), `supply_pin_not_on_rail`
+- `nc_pin_connected` ("NC / bağlantısız" pinde başka parçalar var; NC "Normally Closed" olabilir)
+- `pin_count_mismatch`, `unknown_pin` (datasheet'te olmayan pin numarası)
+- `type_mismatch` (anahtar yapısı SPST/SPDT/DPDT…, kanal sayısı tek/çift/dörtlü)
+- `ic_without_supply`, `floating_pin` (test noktası dışında başka dizili bağlantı yok; DNP'ler kanıtta yazılır)
+- `supply_out_of_range` (besleme/giriş gerilimi aralığı, ± aralıklar dahil), `output_voltage_mismatch`
+- `logic_level`: yalnızca giriş, tek bir dirençle bir raya çekiliyorsa (sürücü belli olduğunda)
+- VSS adlı pinler hem ground hem negatif raya bağlanabilir kabul edilir.
+- Her kayda `block_id` yazılır ve kayıt o bloğun model girdisine eklenir. Arayüzde 4. ekranda "Uyumsuzluklar" sekmesinde listelenir.
+
 ### Adım 4. Üretim (3 model, her biri ayrı JSON)
 - Hangi modellerin çalışacağı baştan seçilir (2 veya 3). **2 model seçilirse üçüncü model hiç çağrılmaz.**
 - Her model, her blok için aynı girdiyle çalışır: blok bağlantı özeti, ilgili datasheet'ler, uyumsuzluklar, verified_rails.

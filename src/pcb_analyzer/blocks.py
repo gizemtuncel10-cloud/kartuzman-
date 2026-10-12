@@ -28,6 +28,7 @@ from .loading import LoadedBoard
 from .netlist.classify import CONNECTOR, IC, TEST_POINT
 from .payload import block_payload, compact_datasheet, component_entry
 from .rails import GROUND
+from .text import natural_key
 from .tokens import estimate_tokens
 
 POWER = "power"
@@ -39,11 +40,6 @@ _OUTPUT_PIN = re.compile(r"^(V?OUT|OUT[A-Z0-9_+-]*|[A-Z]?OUT\d*|Q\d*|TX[D]?|SDO|
 _INPUT_PIN = re.compile(r"^([+-]?IN[A-Z0-9_+-]*|IN\d*[+-]?|[+-]IN[A-Z]?|RX[D]?|SDI|DIN|S\d*)$", re.IGNORECASE)
 _CONTROL_NET = re.compile(r"(CTRL|_EN\b|^EN|ENABLE|SEL|_CS\b|^CS|RST|RESET|SHDN|SCL|SDA|I2C|SPI|CLK|WP\b)",
                           re.IGNORECASE)
-
-
-def natural_key(refdes: str):
-    m = re.match(r"([A-Za-z]*)(\d*)(.*)", refdes)
-    return (m.group(1).upper(), int(m.group(2)) if m.group(2) else -1, m.group(3))
 
 
 @dataclass
@@ -286,7 +282,9 @@ def _pack(splitter: _Splitter, refs: list[str]) -> list[list[str]]:
 
 
 def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, chars_per_token: float = 3.0,
-                 max_ics: int = 6, min_components: int = 3) -> BlockResult:
+                 max_ics: int = 6, min_components: int = 3, discrepancies: list | None = None) -> BlockResult:
+    """``discrepancies`` (Aşama 5) verilirse her kaydın ``block_id`` alanı doldurulur ve
+    bloğun token tahmini kendi uyumsuzluklarını da içerir."""
     rail_types = {r["net"]: r["type"] for r in verified_rails}
     splitter = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components)
     groups = splitter.run()
@@ -314,8 +312,14 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
         for r in refs:
             block_of[r] = block_id
     _interfaces(board, blocks, block_of, splitter)
+    by_block: dict[str, list[dict]] = defaultdict(list)
+    for d in discrepancies or []:
+        d.block_id = block_of.get(d.refdes)
+        if d.block_id:
+            by_block[d.block_id].append(d.to_dict())
     for b in blocks:
-        b.est_tokens = estimate_tokens(block_payload(board, b, splitter.rail_nets), chars_per_token)
+        b.est_tokens = estimate_tokens(block_payload(board, b, splitter.rail_nets, by_block.get(b.block_id)),
+                                       chars_per_token)
         if b.est_tokens > budget:
             b.warnings.append(f"Tahmini {b.est_tokens} token, bütçe {budget}. Tek parça/datasheet bütçeyi aşıyor.")
     return BlockResult(blocks, block_of, budget, splitter.notes)

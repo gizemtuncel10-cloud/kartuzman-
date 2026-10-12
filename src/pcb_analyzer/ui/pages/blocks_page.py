@@ -1,21 +1,26 @@
-"""Ekran 4: Blok önizleme (SPEC 5 Adım 2, 9.4)."""
+"""Ekran 4: Blok önizleme ve uyumsuzluk raporu (SPEC 5 Adım 2-3, 9.4)."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton, QSplitter,
-    QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton,
+    QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QTreeWidget, QTreeWidgetItem,
+    QVBoxLayout, QWidget,
 )
 
 from ...blocks import KIND_LABELS, BlockResult, split_blocks
 from ...config import AppConfig
+from ...discrepancy import KIND_LABELS as DISC_LABELS
+from ...discrepancy import find_discrepancies
 from ...netlist.classify import CATEGORY_LABELS
 from ...tokens import block_budget
 from ..state import AppState
 from ..widgets import PageHeader, summary_label
 from ..workers import BackgroundTask
 
-BLOCK_COLUMNS = ["Blok / parça", "Tür / sınıf", "Parça sayısı / değer", "Entegre", "Tahmini token", "Raylar", "Arayüz net'i", "Uyarı"]
+BLOCK_COLUMNS = ["Blok / parça", "Tür / sınıf", "Parça sayısı / değer", "Entegre", "Tahmini token",
+                 "Uyumsuzluk", "Raylar", "Arayüz net'i", "Uyarı"]
+DISC_COLUMNS = ["ID", "Blok", "Parça", "Tür", "Pinler", "Datasheet diyor", "Netlist'te"]
 
 
 def _fmt(n: int) -> str:
@@ -31,9 +36,10 @@ class BlocksPage(QWidget):
         self._job = 0  # her hesaplamada artar; eski sonuçlar yok sayılır
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
-            "4. Blok önizleme",
+            "4. Blok önizleme ve uyumsuzluklar",
             "Bloklar kodla, onaylanan raylar çıkarılarak bağlantı grafiğinden ayrılır. Modeller blok "
-            "sınırlarını değiştirmez. Blok sınırlarını mühendis gözüyle kontrol edin.",
+            "sınırlarını değiştirmez. Datasheet ile netlist arasındaki farklar burada listelenir; kimin "
+            "haklı olduğuna analizde modeller gerekçeli karar verir.",
         ))
         top = QHBoxLayout()
         self.info = QLabel()
@@ -50,7 +56,20 @@ class BlocksPage(QWidget):
         self.tree.header().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.tree.header().setStretchLastSection(True)
         self.tree.currentItemChanged.connect(self._show_detail)
-        splitter.addWidget(self.tree)
+        self.disc_table = QTableWidget(0, len(DISC_COLUMNS))
+        self.disc_table.setHorizontalHeaderLabels(DISC_COLUMNS)
+        self.disc_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.disc_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.disc_table.verticalHeader().setVisible(False)
+        self.disc_table.setWordWrap(True)
+        header = self.disc_table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeToContents)
+        for col in (5, 6):
+            header.setSectionResizeMode(col, QHeaderView.Stretch)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.tree, "Bloklar")
+        self.tabs.addTab(self.disc_table, "Uyumsuzluklar")
+        splitter.addWidget(self.tabs)
 
         side = QWidget()
         side_layout = QVBoxLayout(side)
@@ -101,6 +120,9 @@ class BlocksPage(QWidget):
             self.detail.clear()
             self.notes.clear()
             self.state.blocks = None
+            self.state.discrepancies = None
+            self.disc_table.setRowCount(0)
+            self.tabs.setTabText(1, "Uyumsuzluklar")
             self.block_count.setText("-")
             self.largest_block.setText("-")
             self.info.setText("Önce 2. adımda netlist'i yükleyin." if board is None else "Önce 3. adımda rayları onaylayın.")
@@ -112,34 +134,63 @@ class BlocksPage(QWidget):
         t = self.config.thresholds
         self.recompute.setEnabled(False)
         self.info.setText("Bloklar hesaplanıyor…")
-        task = BackgroundTask(lambda _r, _t: split_blocks(
-            board, rails, budget, t.chars_per_token, t.block_max_ics, t.block_min_components))
+        patterns = self.config.patterns
+
+        def work(_report, _token):
+            found = find_discrepancies(board, rails, patterns)
+            result = split_blocks(board, rails, budget, t.chars_per_token, t.block_max_ics,
+                                  t.block_min_components, discrepancies=found)
+            return result, found
+
+        task = BackgroundTask(work)
         job = self._job
-        task.signals.finished.connect(lambda result: self._on_done(result, job))
+        task.signals.finished.connect(lambda out: self._on_done(out[0], out[1], job))
         task.signals.failed.connect(lambda msg: (self.info.setText(f"Blok ayırma başarısız: {msg}"),
                                                  self.recompute.setEnabled(True)))
         self._task = task.start()
 
-    def _on_done(self, result: BlockResult, job: int) -> None:
+    def _on_done(self, result: BlockResult, found: list, job: int) -> None:
         if job != self._job:
             return  # bu arada raylar veya netlist değişti
         self.recompute.setEnabled(True)
         self.state.blocks = result
+        self.state.discrepancies = found
         self.show_result(result)
+        self.show_discrepancies(found)
+
+    def show_discrepancies(self, found: list) -> None:
+        self.disc_table.setSortingEnabled(False)
+        self.disc_table.setRowCount(len(found))
+        for row, d in enumerate(found):
+            values = [d.id, d.block_id or "-", d.refdes, DISC_LABELS.get(d.kind, d.kind), ", ".join(d.pins) or "-",
+                      d.datasheet_claim, d.netlist_evidence]
+            for col, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                item.setToolTip(value)
+                self.disc_table.setItem(row, col, item)
+        self.disc_table.resizeRowsToContents()
+        self.disc_table.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)  # D001'den başlasın
+        self.disc_table.setSortingEnabled(True)
+        self.tabs.setTabText(1, f"Uyumsuzluklar ({len(found)})")
 
     def show_result(self, result: BlockResult) -> None:
         board = self.state.board
         self.tree.clear()
+        disc_count: dict[str, int] = {}
+        for d in self.state.discrepancies or []:
+            if d.block_id:
+                disc_count[d.block_id] = disc_count.get(d.block_id, 0) + 1
         for block in result.blocks:
             iface = sum(len(v) for v in block.interfaces.values())
             item = QTreeWidgetItem([
                 f"{block.block_id}  {block.name}", KIND_LABELS[block.kind], str(len(block.components)),
-                str(len(block.ics)), _fmt(block.est_tokens), ", ".join(block.supply_rails + block.ground),
+                str(len(block.ics)), _fmt(block.est_tokens), str(disc_count.get(block.block_id, 0) or ""),
+                ", ".join(block.supply_rails + block.ground),
                 str(iface), "⚠ " + " ".join(block.warnings) if block.warnings else "",
             ])
             item.setData(0, Qt.UserRole, block.block_id)
             if block.warnings:
-                item.setForeground(7, Qt.darkRed)
+                item.setForeground(8, Qt.darkRed)
             for refdes in block.components:
                 comp = board.netlist.components[refdes]
                 desc = (comp.value or comp.mpn) if board.category(refdes) == "passive" else (comp.mpn or comp.type)
@@ -180,6 +231,10 @@ class BlocksPage(QWidget):
                 other = it.get("to_block") or it.get("from_block") or it.get("blocks") or []
                 rows.append(f"{it['net']} ↔ {', '.join(other)}")
             lines.append(f"<b>{title}</b><br>" + "<br>".join(rows))
+        found = [d for d in self.state.discrepancies or [] if d.block_id == block.block_id]
+        if found:
+            lines.append("<b>Uyumsuzluklar</b><br>" + "<br>".join(
+                f"{d.id} {d.refdes}: {DISC_LABELS.get(d.kind, d.kind)}" for d in found))
         if block.warnings:
             lines.append("<b>Uyarı</b><br>" + "<br>".join(block.warnings))
         self.detail.setHtml("<p>" + "</p><p>".join(lines) + "</p>")

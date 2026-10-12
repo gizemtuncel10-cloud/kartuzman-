@@ -178,3 +178,20 @@ def test_blocks_page_after_rail_confirmation(window, app):
     window.rails_page.table.set_checked("+5V", False)
     _wait_for_tasks(app)
     assert page.tree.topLevelItemCount() == 0 and window.state.blocks is None
+
+
+def test_blocks_page_lists_discrepancies(window, app):
+    page = window.blocks_page
+    _load_small(window, app)
+    window.rails_page.confirm_rails()
+    _wait_for_tasks(app)
+    assert len(window.state.discrepancies) == 6
+    assert page.tabs.tabText(1) == "Uyumsuzluklar (6)"
+    assert page.disc_table.rowCount() == 6
+    assert page.disc_table.item(0, 0).text() == "D001"
+    refs = {page.disc_table.item(r, 2).text() for r in range(6)}
+    assert refs == {"U4", "U6"}
+    analog = next(i for i in range(page.tree.topLevelItemCount()) if "U3" in page.tree.topLevelItem(i).text(0))
+    assert page.tree.topLevelItem(analog).text(5) == "5"
+    page.tree.setCurrentItem(page.tree.topLevelItem(analog))
+    assert "Besleme polaritesi" in page.detail.toPlainText()

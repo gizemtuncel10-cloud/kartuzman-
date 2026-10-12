@@ -23,3 +23,9 @@ def refdes_prefix(refdes: str) -> str:
     """Refdes'in baştaki harf kısmı: 'R315' -> 'R', 'tp4' -> 'TP'."""
     match = re.match(r"[A-Za-z]+", refdes)
     return match.group(0).upper() if match else ""
+
+
+def natural_key(refdes: str):
+    """Doğal sıralama: R2 < R10, U4 < U12."""
+    match = re.match(r"([A-Za-z]*)(\d*)(.*)", refdes)
+    return (match.group(1).upper(), int(match.group(2)) if match.group(2) else -1, match.group(3))
