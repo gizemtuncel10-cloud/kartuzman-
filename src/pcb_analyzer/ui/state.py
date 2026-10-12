@@ -4,15 +4,28 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, Signal
 
 from ..loading import LoadedBoard
+from ..rails import RailCandidate, RailEdit
 
 
 class AppState(QObject):
     board_changed = Signal()
+    rails_changed = Signal()
 
     def __init__(self) -> None:
         super().__init__()
         self.board: LoadedBoard | None = None
+        # Ray onayı (SPEC 5 Adım 1): tespit edilen ilk liste, onaylanan kayıtlar ve kullanıcı değişiklikleri.
+        self.rail_candidates: list[RailCandidate] = []
+        self.verified_rails: list[dict] | None = None
+        self.rail_edits: list[RailEdit] = []
 
     def set_board(self, board: LoadedBoard | None) -> None:
         self.board = board
+        self.rail_candidates = []
+        self.set_verified_rails(None, [])
         self.board_changed.emit()
+
+    def set_verified_rails(self, rails: list[dict] | None, edits: list[RailEdit]) -> None:
+        self.verified_rails = rails
+        self.rail_edits = edits
+        self.rails_changed.emit()

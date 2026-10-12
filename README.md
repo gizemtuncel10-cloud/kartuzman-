@@ -4,13 +4,13 @@ Bir elektronik kartın netlist'ini ve datasheet JSON'larını analiz edip test a
 
 ## Durum
 
-**Aşama 2 tamamlandı** (SPEC bölüm 11).
+**Aşama 3 tamamlandı** (SPEC bölüm 11).
 
 | Ekran | Durum |
 |---|---|
 | 1. Ayarlar | Çalışıyor: model bilgileri, eşikler, desenler; API anahtarı keyring'de |
 | 2. Girdi | Çalışıyor: netlist + datasheet yükleme, çapraz kontrol, MPN eşleştirme, parça sınıflandırma |
-| 3. Ray onayı | Tablo hazır; tespit Aşama 3'te |
+| 3. Ray onayı | Çalışıyor: ad/net sınıfı/datasheet pini ile tespit, çelişki uyarısı, düzenleme ve onay |
 | 4. Blok önizleme | Bütçe hesabı çalışıyor; blok ayırma Aşama 4'te |
 | 5. Çalıştırma | 2/3 model seçimi çalışıyor; pipeline Aşama 7-9'da |
 | 6. Sonuç | Düzen hazır; veriler Aşama 8-10'da |

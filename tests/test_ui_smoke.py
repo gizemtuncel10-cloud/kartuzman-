@@ -113,3 +113,48 @@ def test_input_page_reports_bad_file(window, app, tmp_path):
     _wait_for_tasks(app)
     assert window.state.board is None
     assert "Yüklenemedi" in page.load_status.text()
+
+
+def _load_small(window, app):
+    from pathlib import Path
+    small = Path(__file__).parent / "fixtures" / "small_board"
+    page = window.input_page
+    page.netlist_path.setText(str(small / "synthetic_board.json"))
+    page.datasheet_dir.setText(str(small / "datasheets"))
+    page.start_load()
+    _wait_for_tasks(app)
+
+
+def test_rails_page_detects_edits_and_confirms(window, app):
+    page = window.rails_page
+    assert not page.confirm.isEnabled()          # netlist yokken
+    _load_small(window, app)
+    assert page.confirm.isEnabled()
+    nets = [c.net for c in page.table.candidates()]
+    assert set(nets) >= {"GND", "+5V", "-5V", "VREF"}
+    assert "uyarı" in page.info.text()
+
+    page.table.set_checked("VREF", True)
+    page.table.set_kind("VREF", "positive_supply")
+    page.table.set_voltage_text("VREF", "2,5")
+    assert window.state.verified_rails is None
+    assert page.confirm_rails()
+
+    rails = {r["net"]: r for r in window.state.verified_rails}
+    assert rails["VREF"]["nominal_voltage"] == 2.5 and rails["VREF"]["user_changed"]
+    assert rails["GND"]["type"] == "ground"
+    assert any("VREF" in e.describe() for e in window.state.rail_edits)
+    assert "onaylandı" in page.status.text()
+
+    # Onaydan sonra değişiklik onayı düşürür.
+    page.table.set_checked("+5V", False)
+    assert window.state.verified_rails is None
+
+
+def test_rails_page_rejects_bad_voltage(window, app, monkeypatch):
+    monkeypatch.setattr(QtWidgets.QMessageBox, "warning", lambda *a, **k: None)
+    _load_small(window, app)
+    page = window.rails_page
+    page.table.set_voltage_text("+5V", "beş")
+    assert not page.confirm_rails()
+    assert window.state.verified_rails is None
