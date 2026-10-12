@@ -1,0 +1,208 @@
+"""Modelin blok cevabı için şema ve hafif kod kontrolü (SPEC 5 Adım 4).
+
+Hata mesajları İngilizcedir; düzeltme turunda modele aynen gönderilir (istem dili İngilizce).
+Asıl doğruluk puanlaması Aşama 8'de (pipeline/validate.py) yapılır; burada yalnız modelin
+blokta olmayan şeylerden bahsetmesi, eksik karar ve biçim hataları yakalanır.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from jsonschema import Draft7Validator
+
+CONFIDENCE = {"type": "string", "enum": ["low", "medium", "high"]}
+TEXT = {"type": "string", "minLength": 1}
+OPT_TEXT = {"type": ["string", "null"]}
+
+CLAIM = {
+    "type": "object",
+    "required": ["text", "basis", "refs", "confidence"],
+    "properties": {
+        "text": TEXT,
+        "basis": {"type": "string", "enum": ["netlist", "datasheet", "inferred"]},
+        "refs": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1},
+        "confidence": CONFIDENCE,
+    },
+}
+COMPONENT = {
+    "type": "object",
+    "required": ["refdes", "role", "expected_operation", "confidence"],
+    "properties": {
+        "refdes": TEXT,
+        "role": TEXT,
+        "key_specs": {"type": "object"},
+        "expected_operation": TEXT,
+        "confidence": CONFIDENCE,
+    },
+}
+PIN_FUNCTION = {
+    "type": "object",
+    "required": ["refdes", "pin", "effective_function"],
+    "properties": {"refdes": TEXT, "pin": TEXT, "effective_function": TEXT,
+                   "discrepancy_id": {"type": ["string", "null"]}},
+}
+DECISION = {
+    "type": "object",
+    "required": ["id", "model_decision", "reasoning", "confidence", "needs_human_check", "severity"],
+    "properties": {
+        "id": TEXT,
+        "model_decision": {"type": "string", "enum": ["netlist_trusted", "datasheet_trusted", "unresolved"]},
+        "reasoning": TEXT,
+        "confidence": CONFIDENCE,
+        "needs_human_check": {"type": "boolean"},
+        "severity": {"type": "string", "enum": ["low", "medium", "high"]},
+    },
+}
+TEST_KNOWLEDGE = {
+    "type": "object",
+    "properties": {
+        "expected_measurements": {"type": "array", "items": {
+            "type": "object", "required": ["net", "condition", "expected", "basis"],
+            "properties": {"net": TEXT, "condition": TEXT, "expected": TEXT, "basis": TEXT}}},
+        "fault_hints": {"type": "array", "items": {
+            "type": "object", "required": ["symptom", "possible_causes", "check_order"],
+            "properties": {"symptom": TEXT,
+                           "possible_causes": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                           "check_order": {"type": "array", "items": {"type": "string"}},
+                           "basis": {"type": "string"}}}},
+        "inaccessible_critical_nets": {"type": "array", "items": {
+            "type": "object", "required": ["net", "reason"], "properties": {"net": TEXT, "reason": TEXT}}},
+        "dnp_impact": {"type": "array", "items": {
+            "type": "object", "required": ["refdes", "effect"], "properties": {"refdes": TEXT, "effect": TEXT}}},
+        "power_tree": {"type": "array", "items": {
+            "type": "object", "required": ["rail", "source"],
+            "properties": {"rail": TEXT, "source": TEXT, "expected_voltage": {"type": ["number", "null"]},
+                           "tolerance": OPT_TEXT}}},
+    },
+}
+
+BLOCK_RESPONSE_SCHEMA = {
+    "type": "object",
+    "required": ["block_id", "name", "function", "summary", "signal_flow", "claims", "components",
+                 "pin_functions", "discrepancy_decisions", "test_knowledge"],
+    "properties": {
+        "block_id": TEXT, "name": TEXT, "function": TEXT, "summary": TEXT, "signal_flow": {"type": "string"},
+        "claims": {"type": "array", "items": CLAIM},
+        "components": {"type": "array", "items": COMPONENT},
+        "pin_functions": {"type": "array", "items": PIN_FUNCTION},
+        "discrepancy_decisions": {"type": "array", "items": DECISION},
+        "test_knowledge": TEST_KNOWLEDGE,
+    },
+}
+COMPONENT_BATCH_SCHEMA = {
+    "type": "object", "required": ["components"],
+    "properties": {"components": {"type": "array", "items": COMPONENT}},
+}
+SUMMARY_SCHEMA = {
+    "type": "object",
+    "required": ["executive", "technical", "power_architecture", "signal_chain", "interfaces",
+                 "test_considerations", "risks"],
+    "properties": {k: TEXT for k in ("executive", "technical", "power_architecture", "signal_chain",
+                                     "interfaces", "test_considerations", "risks")},
+}
+
+_VALIDATORS = {id(s): Draft7Validator(s) for s in (BLOCK_RESPONSE_SCHEMA, COMPONENT_BATCH_SCHEMA, SUMMARY_SCHEMA)}
+
+
+def schema_errors(obj, schema: dict, limit: int = 20) -> list[str]:
+    validator = _VALIDATORS.get(id(schema)) or Draft7Validator(schema)
+    out = []
+    for err in sorted(validator.iter_errors(obj), key=lambda e: list(e.absolute_path)):
+        path = "/".join(str(p) for p in err.absolute_path) or "(root)"
+        out.append(f"schema: {path}: {err.message[:200]}")
+        if len(out) >= limit:
+            break
+    return out
+
+
+@dataclass
+class BlockContext:
+    """Kontrol için blok bilgisi."""
+    block_id: str
+    components: set[str]                      # bloktaki dizili parçalar
+    required_components: set[str]             # rolü yazılması zorunlu olanlar (bu çağrıda)
+    pins: dict[str, set[str]]                 # refdes -> pin numaraları
+    discrepancies: dict[str, list[str]]       # id -> ["U4.6", ...]
+    dnp_refs: set[str]                        # modele verilen DNP komşuları
+    board_refdes: set[str] = field(default_factory=set)
+    board_nets: set[str] = field(default_factory=set)
+
+
+_REF_SPLIT = re.compile(r"^([A-Za-z]+\d+[A-Za-z]*)\.(\S+)$")
+
+
+def _known_ref(ref: str, ctx: BlockContext) -> bool:
+    if ref in ctx.board_refdes or ref in ctx.board_nets or ref in ctx.discrepancies:
+        return True
+    m = _REF_SPLIT.match(ref)
+    return bool(m and m.group(1) in ctx.board_refdes)
+
+
+def check_block_response(resp: dict, ctx: BlockContext) -> list[str]:
+    errors = schema_errors(resp, BLOCK_RESPONSE_SCHEMA)
+    if errors:
+        return errors
+    if resp["block_id"] != ctx.block_id:
+        errors.append(f"block_id must be '{ctx.block_id}', got '{resp['block_id']}'")
+
+    seen_comp = set()
+    for c in resp["components"]:
+        if c["refdes"] not in ctx.components:
+            errors.append(f"components: '{c['refdes']}' is not a populated part of block {ctx.block_id}")
+        seen_comp.add(c["refdes"])
+    missing = sorted(ctx.required_components - seen_comp)
+    if missing:
+        errors.append(f"components: missing entries for {', '.join(missing)}")
+
+    ids = set(ctx.discrepancies)
+    decided = [d["id"] for d in resp["discrepancy_decisions"]]
+    unknown = sorted(set(decided) - ids)
+    if unknown:
+        errors.append(f"discrepancy_decisions: unknown ids {', '.join(unknown)} (valid: {', '.join(sorted(ids)) or 'none'})")
+    undecided = sorted(ids - set(decided))
+    if undecided:
+        errors.append(f"discrepancy_decisions: missing decisions for {', '.join(undecided)}")
+
+    covered = set()
+    for p in resp["pin_functions"]:
+        ref, pin = p["refdes"], str(p["pin"])
+        if ref not in ctx.components:
+            errors.append(f"pin_functions: '{ref}' is not in block {ctx.block_id}")
+            continue
+        if pin not in ctx.pins.get(ref, set()):
+            errors.append(f"pin_functions: {ref} has no pin '{pin}'")
+        did = p.get("discrepancy_id")
+        if did and did not in ids:
+            errors.append(f"pin_functions: unknown discrepancy_id '{did}'")
+        covered.add(f"{ref}.{pin}")
+    needed = sorted({pin for pins in ctx.discrepancies.values() for pin in pins} - covered)
+    if needed:
+        errors.append(f"pin_functions: give effective_function for discrepancy pins {', '.join(needed)}")
+
+    for i, claim in enumerate(resp["claims"]):
+        bad = [r for r in claim["refs"] if not _known_ref(r, ctx)]
+        if bad:
+            errors.append(f"claims/{i}: refs not found on the board: {', '.join(bad[:5])}")
+
+    tk = resp["test_knowledge"]
+    for item in tk.get("dnp_impact", []):
+        if item["refdes"] not in ctx.dnp_refs:
+            errors.append(f"test_knowledge/dnp_impact: '{item['refdes']}' is not one of the given DNP parts")
+    for key in ("expected_measurements", "inaccessible_critical_nets"):
+        for item in tk.get(key, []):
+            if item["net"] not in ctx.board_nets:
+                errors.append(f"test_knowledge/{key}: net '{item['net']}' does not exist")
+    return errors
+
+
+def check_component_batch(resp: dict, ctx: BlockContext) -> list[str]:
+    errors = schema_errors(resp, COMPONENT_BATCH_SCHEMA)
+    if errors:
+        return errors
+    seen = {c["refdes"] for c in resp["components"]}
+    errors += [f"components: '{r}' was not requested" for r in sorted(seen - ctx.required_components)]
+    missing = sorted(ctx.required_components - seen)
+    if missing:
+        errors.append(f"components: missing entries for {', '.join(missing)}")
+    return errors

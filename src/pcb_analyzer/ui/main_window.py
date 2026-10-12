@@ -40,7 +40,7 @@ class MainWindow(QMainWindow):
         self.input_page = InputPage(config, self.state)
         self.rails_page = RailsPage(config, self.state)
         self.blocks_page = BlocksPage(config, self.state)
-        self.run_page = RunPage(config)
+        self.run_page = RunPage(config, self.state)
         self.results_page = ResultsPage(config)
         self.pages = [
             self.settings_page, self.input_page, self.rails_page,

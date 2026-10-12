@@ -1,0 +1,371 @@
+"""Üretim aşaması (SPEC 5 Adım 4, 9.5).
+
+- Her model × her blok için aynı girdiyle bir çağrı. Modeller paralel, bir modelin blokları sırayla.
+- Çıktı kesilirse devam turu (en fazla 2), şema/kod hatasında düzeltme turu (ayar: en fazla N).
+- Bloğun çıktısı tek seferde sığmayacaksa pasif parçaların rolleri ayrı gruplar hâlinde istenir.
+- Tüm denemeler tükenirse blok o model için "failed" işaretlenir, model diğer bloklarla devam eder.
+- Her başarılı cevap hemen diske yazılır; aynı girdiyle tekrar başlatınca yalnız eksikler çalışır.
+- Bloklar bitince her model kendi blok özetlerinden kart özeti yazar.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from ..blocks import BlockResult
+from ..config import AppConfig, ModelConfig
+from ..discrepancy import Discrepancy
+from ..llm.client import JSONParseError, LLMError, parse_json_response
+from ..llm.prompts import (
+    PROMPT_VERSION, block_messages, component_batch_messages, continuation_message, correction_message,
+    summary_messages,
+)
+from ..loading import LoadedBoard
+from ..netlist.classify import CONNECTOR, IC, PASSIVE, TEST_POINT
+from ..payload import assign_dnp, block_payload, dnp_entry
+from ..tokens import TokenCalibrator, estimate_tokens
+from .block_schema import (
+    SUMMARY_SCHEMA, BlockContext, check_block_response, check_component_batch, schema_errors,
+)
+
+MAX_CONTINUATIONS = 2
+TOKENS_PER_COMPONENT = 120          # bir bileşen yorumunun tahmini çıktı boyu
+BASE_OUTPUT_TOKENS = 1_500          # blok alanları + test bilgisi
+TOKENS_PER_DISCREPANCY = 200
+OUTPUT_SAFETY = 0.7                 # çıktı limitinin bu oranı aşılmasın
+
+Event = Callable[[dict], None]
+
+
+class CallFailed(RuntimeError):
+    def __init__(self, message: str, record: dict) -> None:
+        super().__init__(message)
+        self.record = record
+
+
+@dataclass
+class ModelStats:
+    calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    estimated_prompt_tokens: int = 0
+    blocks_done: int = 0
+    blocks_failed: int = 0
+
+
+# --- kalıcı kayıt ---------------------------------------------------------------------------
+
+def run_fingerprint(board: LoadedBoard, rails: list[dict], blocks: BlockResult,
+                    discrepancies: list[Discrepancy], models: list[ModelConfig]) -> str:
+    """Girdi aynı kaldıkça aynı kalır; değişirse eski ilerleme kullanılmaz."""
+    data = {
+        "prompt": PROMPT_VERSION,
+        "netlist": board.netlist.sha256,
+        "types": {r: (c.type, c.type_source) for r, c in board.netlist.components.items()},
+        "rails": rails,
+        "blocks": [[b.block_id, b.components] for b in blocks.blocks],
+        "discrepancies": [[d.id, d.refdes, d.kind, d.pins] for d in discrepancies],
+        "models": {m.model_id: [m.api_url, m.model_name] for m in models},
+    }
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+class RunStore:
+    """Çıktı klasöründe ``.pcb_run/<parmak izi>/`` altında model×blok cevapları (ham metin dahil)."""
+
+    def __init__(self, out_dir: Path, fingerprint: str) -> None:
+        self.base = Path(out_dir) / ".pcb_run"
+        self.root = self.base / fingerprint
+        self.fingerprint = fingerprint
+
+    def _path(self, model_id: str, name: str) -> Path:
+        return self.root / model_id / f"{name}.json"
+
+    def load(self, model_id: str, name: str) -> dict | None:
+        try:
+            return json.loads(self._path(model_id, name).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+
+    def save(self, model_id: str, name: str, record: dict) -> None:
+        path = self._path(model_id, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(path)
+
+    def has_any(self) -> bool:
+        return self.root.exists() and any(self.root.rglob("*.json"))
+
+    def stale_runs(self) -> list[Path]:
+        return [p for p in self.base.iterdir() if p.is_dir() and p.name != self.fingerprint] if self.base.exists() else []
+
+    def clear(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
+# --- tek çağrı: devam + düzeltme turları -------------------------------------------------------
+
+def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], max_corrections: int,
+             calibrator: TokenCalibrator | None = None, max_tokens: int | None = None,
+             on_call: Callable[[dict], None] | None = None, token=None) -> tuple[dict, dict]:
+    """Geçerli JSON gelene kadar devam/düzeltme turları yapar. (nesne, kayıt) döndürür."""
+    record = {"attempts": 0, "continuations": 0, "corrections": 0, "raw": [], "errors": [],
+              "prompt_tokens": 0, "completion_tokens": 0}
+    convo = list(messages)
+    for _round in range(max_corrections + 1):
+        if token is not None and token.cancelled:
+            raise CallFailed("İptal edildi.", record)
+        text = ""
+        call_convo = list(convo)
+        for cont in range(MAX_CONTINUATIONS + 1):
+            result = client.chat(call_convo, json_mode=True, max_tokens=max_tokens)
+            record["attempts"] += 1
+            record["prompt_tokens"] += result.prompt_tokens or 0
+            record["completion_tokens"] += result.completion_tokens or 0
+            if calibrator is not None and result.prompt_tokens:
+                calibrator.observe(result.request_chars, result.prompt_tokens)
+            if on_call:
+                on_call({"prompt_tokens": result.prompt_tokens, "completion_tokens": result.completion_tokens,
+                         "estimated": estimate_tokens(call_convo, calibrator.chars_per_token if calibrator else 3.0)})
+            text += result.content
+            record["raw"].append(result.content)
+            if not result.truncated:
+                break
+            record["continuations"] += 1
+            call_convo = call_convo + [{"role": "assistant", "content": text}, continuation_message()]
+        try:
+            obj = parse_json_response(text)
+            errors = check(obj)
+        except JSONParseError as exc:
+            obj, errors = None, [f"invalid JSON: {exc}"]
+        if not errors:
+            return obj, record
+        record["errors"].append(errors)
+        record["corrections"] += 1
+        convo = convo + [{"role": "assistant", "content": text}, correction_message(errors)]
+    raise CallFailed(f"{max_corrections} düzeltme turundan sonra geçerli cevap alınamadı: {record['errors'][-1][0]}",
+                     record)
+
+
+# --- çalışma -----------------------------------------------------------------------------------
+
+@dataclass
+class ProductionRun:
+    board: LoadedBoard
+    rails: list[dict]
+    blocks: BlockResult
+    discrepancies: list[Discrepancy]
+    config: AppConfig
+    model_ids: list[str]
+    out_dir: Path
+    client_factory: Callable[[ModelConfig], object]
+    stats: dict[str, ModelStats] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def __post_init__(self) -> None:
+        if not 2 <= len(self.model_ids) <= 3:
+            raise ValueError("2 veya 3 model seçilmeli.")
+        self.models = [self.config.model(m) for m in self.model_ids]
+        self.rail_nets = {r["net"] for r in self.rails}
+        self.fingerprint = run_fingerprint(self.board, self.rails, self.blocks, self.discrepancies, self.models)
+        self.store = RunStore(Path(self.out_dir), self.fingerprint)
+        self.dnp_by_block = assign_dnp(self.board, self.blocks.blocks, self.rail_nets)
+        self.disc_by_block: dict[str, list[Discrepancy]] = {}
+        for d in self.discrepancies:
+            if d.block_id:
+                self.disc_by_block.setdefault(d.block_id, []).append(d)
+        self.stats = {m: ModelStats() for m in self.model_ids}
+        nl = self.board.netlist
+        self._board_refdes = set(nl.components)
+        self._board_nets = set(nl.nets)
+
+    # Bir bloğun girdisi: üç model için birebir aynı.
+    def block_input(self, block) -> dict:
+        discs = [d.to_dict() for d in self.disc_by_block.get(block.block_id, [])]
+        return block_payload(self.board, block, self.rail_nets, discs)
+
+    def plan_components(self, block, max_output_tokens: int) -> tuple[list[str], list[str], list[list[str]]]:
+        """(zorunlu, isteğe bağlı, ayrı gruplarda istenecek pasifler)."""
+        cat = self.board.category
+        main = [r for r in block.components if cat(r) in (IC, CONNECTOR)]
+        passives = [r for r in block.components if cat(r) == PASSIVE]
+        optional = [r for r in block.components if cat(r) == TEST_POINT]
+        n_disc = len(self.disc_by_block.get(block.block_id, []))
+        budget = int(max_output_tokens * OUTPUT_SAFETY)
+        estimate = BASE_OUTPUT_TOKENS + TOKENS_PER_COMPONENT * (len(main) + len(passives)) + TOKENS_PER_DISCREPANCY * n_disc
+        if estimate <= budget:
+            return main + passives, optional, []
+        size = max(5, int(budget * 0.85 / TOKENS_PER_COMPONENT))
+        return main, optional, [passives[i:i + size] for i in range(0, len(passives), size)]
+
+    def context(self, block, required: list[str]) -> BlockContext:
+        comps = self.board.netlist.components
+        return BlockContext(
+            block_id=block.block_id,
+            components=set(block.components),
+            required_components=set(required),
+            pins={r: {p.pin for p in comps[r].pins} for r in block.components},
+            discrepancies={d.id: d.pins for d in self.disc_by_block.get(block.block_id, [])},
+            dnp_refs=set(self.dnp_by_block.get(block.block_id, [])),
+            board_refdes=self._board_refdes,
+            board_nets=self._board_nets,
+        )
+
+    def run(self, on_event: Event | None = None, token=None) -> dict[str, dict]:
+        emit = on_event or (lambda e: None)
+        for stale in self.store.stale_runs():
+            emit({"type": "log", "message": f"Girdi değiştiği için eski ilerleme kullanılmıyor: {stale.name}"})
+        if self.store.has_any():
+            emit({"type": "log", "message": "Kayıtlı ilerleme bulundu, eksik bloklardan devam ediliyor."})
+        results: dict[str, dict] = {}
+        with ThreadPoolExecutor(max_workers=len(self.models)) as pool:
+            futures = {m.model_id: pool.submit(self._run_model, m, emit, token) for m in self.models}
+            for model_id, fut in futures.items():
+                results[model_id] = fut.result()
+        return results
+
+    def _run_model(self, model: ModelConfig, emit: Event, token) -> dict:
+        client = self.client_factory(model)
+        calibrator = TokenCalibrator(self.config.thresholds.chars_per_token)
+        stats = self.stats[model.model_id]
+        total = len(self.blocks.blocks)
+        block_records: dict[str, dict] = {}
+
+        def on_call(info):
+            with self._lock:
+                stats.calls += 1
+                stats.prompt_tokens += info["prompt_tokens"] or 0
+                stats.completion_tokens += info["completion_tokens"] or 0
+                stats.estimated_prompt_tokens += info["estimated"]
+            emit({"type": "usage", "model": model.model_id, "stats": stats})
+
+        for i, block in enumerate(self.blocks.blocks):
+            if token is not None and token.cancelled:
+                emit({"type": "log", "model": model.model_id, "message": "İptal edildi."})
+                break
+            saved = self.store.load(model.model_id, block.block_id)
+            if saved and saved.get("status") == "ok":
+                block_records[block.block_id] = saved
+                stats.blocks_done += 1
+                emit({"type": "block", "model": model.model_id, "block": block.block_id, "done": i + 1,
+                      "total": total, "status": "cached", "message": f"{block.block_id}: kayıttan alındı"})
+                continue
+            emit({"type": "log", "model": model.model_id, "message": f"{block.block_id} başladı"})
+            record = self._produce_block(client, model, block, calibrator, on_call, token)
+            if token is not None and token.cancelled and record["status"] != "ok":
+                break
+            self.store.save(model.model_id, block.block_id, record)
+            block_records[block.block_id] = record
+            if record["status"] == "ok":
+                stats.blocks_done += 1
+                msg = f"{block.block_id}: tamam ({record['attempts']} çağrı"
+                msg += f", {record['corrections']} düzeltme" if record["corrections"] else ""
+                msg += f", {record['continuations']} devam" if record["continuations"] else ""
+                msg += ")"
+            else:
+                stats.blocks_failed += 1
+                msg = f"{block.block_id}: BAŞARISIZ – {record['error']}"
+            emit({"type": "block", "model": model.model_id, "block": block.block_id, "done": i + 1,
+                  "total": total, "status": record["status"], "message": msg})
+
+        summary = None
+        if not (token is not None and token.cancelled):
+            summary = self.store.load(model.model_id, "_summary")
+            if not summary or summary.get("status") != "ok":
+                summary = self._produce_summary(client, model, block_records, calibrator, on_call, token)
+                self.store.save(model.model_id, "_summary", summary)
+            emit({"type": "log", "model": model.model_id,
+                  "message": "Kart özeti yazıldı" if summary["status"] == "ok" else f"Kart özeti başarısız: {summary['error']}"})
+        cancelled = token is not None and token.cancelled
+        emit({"type": "model_done", "model": model.model_id, "cancelled": cancelled})
+        return {"blocks": block_records, "summary": summary, "complete": not cancelled and
+                len(block_records) == total}
+
+    def _produce_block(self, client, model: ModelConfig, block, calibrator, on_call, token) -> dict:
+        payload = self.block_input(block)
+        required, optional, batches = self.plan_components(block, model.max_output_tokens)
+        dnp = [dnp_entry(self.board, r) for r in self.dnp_by_block.get(block.block_id, [])]
+        max_corr = self.config.thresholds.max_correction_rounds
+        record = {"status": "ok", "block_id": block.block_id, "attempts": 0, "corrections": 0,
+                  "continuations": 0, "raw": [], "errors": [], "prompt_tokens": 0, "completion_tokens": 0,
+                  "response": None, "error": None, "finished_at": None}
+
+        def merge(rec):
+            for key in ("attempts", "corrections", "continuations", "prompt_tokens", "completion_tokens"):
+                record[key] += rec[key]
+            record["raw"].extend(rec["raw"])
+            record["errors"].extend(rec["errors"])
+
+        try:
+            ctx = self.context(block, required)
+            messages = block_messages(payload, self.rails, dnp, required, optional)
+            response, rec = ask_json(client, messages, lambda o: check_block_response(o, ctx), max_corr,
+                                     calibrator, None, on_call, token)
+            merge(rec)
+            for refs in batches:
+                bctx = self.context(block, refs)
+                msgs = component_batch_messages(payload, self.rails, refs)
+                part, rec = ask_json(client, msgs, lambda o, c=bctx: check_component_batch(o, c), max_corr,
+                                     calibrator, None, on_call, token)
+                merge(rec)
+                response["components"].extend(part["components"])
+            record["response"] = response
+        except CallFailed as exc:
+            merge(exc.record)
+            record.update(status="failed", error=str(exc))
+        except LLMError as exc:
+            record.update(status="failed", error=str(exc))
+        record["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        return record
+
+    def _produce_summary(self, client, model: ModelConfig, block_records: dict, calibrator, on_call, token) -> dict:
+        blocks = []
+        for b in self.blocks.blocks:
+            rec = block_records.get(b.block_id)
+            resp = rec.get("response") if rec and rec.get("status") == "ok" else None
+            entry = {"block_id": b.block_id, "kind": b.kind, "supply_rails": b.supply_rails, "ground": b.ground,
+                     "interfaces": b.interfaces, "ics": b.ics, "status": "ok" if resp else "failed"}
+            if resp:
+                entry.update({k: resp.get(k) for k in ("name", "function", "summary", "signal_flow")})
+                entry["discrepancy_decisions"] = [
+                    {k: d.get(k) for k in ("id", "model_decision", "severity")} for d in resp["discrepancy_decisions"]]
+            blocks.append(entry)
+        info = {"name": self.board.netlist.board.get("name"), "verified_rails": self.rails, "blocks": blocks}
+        record = {"status": "ok", "response": None, "error": None, "raw": []}
+        try:
+            resp, rec = ask_json(client, summary_messages(info), lambda o: schema_errors(o, SUMMARY_SCHEMA),
+                                 self.config.thresholds.max_correction_rounds, calibrator, None, on_call, token)
+            record.update(response=resp, raw=rec["raw"])
+        except CallFailed as exc:
+            record.update(status="failed", error=str(exc), raw=exc.record["raw"])
+        except LLMError as exc:
+            record.update(status="failed", error=str(exc))
+        return record
+
+
+def write_outputs(run: ProductionRun, results: dict[str, dict]) -> dict[str, dict]:
+    """Her model için ``<çıktı>/<model_id>.json`` yazar; şema hatalarını döndürür."""
+    from .assemble import assemble_model_json, validate_board_info
+
+    out = {}
+    Path(run.out_dir).mkdir(parents=True, exist_ok=True)
+    for model in run.models:
+        result = results.get(model.model_id)
+        if result is None:
+            continue
+        doc = assemble_model_json(run.board, run.rails, run.blocks, run.discrepancies,
+                                  model.model_id, model.model_name, result)
+        path = Path(run.out_dir) / f"{model.model_id}.json"
+        path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        out[model.model_id] = {"path": path, "schema_errors": validate_board_info(doc),
+                               "complete": result.get("complete", False),
+                               "blocks_ok": doc["meta"]["blocks_ok"], "blocks_total": doc["meta"]["blocks_total"]}
+    return out

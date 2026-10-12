@@ -79,3 +79,32 @@ def block_payload(board: LoadedBoard, block, rail_nets: set[str], discrepancies:
     if discrepancies:
         payload["discrepancies"] = discrepancies
     return payload
+
+
+def dnp_entry(board: LoadedBoard, refdes: str) -> dict:
+    comp = board.netlist.components[refdes]
+    entry = {"refdes": refdes, "type": comp.type, "value": comp.value, "mpn": comp.mpn,
+             "dnp_note": comp.dnp_note, "pins": [[p.pin, p.net] for p in comp.pins]}
+    return {k: v for k, v in entry.items() if v is not None}
+
+
+def assign_dnp(board: LoadedBoard, blocks, rail_nets: set[str]) -> dict[str, list[str]]:
+    """Her DNP parçayı, sinyal net'lerini en çok paylaştığı bloğa atar; yalnız raya bağlıysa güç bloğuna.
+
+    ``blocks``: blocks.Block listesi. Dönüş: block_id -> DNP refdes listesi.
+    """
+    block_of = {r: b.block_id for b in blocks for r in b.components}
+    power = next((b.block_id for b in blocks if b.kind == "power"), blocks[0].block_id if blocks else None)
+    out: dict[str, list[str]] = {}
+    for comp in board.netlist.dnp():
+        counts: dict[str, int] = {}
+        for p in comp.pins:
+            if not p.net or p.net in rail_nets or p.net not in board.netlist.nets:
+                continue
+            for r, _ in board.netlist.nets[p.net].members:
+                if r in block_of:
+                    counts[block_of[r]] = counts.get(block_of[r], 0) + 1
+        target = max(sorted(counts), key=lambda b: counts[b]) if counts else power
+        if target:
+            out.setdefault(target, []).append(comp.refdes)
+    return out

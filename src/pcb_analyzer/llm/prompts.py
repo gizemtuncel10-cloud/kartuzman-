@@ -1,0 +1,124 @@
+"""Üretici istemleri (SPEC 5 Adım 4, 7). Talimatlar İngilizce, değerler Türkçe istenir (kullanıcı kararı).
+
+İstem sürümü değişirse kayıtlı ilerleme geçersiz sayılır (``PROMPT_VERSION``).
+"""
+from __future__ import annotations
+
+import json
+
+PROMPT_VERSION = "1"
+
+SYSTEM_PRODUCER = """You are an expert in electrical/electronic board TEST DESIGN. You analyse one functional block \
+of a circuit board at a time and write knowledge that a test engineer will use for fault analysis and new test design.
+
+Hard rules:
+1. Use ONLY the data given (netlist block, datasheets, discrepancy records, user-verified rails). Never invent part \
+numbers, pins, nets, values or connections. If something is unknown, say so explicitly; do not guess silently.
+2. Connectivity (pin -> net) is produced by code and is authoritative. Do NOT restate or rewrite pin-net lists.
+3. Every claim must list in "refs" the refdes, "REFDES.PIN" or net names that support it.
+4. "basis": "netlist" = directly visible in connectivity; "datasheet" = from a datasheet; "inferred" = your reasoning.
+5. Datasheet JSONs were generated from PDFs by an AI and may be wrong (e.g. "NC" may mean Normally Closed, not \
+"no connection"). For every discrepancy record decide netlist_trusted / datasheet_trusted / unresolved and explain why.
+6. "user_verified_rails" were confirmed by a human engineer; treat them as facts.
+7. fault_hints are always inferred; keep them practical (symptom -> causes -> what to measure first).
+8. Write ALL free-text values in TURKISH. Keep JSON keys exactly as given in English.
+9. Output ONLY one JSON object that follows the response template. No markdown, no commentary."""
+
+SYSTEM_SUMMARY = """You are an expert in electrical/electronic board TEST DESIGN. You write a board-level summary \
+from block-level analyses that were already produced. Use only the given data; do not invent parts, nets or values. \
+Mention refdes and block ids where relevant. Write ALL values in TURKISH. Output ONLY one JSON object."""
+
+BLOCK_TEMPLATE = {
+    "block_id": "<same as input>",
+    "name": "<short Turkish name of the block>",
+    "function": "<what the block does, 1-2 sentences>",
+    "summary": "<technical summary for a test engineer>",
+    "signal_flow": "<how signals flow through the block, with refdes/net names>",
+    "claims": [{"text": "<one checkable statement>", "basis": "netlist|datasheet|inferred",
+                "refs": ["U4", "U4.6", "CTRL_B"], "confidence": "low|medium|high"}],
+    "components": [{"refdes": "<refdes>", "role": "<role in this block>",
+                    "key_specs": {"<spec>": "<value from datasheet/value field>"},
+                    "expected_operation": "<how it should behave when the board works>",
+                    "confidence": "low|medium|high"}],
+    "pin_functions": [{"refdes": "<refdes>", "pin": "<pin>", "effective_function": "<real function on this board>",
+                       "discrepancy_id": "<Dxxx or null>"}],
+    "discrepancy_decisions": [{"id": "<Dxxx>", "model_decision": "netlist_trusted|datasheet_trusted|unresolved",
+                               "reasoning": "<why>", "confidence": "low|medium|high",
+                               "needs_human_check": True, "severity": "low|medium|high"}],
+    "test_knowledge": {
+        "expected_measurements": [{"net": "<net>", "condition": "<board state>", "expected": "<value/behaviour>",
+                                   "basis": "<datasheet/netlist/inferred reason>"}],
+        "fault_hints": [{"symptom": "<observable symptom>", "possible_causes": ["<cause with refdes>"],
+                         "check_order": ["<first measurement>", "<next>"], "basis": "inferred"}],
+        "inaccessible_critical_nets": [{"net": "<net without test point/connector access>", "reason": "<why critical>"}],
+        "dnp_impact": [{"refdes": "<one of dnp_neighbors>", "effect": "<effect of not being populated>"}],
+        "power_tree": [{"rail": "<rail net>", "source": "<refdes producing it or connector>",
+                        "expected_voltage": 5.0, "tolerance": "<e.g. ±5% or null>"}],
+    },
+}
+
+
+def _user(payload: dict) -> dict:
+    return {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}
+
+
+def block_messages(block_payload: dict, verified_rails: list[dict], dnp_neighbors: list[dict],
+                   required_components: list[str], optional_components: list[str]) -> list[dict]:
+    task = {
+        "task": "Analyse this block and fill the response template.",
+        "instructions": [
+            "components: write an entry for EVERY refdes in required_components; optional_components may be added.",
+            "pin_functions: give effective_function for every pin referenced by a discrepancy record, plus any "
+            "control/enable/select input pin whose function matters for testing.",
+            "discrepancy_decisions: exactly one decision per discrepancy id in this block (none if there are none).",
+            "power_tree: only if this block produces or distributes a supply rail.",
+            "dnp_impact: only for parts listed in dnp_neighbors.",
+            "Leave arrays empty when there is nothing reliable to say.",
+        ],
+        "user_verified_rails": verified_rails,
+        "block": block_payload,
+        "dnp_neighbors": dnp_neighbors,
+        "required_components": required_components,
+        "optional_components": optional_components,
+        "response_template": BLOCK_TEMPLATE,
+    }
+    return [{"role": "system", "content": SYSTEM_PRODUCER}, _user(task)]
+
+
+def component_batch_messages(block_payload: dict, verified_rails: list[dict], refs: list[str]) -> list[dict]:
+    task = {
+        "task": "Write role entries ONLY for the listed components of this block.",
+        "components_to_describe": refs,
+        "user_verified_rails": verified_rails,
+        "block": block_payload,
+        "response_template": {"components": BLOCK_TEMPLATE["components"]},
+    }
+    return [{"role": "system", "content": SYSTEM_PRODUCER}, _user(task)]
+
+
+def summary_messages(board_info: dict) -> list[dict]:
+    task = {
+        "task": "Write the board summary from the block analyses.",
+        "board": board_info,
+        "response_template": {
+            "executive": "<2-4 sentences for a manager>",
+            "technical": "<detailed technical description>",
+            "power_architecture": "<rails, sources, consumers>",
+            "signal_chain": "<main signal paths across blocks>",
+            "interfaces": "<connectors and external interfaces>",
+            "test_considerations": "<how to test this board, accessible points, risks for test>",
+            "risks": "<design/test risks, unresolved discrepancies>",
+        },
+    }
+    return [{"role": "system", "content": SYSTEM_SUMMARY}, _user(task)]
+
+
+def continuation_message() -> dict:
+    return {"role": "user", "content": "Your output was cut off by the length limit. Continue EXACTLY from the last "
+                                       "character you wrote. Output only the remaining text, no repetition."}
+
+
+def correction_message(errors: list[str]) -> dict:
+    listed = "\n".join(f"- {e}" for e in errors[:25])
+    return {"role": "user", "content": "Your JSON was rejected:\n" + listed +
+            "\nReturn the COMPLETE corrected JSON object following the response template. Only JSON."}

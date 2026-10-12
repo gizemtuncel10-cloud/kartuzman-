@@ -224,6 +224,18 @@ Uygulama notları (Aşama 5) — `kind` değerleri:
 - Şemaya uymayan çıktı reddedilir ve modele hata mesajıyla düzeltme turu verilir (en fazla N deneme).
 - Paralel çalıştırma (modeller arası), her model için hız sınırı/yeniden deneme ayarı.
 
+Uygulama notları (Aşama 7, kullanıcı kararları 2026-10-12):
+- İstem talimatları İngilizce, tüm değerler Türkçe istenir (`llm/prompts.py`, `PROMPT_VERSION`).
+- Model blok başına şunları yazar: `name`, `function`, `summary`, `signal_flow`, `claims` (refs zorunlu), `components` (entegre ve konnektörler zorunlu, pasifler bütçe izin verirse aynı çağrıda, yoksa ayrı gruplarda), `pin_functions` (yalnız uyumsuzluklu pinler + test için önemli kontrol/giriş pinleri), `discrepancy_decisions` (bloğun her uyumsuzluğu için bir karar), `test_knowledge` (beklenen ölçümler, arıza ipuçları, erişilemeyen kritik net'ler, DNP etkisi, güç ağacı).
+- DNP parçalar, sinyal net'lerini en çok paylaştıkları bloğa "dnp_neighbors" olarak verilir (yalnız raya bağlıysa güç bloğu).
+- Kod kontrolü (düzeltme turunu tetikler): şema, blokta olmayan refdes, eksik zorunlu bileşen, bilinmeyen/eksik uyumsuzluk kararı, uyumsuzluk pinlerinin işlevi, kartta olmayan refs/net, verilmeyen DNP parçası.
+- Düzeltme turu: varsayılan 3; kesilen çıktı için en fazla 2 devam turu.
+- Bir model içinde bloklar sırayla, modeller paralel çalışır.
+- Başarısız blok: denemeler tükenirse blok o model için `status: "failed"` olur, model devam eder; "Başlat / devam et" başarısız blokları yeniden dener.
+- Her model bloklar bitince kendi blok özetlerinden `board_summary` yazar (Adım 7'deki birleştirilmiş özetten ayrı).
+- İlerleme ve ham cevaplar çıktı klasöründe `.pcb_run/<parmak izi>/<model>/<blok>.json` olarak saklanır (kullanıcı kararı). Parmak izi: netlist özeti, türler, onaylı raylar, bloklar, uyumsuzluklar, model adresi/adı, istem sürümü. Değişirse eski ilerleme kullanılmaz.
+- `fault_hints[].basis` kodla her zaman `"inferred"` yapılır. `uncertainties` kodla üretilir (datasheet'siz entegre, türü bilinmeyen, değeri MPN'den gelen, düşük güvenli bileşen, başarısız blok, çözülmemiş / insan kontrolü isteyen uyumsuzluk).
+
 ### Adım 5. Çapraz skorlama
 - 3 model: her model diğer ikisini skorlar (1→2,3 / 2→1,3 / 3→1,2). Kimse kendi çıktısını skorlamaz.
 - 2 model: ikisi birbirini skorlar, her adayın tek skoru olur. Bu skorlar "düşük güvenli" işaretlenir.

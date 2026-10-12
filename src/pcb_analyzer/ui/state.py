@@ -10,6 +10,7 @@ from ..rails import RailCandidate, RailEdit
 class AppState(QObject):
     board_changed = Signal()
     rails_changed = Signal()
+    production_finished = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -20,6 +21,7 @@ class AppState(QObject):
         self.rail_edits: list[RailEdit] = []
         self.blocks = None  # BlockResult (SPEC 5 Adım 2)
         self.discrepancies = None  # list[Discrepancy] (SPEC 5 Adım 3)
+        self.production = None     # {"results", "outputs", "out_dir", "model_ids"} (SPEC 5 Adım 4)
 
     def set_board(self, board: LoadedBoard | None) -> None:
         self.board = board

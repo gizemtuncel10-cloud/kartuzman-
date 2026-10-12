@@ -1,28 +1,48 @@
-"""Ekran 5: Çalıştırma (SPEC 5 Adım 4-9, 9.5)."""
+"""Ekran 5: Çalıştırma (SPEC 5 Adım 4, 9.5)."""
 from __future__ import annotations
 
+import time
+from pathlib import Path
+
 from PySide6.QtWidgets import (
-    QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit,
-    QProgressBar, QPushButton, QTableWidget, QVBoxLayout, QWidget,
+    QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPlainTextEdit,
+    QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ...config import AppConfig
-from ..widgets import PageHeader, StageNotice
+from ...llm import make_client, usable_models
+from ...pipeline.produce import ProductionRun, write_outputs
+from ..state import AppState
+from ..widgets import PageHeader
+from ..workers import BackgroundTask
 
-TOKEN_COLUMNS = ["Model", "Tahmini girdi", "Gerçek girdi", "Gerçek çıktı", "Çağrı sayısı"]
+TOKEN_COLUMNS = ["Model", "Tahmini girdi", "Gerçek girdi", "Gerçek çıktı", "Çağrı", "Tamam / başarısız blok"]
+
+
+def _fmt(n: int) -> str:
+    return f"{n:,}".replace(",", ".")
+
+
+def default_output_dir(config: AppConfig, board_name: str | None) -> Path:
+    if config.output_dir:
+        return Path(config.output_dir)
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in (board_name or "kart"))
+    return Path.home() / "pcb_analyzer_cikti" / safe
 
 
 class RunPage(QWidget):
-    def __init__(self, config: AppConfig, parent: QWidget | None = None) -> None:
+    def __init__(self, config: AppConfig, state: AppState | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.config = config
+        self.state = state or AppState()
+        self._task: BackgroundTask | None = None
+        self._run: ProductionRun | None = None
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
             "5. Çalıştırma",
             "Çalışacak modelleri seçin (2 veya 3). 2 model seçilirse üçüncü model hiç çağrılmaz. "
-            "İlerleme diske kaydedilir; uygulama kapanırsa kaldığı yerden devam edilir.",
+            "Her cevap anında diske yazılır; durdurup yeniden başlatınca yalnız eksik bloklar çalışır.",
         ))
-        layout.addWidget(StageNotice("Üretim, skorlama ve birleştirme Aşama 7-9'da bağlanacak."))
 
         select = QGroupBox("Modeller")
         slayout = QVBoxLayout(select)
@@ -36,20 +56,23 @@ class RunPage(QWidget):
         row.addStretch(1)
         slayout.addLayout(row)
         self.mode_label = QLabel()
+        self.plan_label = QLabel()
+        self.plan_label.setWordWrap(True)
         slayout.addWidget(self.mode_label)
+        slayout.addWidget(self.plan_label)
         layout.addWidget(select)
 
         progress = QGroupBox("İlerleme")
         grid = QGridLayout(progress)
         self.stage_label = QLabel("Bekliyor")
-        grid.addWidget(QLabel("Aşama:"), 0, 0)
+        grid.addWidget(QLabel("Durum:"), 0, 0)
         grid.addWidget(self.stage_label, 0, 1)
         self.model_bars: dict[str, QProgressBar] = {}
         for i, m in enumerate(config.models, start=1):
             bar = QProgressBar()
             bar.setRange(0, 1)
             bar.setValue(0)
-            bar.setFormat("Başlamadı")  # çalışma başlayınca "%v / %m blok" olur
+            bar.setFormat("Başlamadı")
             self.model_bars[m.model_id] = bar
             grid.addWidget(QLabel(m.model_id), i, 0)
             grid.addWidget(bar, i, 1)
@@ -58,7 +81,8 @@ class RunPage(QWidget):
         self.token_table = QTableWidget(0, len(TOKEN_COLUMNS))
         self.token_table.setHorizontalHeaderLabels(TOKEN_COLUMNS)
         self.token_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.token_table.setMaximumHeight(140)
+        self.token_table.verticalHeader().setVisible(False)
+        self.token_table.setMaximumHeight(130)
         layout.addWidget(self.token_table)
 
         self.log_view = QPlainTextEdit()
@@ -67,34 +91,50 @@ class RunPage(QWidget):
         layout.addWidget(self.log_view, 1)
 
         buttons = QHBoxLayout()
-        self.start_button = QPushButton("Başlat")
-        self.resume_button = QPushButton("Kaldığı yerden devam et")
+        self.start_button = QPushButton("Başlat / devam et")
+        self.restart_button = QPushButton("Baştan başlat")
         self.cancel_button = QPushButton("İptal")
-        for b in (self.start_button, self.resume_button, self.cancel_button):
-            b.setEnabled(False)
-            b.setToolTip("Aşama 7'de etkinleşecek.")
+        self.start_button.clicked.connect(lambda: self.start(restart=False))
+        self.restart_button.clicked.connect(self._confirm_restart)
+        self.cancel_button.clicked.connect(self.cancel)
+        self.cancel_button.setEnabled(False)
         buttons.addStretch(1)
-        buttons.addWidget(self.resume_button)
         buttons.addWidget(self.cancel_button)
+        buttons.addWidget(self.restart_button)
         buttons.addWidget(self.start_button)
         layout.addLayout(buttons)
 
+        for sig in (self.state.board_changed, self.state.rails_changed):
+            sig.connect(self._update_mode)
         self.refresh_models()
 
+    # --- seçim ---
     def refresh_models(self) -> None:
+        usable = {m.model_id for m in usable_models(self.config)}
         for m in self.config.models:
             box = self.model_checks[m.model_id]
             box.blockSignals(True)
             box.setText(m.display_name if m.display_name == m.model_id else f"{m.display_name} ({m.model_id})")
-            box.setEnabled(m.enabled)
-            box.setChecked(m.enabled)
-            if not m.enabled:
-                box.setToolTip("Ayarlarda kullanım dışı.")
+            ok = m.model_id in usable
+            box.setEnabled(ok and self._task is None)
+            box.setChecked(ok and m.role_producer)
+            box.setToolTip("" if ok else "Ayarlarda etkin değil ya da adres/model adı eksik.")
             box.blockSignals(False)
         self._update_mode()
 
     def selected_models(self) -> list[str]:
         return [mid for mid, box in self.model_checks.items() if box.isChecked()]
+
+    def _ready_reason(self) -> str | None:
+        if self.state.board is None:
+            return "Önce 2. adımda netlist'i yükleyin."
+        if self.state.verified_rails is None:
+            return "Önce 3. adımda rayları onaylayın."
+        if self.state.blocks is None or self.state.discrepancies is None:
+            return "Bloklar henüz hesaplanmadı (4. adım)."
+        if not 2 <= len(self.selected_models()) <= 3:
+            return "En az 2 model seçmelisiniz."
+        return None
 
     def _update_mode(self) -> None:
         n = len(self.selected_models())
@@ -105,7 +145,131 @@ class RunPage(QWidget):
         else:
             text = "En az 2 model seçmelisiniz."
         self.mode_label.setText(text)
+        reason = self._ready_reason()
+        blocks = self.state.blocks
+        if reason:
+            self.plan_label.setText(reason)
+        elif blocks is not None:
+            total = sum(b.est_tokens for b in blocks.blocks)
+            self.plan_label.setText(
+                f"{len(blocks.blocks)} blok × {n} model = en az {len(blocks.blocks) * n} çağrı (+ model başına kart özeti). "
+                f"Model başına tahmini girdi ~{_fmt(total)} token.")
+        running = self._task is not None
+        self.start_button.setEnabled(reason is None and not running)
+        self.restart_button.setEnabled(reason is None and not running)
+
+    # --- çalıştırma ---
+    def _confirm_restart(self) -> None:
+        answer = QMessageBox.question(self, "Baştan başlat",
+                                      "Bu girdiye ait kayıtlı ilerleme silinip her şey yeniden çalıştırılsın mı?")
+        if answer == QMessageBox.Yes:
+            self.start(restart=True)
+
+    def start(self, restart: bool = False) -> bool:
+        reason = self._ready_reason()
+        if reason:
+            self._log(reason)
+            return False
+        s = self.state
+        out_dir = default_output_dir(self.config, s.board.netlist.board.get("name"))
+        run = ProductionRun(s.board, s.verified_rails, s.blocks, s.discrepancies, self.config,
+                            self.selected_models(), out_dir, lambda m: make_client(m, self.config))
+        if restart:
+            run.store.clear()
+            self._log("Kayıtlı ilerleme silindi.")
+        self._run = run
+        total = len(s.blocks.blocks)
+        for mid, bar in self.model_bars.items():
+            active = mid in run.model_ids
+            bar.setRange(0, total if active else 1)
+            bar.setValue(0)
+            bar.setFormat("%v / %m blok" if active else "Seçilmedi")
+        self._fill_tokens()
+        self._log(f"Başladı. Çıktı klasörü: {out_dir}")
+        self.stage_label.setText("Bloklar analiz ediliyor…")
+
+        task = BackgroundTask(lambda _report, token: run.run(task.signals.event.emit, token))
+        task.signals.event.connect(self._on_event)
+        task.signals.finished.connect(self._on_finished)
+        task.signals.cancelled.connect(self._on_cancelled)
+        task.signals.failed.connect(self._on_failed)
+        self._task = task
+        task.start()
+        self.cancel_button.setEnabled(True)
+        for box in self.model_checks.values():
+            box.setEnabled(False)
+        self._update_mode()
+        return True
+
+    def cancel(self) -> None:
+        if self._task is not None:
+            self._task.token.cancel()
+            self.cancel_button.setEnabled(False)
+            self.stage_label.setText("İptal ediliyor (süren çağrı bitince duracak)…")
+
+    def _on_event(self, event: dict) -> None:
+        kind = event.get("type")
+        model = event.get("model")
+        if kind == "block":
+            bar = self.model_bars.get(model)
+            if bar is not None:
+                bar.setValue(event["done"])
+            self._log(f"[{model}] {event['message']}")
+        elif kind == "usage":
+            self._fill_tokens()
+        elif kind in ("log", "model_done") and event.get("message"):
+            self._log(f"[{model}] {event['message']}" if model else event["message"])
+
+    def _finish_common(self) -> None:
+        self._task = None
+        self.cancel_button.setEnabled(False)
+        self.refresh_models()
+        self._fill_tokens()
+
+    def _on_finished(self, results: dict) -> None:
+        run = self._run
+        outputs = write_outputs(run, results)
+        self.state.production = {"results": results, "outputs": outputs, "out_dir": run.out_dir,
+                                 "model_ids": run.model_ids, "run": run}
+        self._finish_common()
+        for mid, info in outputs.items():
+            note = f"{info['blocks_ok']}/{info['blocks_total']} blok"
+            if info["schema_errors"]:
+                note += f", ŞEMA HATASI: {info['schema_errors'][0]}"
+            self._log(f"[{mid}] yazıldı: {info['path']} ({note})")
+        failed = sum(info["blocks_total"] - info["blocks_ok"] for info in outputs.values())
+        self.stage_label.setText("Üretim tamamlandı." + (f" {failed} başarısız blok var; "
+                                                          "'Başlat / devam et' ile yeniden denenebilir." if failed else ""))
+        self.state.production_finished.emit()
+
+    def _on_cancelled(self) -> None:
+        self._finish_common()
+        self.stage_label.setText("İptal edildi. Tamamlanan bloklar kayıtlı; 'Başlat / devam et' ile sürdürülebilir.")
+        self._log("İptal edildi.")
+
+    def _on_failed(self, message: str) -> None:
+        self._finish_common()
+        self.stage_label.setText("Hata ile durdu.")
+        self._log(f"HATA: {message}")
+
+    # --- yardımcılar ---
+    def _fill_tokens(self) -> None:
+        run = self._run
+        if run is None:
+            self.token_table.setRowCount(0)
+            return
+        self.token_table.setRowCount(len(run.model_ids))
+        for row, mid in enumerate(run.model_ids):
+            st = run.stats[mid]
+            values = [mid, _fmt(st.estimated_prompt_tokens), _fmt(st.prompt_tokens), _fmt(st.completion_tokens),
+                      str(st.calls), f"{st.blocks_done} / {st.blocks_failed}"]
+            for col, value in enumerate(values):
+                self.token_table.setItem(row, col, QTableWidgetItem(value))
+
+    def _log(self, text: str) -> None:
+        self.log_view.appendPlainText(f"{time.strftime('%H:%M:%S')}  {text}")
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt adı
-        self.refresh_models()
+        if self._task is None:
+            self.refresh_models()
         super().showEvent(event)

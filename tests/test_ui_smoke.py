@@ -41,6 +41,9 @@ def test_settings_save_persists_and_stores_key_outside_file(window, tmp_path):
     page = window.settings_page
     form = page.model_forms["model2"]
     form.api_url.setText("https://ic-sunucu/v1")
+    form.model_name.setText("m2")
+    page.model_forms["model1"].api_url.setText("https://ic-sunucu/v1")
+    page.model_forms["model1"].model_name.setText("m1")
     form.api_key.setText("cok-gizli-anahtar")
     page.model_forms["model3"].enabled.setChecked(False)
     page.rail_ic_count.setValue(4)
@@ -54,7 +57,7 @@ def test_settings_save_persists_and_stores_key_outside_file(window, tmp_path):
     saved = load_config()
     assert saved.model("model2").api_url == "https://ic-sunucu/v1"
     assert saved.thresholds.rail_ic_count == 4
-    # Çalıştırma ekranı devre dışı modeli seçemez -> 2 model modu
+    # Çalıştırma ekranı devre dışı veya adresi olmayan modeli seçemez -> 2 model modu
     assert window.run_page.selected_models() == ["model1", "model2"]
     assert "2 model" in window.run_page.mode_label.text()
 
@@ -243,3 +246,31 @@ def test_type_inference_button(window, app):
     assert page.untyped_count.text().startswith("1")
     assert "(1)" in page.infer_types.text()
     assert len(board.type_inference) == 3
+
+
+def test_run_page_runs_production_with_mock(window, app, tmp_path):
+    from fake_llm import responder
+    from mock_llm_server import MockLLMServer
+    with MockLLMServer(responder=responder) as srv:
+        for m in window.config.models:
+            m.api_url, m.model_name, m.max_retries = srv.url, "good", 0
+        window.input_page.output_dir.setText(str(tmp_path))
+        page = window.run_page
+        page.refresh_models()
+        assert not page.start_button.isEnabled()
+        _load_small(window, app)
+        window.rails_page.confirm_rails()
+        _wait_for_tasks(app)
+        page.refresh_models()
+        page.model_checks["model3"].setChecked(False)
+        assert page.start_button.isEnabled() and "3 blok × 2 model" in page.plan_label.text()
+        finished = []
+        window.state.production_finished.connect(lambda: finished.append(1))
+        assert page.start()
+        _wait_for_tasks(app)
+    assert finished and window.state.production["model_ids"] == ["model1", "model2"]
+    assert (tmp_path / "model1.json").exists() and not (tmp_path / "model3.json").exists()
+    assert page.model_bars["model1"].value() == 3
+    assert page.token_table.item(0, 4).text() == "4"
+    assert "Üretim tamamlandı" in page.stage_label.text()
+    assert "model1.json" in page.log_view.toPlainText()

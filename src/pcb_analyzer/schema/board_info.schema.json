@@ -1,0 +1,832 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PCB kart bilgi JSON'u (SPEC 8)",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "meta",
+    "board_summary",
+    "verified_rails",
+    "blocks",
+    "components",
+    "discrepancies",
+    "test_knowledge",
+    "uncertainties"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "meta": {
+      "type": "object",
+      "required": [
+        "generated_at",
+        "netlist_file",
+        "netlist_hash",
+        "datasheet_count",
+        "component_count",
+        "dnp_count",
+        "model",
+        "source_model_map"
+      ],
+      "properties": {
+        "generated_at": {
+          "type": "string"
+        },
+        "netlist_file": {
+          "type": "string"
+        },
+        "netlist_hash": {
+          "type": "string"
+        },
+        "datasheet_count": {
+          "type": "integer"
+        },
+        "component_count": {
+          "type": "integer"
+        },
+        "dnp_count": {
+          "type": "integer"
+        },
+        "model": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "source_model_map": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "board_summary": {
+      "type": "object",
+      "required": [
+        "written_by",
+        "executive",
+        "technical",
+        "power_architecture",
+        "signal_chain",
+        "interfaces",
+        "test_considerations",
+        "risks",
+        "code_validation"
+      ],
+      "properties": {
+        "written_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "executive": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "technical": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "power_architecture": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signal_chain": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interfaces": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "test_considerations": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "risks": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code_validation": {
+          "type": "object",
+          "required": [
+            "unknown_refdes",
+            "unlinked_claims",
+            "passed"
+          ],
+          "properties": {
+            "unknown_refdes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "unlinked_claims": {
+              "type": "integer"
+            },
+            "passed": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "verified_rails": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "net",
+          "type",
+          "nominal_voltage",
+          "user_confirmed"
+        ],
+        "properties": {
+          "net": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "positive_supply",
+              "negative_supply",
+              "ground"
+            ]
+          },
+          "nominal_voltage": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "ground_kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ic_count": {
+            "type": "integer"
+          },
+          "ic_pins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "detected_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "user_confirmed": {
+            "type": "boolean"
+          },
+          "user_changed": {
+            "type": "boolean"
+          },
+          "warning": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "block_id",
+          "name",
+          "function",
+          "components",
+          "supply_rails",
+          "ground",
+          "interfaces",
+          "summary",
+          "signal_flow",
+          "claims",
+          "source_model",
+          "block_score"
+        ],
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "pattern": "^B\\d{2,}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "function": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "supply_rails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ground": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "interfaces": {
+            "type": "object",
+            "required": [
+              "inputs",
+              "outputs",
+              "control",
+              "unknown"
+            ],
+            "properties": {
+              "inputs": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "control": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "unknown": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "additionalProperties": true
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signal_flow": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "text",
+                "basis",
+                "refs",
+                "confidence"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "basis": {
+                  "enum": [
+                    "netlist",
+                    "datasheet",
+                    "inferred"
+                  ]
+                },
+                "refs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "confidence": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    null
+                  ]
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "failed",
+              "not_run"
+            ]
+          },
+          "source_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "block_score": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "refdes",
+          "block_id",
+          "type",
+          "mpn",
+          "value",
+          "populated",
+          "datasheet_status",
+          "role",
+          "pins",
+          "key_specs",
+          "expected_operation",
+          "confidence"
+        ],
+        "properties": {
+          "refdes": {
+            "type": "string"
+          },
+          "block_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type_source": {
+            "enum": [
+              "netlist",
+              "datasheet",
+              "model",
+              null
+            ]
+          },
+          "mpn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "populated": {
+            "type": "boolean"
+          },
+          "datasheet_status": {
+            "enum": [
+              "found",
+              "missing"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "pin",
+                "net",
+                "effective_function",
+                "function_source",
+                "discrepancy_id"
+              ],
+              "properties": {
+                "pin": {
+                  "type": "string"
+                },
+                "net": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pintype": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "datasheet_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "datasheet_function": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "effective_function": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "function_source": {
+                  "enum": [
+                    "model_decision",
+                    "datasheet",
+                    null
+                  ]
+                },
+                "discrepancy_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "key_specs": {
+            "type": "object"
+          },
+          "expected_operation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              null
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "discrepancies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "refdes",
+          "kind",
+          "datasheet_claim",
+          "netlist_evidence",
+          "model_decision",
+          "reasoning",
+          "confidence",
+          "needs_human_check",
+          "severity"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^D\\d{3,}$"
+          },
+          "refdes": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "datasheet_claim": {
+            "type": "string"
+          },
+          "netlist_evidence": {
+            "type": "string"
+          },
+          "model_decision": {
+            "enum": [
+              "netlist_trusted",
+              "datasheet_trusted",
+              "unresolved",
+              null
+            ]
+          },
+          "reasoning": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              null
+            ]
+          },
+          "needs_human_check": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "severity": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              null
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "test_knowledge": {
+      "type": "object",
+      "required": [
+        "power_tree",
+        "test_points",
+        "inaccessible_critical_nets",
+        "expected_measurements",
+        "fault_hints",
+        "dnp_impact"
+      ],
+      "properties": {
+        "power_tree": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "rail",
+              "source"
+            ],
+            "properties": {
+              "rail": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "feeds_blocks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "expected_voltage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "tolerance": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "test_points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "refdes",
+              "net",
+              "block_id",
+              "accessible"
+            ],
+            "properties": {
+              "refdes": {
+                "type": "string"
+              },
+              "net": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "block_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "accessible": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "inaccessible_critical_nets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "net",
+              "reason",
+              "block_id"
+            ],
+            "properties": {
+              "net": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "block_id": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "expected_measurements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "net",
+              "condition",
+              "expected",
+              "basis"
+            ],
+            "properties": {
+              "net": {
+                "type": "string"
+              },
+              "condition": {
+                "type": "string"
+              },
+              "expected": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "block_id": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "fault_hints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "block_id",
+              "symptom",
+              "possible_causes",
+              "check_order",
+              "basis"
+            ],
+            "properties": {
+              "block_id": {
+                "type": "string"
+              },
+              "symptom": {
+                "type": "string"
+              },
+              "possible_causes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "check_order": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "basis": {
+                "const": "inferred"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "dnp_impact": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "refdes",
+              "effect"
+            ],
+            "properties": {
+              "refdes": {
+                "type": "string"
+              },
+              "effect": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "uncertainties": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "refs",
+          "text"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  }
+}

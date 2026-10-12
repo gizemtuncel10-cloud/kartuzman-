@@ -1,0 +1,205 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from fake_llm import FakeResult, ScriptedClient, responder
+from mock_llm_server import MockLLMServer
+from pcb_analyzer.blocks import split_blocks
+from pcb_analyzer.config import AppConfig, Patterns
+from pcb_analyzer.datasheets.loader import DatasheetIndex, parse_datasheet
+from pcb_analyzer.discrepancy import find_discrepancies
+from pcb_analyzer.llm import make_client
+from pcb_analyzer.llm.client import LLMError
+from pcb_analyzer.loading import build_board
+from pcb_analyzer.netlist.loader import parse_netlist
+from pcb_analyzer.pipeline.produce import CallFailed, ProductionRun, ask_json, write_outputs
+from pcb_analyzer.rails import detect_rails, verified_rails
+from synthetic import small_board
+
+
+def prepare():
+    netlist, sheets = small_board()
+    index = DatasheetIndex([parse_datasheet(d, Path(n)) for n, d in sheets.items()])
+    board = build_board(parse_netlist(netlist), index, Patterns())
+    board.netlist.sha256 = "sha256:test"
+    cands = detect_rails(board, Patterns(), 3)
+    rails = verified_rails(cands, cands)
+    found = find_discrepancies(board, rails, Patterns())
+    blocks = split_blocks(board, rails, 60_000, discrepancies=found)
+    return board, rails, blocks, found
+
+
+def config_for(url, names=("good", "good", "good"), max_out=8192):
+    cfg = AppConfig()
+    for m, name in zip(cfg.models, names):
+        m.api_url, m.model_name, m.max_output_tokens, m.max_retries = url, name, max_out, 0
+    cfg.thresholds.max_correction_rounds = 2
+    return cfg
+
+
+def make_run(tmp_path, cfg, models=("model1", "model2", "model3"), prepared=None):
+    board, rails, blocks, found = prepared or prepare()
+    return ProductionRun(board, rails, blocks, found, cfg, list(models), tmp_path,
+                         lambda m: make_client(m, cfg, api_key=None))
+
+
+# --- ask_json -----------------------------------------------------------------------------
+
+def test_ask_json_continuation_joins_parts():
+    client = ScriptedClient([FakeResult('{"a": [1, ', finish="length"), FakeResult('2]}')])
+    obj, rec = ask_json(client, [{"role": "user", "content": "x"}], lambda o: [], 2)
+    assert obj == {"a": [1, 2]} and rec["continuations"] == 1 and rec["attempts"] == 2
+    assert client.calls[1][-1]["content"].startswith("Your output was cut off")
+    assert client.calls[1][-2] == {"role": "assistant", "content": '{"a": [1, '}
+
+
+def test_ask_json_correction_then_success():
+    client = ScriptedClient([FakeResult("çöp"), FakeResult('{"a": 0}'), FakeResult('{"a": 1}')])
+    obj, rec = ask_json(client, [{"role": "user", "content": "x"}],
+                        lambda o: [] if o.get("a") == 1 else ["a must be 1"], 3)
+    assert obj == {"a": 1} and rec["corrections"] == 2
+    assert "invalid JSON" in rec["errors"][0][0] and rec["errors"][1] == ["a must be 1"]
+    assert "a must be 1" in client.calls[2][-1]["content"]
+
+
+def test_ask_json_gives_up():
+    client = ScriptedClient([FakeResult('{"a": 0}')] * 3)
+    with pytest.raises(CallFailed) as exc:
+        ask_json(client, [{"role": "user", "content": "x"}], lambda o: ["bad"], 2)
+    assert exc.value.record["corrections"] == 3 and len(client.calls) == 3
+
+
+def test_ask_json_network_error_propagates():
+    client = ScriptedClient([LLMError("Zaman aşımı", retryable=True)])
+    with pytest.raises(LLMError):
+        ask_json(client, [{"role": "user", "content": "x"}], lambda o: [], 2)
+
+
+# --- uçtan uca ----------------------------------------------------------------------------
+
+def test_three_models_end_to_end(tmp_path):
+    with MockLLMServer(responder=responder) as srv:
+        cfg = config_for(srv.url)
+        run = make_run(tmp_path, cfg)
+        events = []
+        results = run.run(events.append)
+        outputs = write_outputs(run, results)
+        bodies = [r["body"] for r in srv.requests]
+    assert set(outputs) == {"model1", "model2", "model3"}
+    for info in outputs.values():
+        assert info["schema_errors"] == [] and info["complete"] and info["blocks_ok"] == 3
+
+    doc = json.loads((tmp_path / "model1.json").read_text(encoding="utf-8"))
+    assert doc["meta"]["model"]["id"] == "model1" and doc["board_summary"]["written_by"] == "model1"
+    assert doc["board_summary"]["code_validation"]["passed"]
+    u4 = next(c for c in doc["components"] if c["refdes"] == "U4")
+    pin6 = next(p for p in u4["pins"] if p["pin"] == "6")
+    assert pin6["function_source"] == "model_decision" and pin6["discrepancy_id"] == "D002"
+    assert pin6["datasheet_function"] == "NC (bağlantısız)"
+    u3 = next(c for c in doc["components"] if c["refdes"] == "U3")
+    assert u3["role"] == "rol" and next(p for p in u3["pins"] if p["pin"] == "1")["function_source"] == "datasheet"
+    assert all(d["model_decision"] == "netlist_trusted" for d in doc["discrepancies"])
+    assert all(h["basis"] == "inferred" for h in doc["test_knowledge"]["fault_hints"])
+    assert {t["refdes"] for t in doc["test_knowledge"]["test_points"]} == {f"TP{i}" for i in range(1, 8)}
+    assert {d["refdes"] for d in doc["test_knowledge"]["dnp_impact"]} == {"R9", "R11", "C14"}
+    kinds = {(u["kind"], u["refs"][0]) for u in doc["uncertainties"]}
+    assert ("missing_datasheet", "U6") in kinds and ("value_from_mpn", "R5") in kinds
+    assert ("needs_human_check", "D001") in kinds
+    r9 = next(c for c in doc["components"] if c["refdes"] == "R9")
+    assert r9["populated"] is False and r9["block_id"] is None
+
+    # Aynı blok için üç modele birebir aynı girdi gitti.
+    per_block = {}
+    for body in bodies:
+        task = json.loads(body["messages"][1]["content"])
+        if "block" in task and len(body["messages"]) == 2:
+            per_block.setdefault(task["block"]["block_id"], set()).add(body["messages"][1]["content"])
+    assert len(per_block) == 3 and all(len(v) == 1 for v in per_block.values())
+    assert sum(1 for e in events if e["type"] == "block") == 9
+    assert run.stats["model1"].calls == 4 and run.stats["model1"].prompt_tokens == 4 * 120
+
+
+def test_correction_rounds_and_failed_blocks(tmp_path):
+    with MockLLMServer(responder=responder) as srv:
+        cfg = config_for(srv.url, names=("flaky", "hallucin", "fail_B02"))
+        run = make_run(tmp_path, cfg)
+        results = run.run()
+        outputs = write_outputs(run, results)
+    flaky = results["model1"]["blocks"]
+    assert flaky["B02"]["status"] == "ok" and flaky["B02"]["corrections"] == 1
+    assert "missing decisions" in flaky["B02"]["errors"][0][0]
+    assert all(r["status"] == "failed" for r in results["model2"]["blocks"].values())
+    assert "U999" in results["model2"]["blocks"]["B01"]["errors"][0][0]
+    assert results["model3"]["blocks"]["B02"]["status"] == "failed"
+    assert results["model3"]["blocks"]["B03"]["status"] == "ok"           # başarısız blok diğerlerini durdurmaz
+    doc3 = json.loads(outputs["model3"]["path"].read_text(encoding="utf-8"))
+    b02 = next(b for b in doc3["blocks"] if b["block_id"] == "B02")
+    assert b02["status"] == "failed" and b02["summary"] is None
+    assert ("failed_block", "B02") in {(u["kind"], u["refs"][0]) for u in doc3["uncertainties"]}
+    assert outputs["model3"]["schema_errors"] == []
+    # Ham cevaplar saklanır.
+    saved = run.store.load("model3", "B02")
+    assert saved["raw"] and saved["raw"][0] == "bozuk { json"
+
+
+def test_resume_skips_finished_blocks_and_input_change_restarts(tmp_path):
+    prepared = prepare()
+    with MockLLMServer(responder=responder) as srv:
+        cfg = config_for(srv.url)
+        make_run(tmp_path, cfg, prepared=prepared).run()
+        first = len(srv.requests)
+        events = []
+        make_run(tmp_path, cfg, prepared=prepared).run(events.append)
+        assert len(srv.requests) == first                       # her şey kayıttan
+        assert sum(1 for e in events if e.get("status") == "cached") == 9
+        board, rails, blocks, found = prepared
+        rails = [dict(r, nominal_voltage=5.1) if r["net"] == "+5V" else r for r in rails]
+        events = []
+        make_run(tmp_path, cfg, prepared=(board, rails, blocks, found)).run(events.append)
+        assert len(srv.requests) == 2 * first                   # girdi değişti: baştan
+        assert any("eski ilerleme" in e.get("message", "") for e in events)
+
+
+def test_cancel_stops_and_resume_finishes(tmp_path):
+    from pcb_analyzer.ui.workers import CancelToken
+    prepared = prepare()
+    with MockLLMServer(responder=responder) as srv:
+        cfg = config_for(srv.url)
+        token = CancelToken()
+
+        def on_event(e):
+            if e["type"] == "block":
+                token.cancel()
+        results = make_run(tmp_path, cfg, ("model1", "model2"), prepared).run(on_event, token)
+        assert not results["model1"]["complete"]
+        results = make_run(tmp_path, cfg, ("model1", "model2"), prepared).run()
+        assert results["model1"]["complete"] and results["model2"]["complete"]
+
+
+def test_two_model_mode_never_calls_third(tmp_path):
+    with MockLLMServer(responder=responder) as srv:
+        cfg = config_for(srv.url, names=("good", "flaky", "hallucin"))
+        run = make_run(tmp_path, cfg, ("model1", "model2"))
+        write_outputs(run, run.run())
+        models = {r["body"]["model"] for r in srv.requests}
+    assert models == {"good", "flaky"}
+    assert not (tmp_path / "model3.json").exists()
+    with pytest.raises(ValueError):
+        make_run(tmp_path, cfg, ("model1",))
+
+
+def test_small_output_limit_splits_passives(tmp_path):
+    with MockLLMServer(responder=responder) as srv:
+        cfg = config_for(srv.url, max_out=2_200)
+        run = make_run(tmp_path, cfg, ("model1", "model2"))
+        power = run.blocks.blocks[0]
+        required, _, batches = run.plan_components(power, 2_200)
+        assert batches and all(run.board.category(r) != "passive" for r in required)
+        results = run.run()
+        outputs = write_outputs(run, results)
+        batch_calls = [r for r in srv.requests if "components_to_describe" in r["body"]["messages"][1]["content"]]
+    assert batch_calls and outputs["model1"]["schema_errors"] == []
+    doc = json.loads(outputs["model1"]["path"].read_text(encoding="utf-8"))
+    c1 = next(c for c in doc["components"] if c["refdes"] == "C1")
+    assert c1["role"] == "pasif"

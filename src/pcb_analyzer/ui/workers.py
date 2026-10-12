@@ -25,6 +25,7 @@ class TaskSignals(QObject):
     finished = Signal(object)          # sonuç
     failed = Signal(str)               # Türkçe hata özeti
     cancelled = Signal()
+    event = Signal(object)             # ayrıntılı ilerleme olayları (üretim aşaması)
 
 
 class BackgroundTask(QRunnable):
