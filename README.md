@@ -4,7 +4,7 @@ Bir elektronik kartın netlist'ini ve datasheet JSON'larını analiz edip test a
 
 ## Durum
 
-**Aşama 7 tamamlandı** (SPEC bölüm 11).
+**Aşama 8 tamamlandı** (SPEC bölüm 11).
 
 | Ekran | Durum |
 |---|---|
@@ -12,8 +12,8 @@ Bir elektronik kartın netlist'ini ve datasheet JSON'larını analiz edip test a
 | 2. Girdi | Çalışıyor: netlist + datasheet yükleme, çapraz kontrol, MPN eşleştirme, parça sınıflandırma, eksik türleri yapay zekâyla tamamlama |
 | 3. Ray onayı | Çalışıyor: ad/net sınıfı/datasheet pini ile tespit, çelişki uyarısı, düzenleme ve onay |
 | 4. Blok önizleme | Çalışıyor: kodla blok ayırma, blok arayüzleri, token tahmini, datasheet–netlist uyumsuzluk raporu |
-| 5. Çalıştırma | Çalışıyor: modellerle blok analizi, düzeltme/devam turları, ilerleme kaydı ve devam, `modelN.json` çıktıları. Skorlama Aşama 8'de |
-| 6. Sonuç | Düzen hazır; veriler Aşama 8-10'da |
+| 5. Çalıştırma | Çalışıyor: modellerle blok analizi, düzeltme/devam turları, ilerleme kaydı ve devam, `modelN.json` çıktıları, ardından kör çapraz skorlama ve skor logu |
+| 6. Sonuç | Skor tablosu, kazanan, tartışmalı bloklar, skor logu. Birleştirme ve dışa aktarma Aşama 9-10'da |
 
 Denemek için sentetik kart: `tests/fixtures/small_board/synthetic_board.json` ve `tests/fixtures/small_board/datasheets/`.
 
@@ -65,6 +65,7 @@ Testler yalnızca `tests/fixtures/` altındaki sentetik veriyi kullanır.
 
 Çıktı klasörü Girdi ekranında seçilir (boşsa `~/pcb_analyzer_cikti/<kart adı>`):
 - `model1.json`, `model2.json`, `model3.json`: her modelin kart bilgi JSON'u (`src/pcb_analyzer/schema/board_info.schema.json` ile doğrulanır)
+- `scoring_log.md` / `scoring_log.json`: kim kimi nasıl puanladı, kanıtlar, kazananlar, karar yorumu
 - `.pcb_run/`: ilerleme kaydı ve modellerin ham cevapları. Gizli bilgi içerir; iş bitince silinebilir.
 
 ## Ayarlar ve anahtarlar

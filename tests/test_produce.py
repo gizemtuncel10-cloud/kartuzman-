@@ -169,7 +169,8 @@ def test_cancel_stops_and_resume_finishes(tmp_path):
         token = CancelToken()
 
         def on_event(e):
-            if e["type"] == "block":
+            # model1'in ilk bloğundan sonra iptal: model1'in en az iki bloğu kesin kalır.
+            if e["type"] == "block" and e["model"] == "model1":
                 token.cancel()
         results = make_run(tmp_path, cfg, ("model1", "model2"), prepared).run(on_event, token)
         assert not results["model1"]["complete"]

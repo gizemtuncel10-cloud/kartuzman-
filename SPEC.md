@@ -253,6 +253,15 @@ Uygulama notları (Aşama 7, kullanıcı kararları 2026-10-12):
 - **Nihai blok skoru** = %70 hakem ortalaması + %30 kod doğrulama skoru (oran ayarlanabilir). Beraberlikte kod doğrulama skoru belirleyicidir.
 - İki hakemin aynı adaya skor farkı eşiği (varsayılan 3 puan) aşarsa blok **tartışmalı** işaretlenir.
 
+Uygulama notları (Aşama 8):
+- 3 modelde her hakem bir blok için diğer iki adayı **tek çağrıda** puanlar (A/B etiketli, model adı yok, sıra blok+hakem başına rastgele ama tekrarlanabilir). 2 modelde her çağrıda tek aday vardır.
+- Hakem rolü ayarlardaki "Hakem" seçimiyle belirlenir; hiç seçili yoksa tüm modeller hakemdir. Başarısız blok aday olamaz.
+- Hakem skoru: kriter puanlarının ayar ağırlıklarıyla ağırlıklı ortalaması (0-10). Kod doğrulama skoru (`pipeline/validate.py`, 0-10): refs geçerliliği %40, "netlist" dayanaklı pin-net iddialarının doğruluğu %20, iddialarda kaynak %10, zorunlu bileşen kapsamı %10, karar kapsamı %10, şema %10.
+- Hakem skoru alamayan adayın nihai skoru kod skorudur ve düşük güvenli işaretlenir. Beraberlikte kod skoru, o da eşitse model sırası belirler.
+- Model ortalaması tüm bloklar üzerinden alınır; başarısız blok 0 sayılır. Birleştirilmiş skor = blok kazananlarının nihai skor ortalaması.
+- Hakem cevapları da `.pcb_run` altında saklanır; adayların içeriği değişmedikçe yeniden kullanılır.
+- `scoring_log.json` ek alanları: `code_validation` (blok×model ayrıntı), `model_averages`, `failed_judgements`, `production_failures`, `discrepancy_divergence` (modellerin farklı karar verdiği uyumsuzluklar).
+
 ### Adım 6. Birleştirme: `merged_best.json`
 - Her bloğun en yüksek nihai skorlu versiyonu alınır. Blok kimlikleri ve arayüzleri kodla sabit olduğundan değiştirilebilir.
 - Her blokta `source_model` ve `block_score` yazılır, `meta.source_model_map` dolar.

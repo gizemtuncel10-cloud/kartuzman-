@@ -1,17 +1,16 @@
 """Ekran 6: Sonuç (SPEC 5 Adım 5-8, 9.6)."""
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QListWidget, QPushButton, QTableWidget,
-    QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
+    QAbstractItemView, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QListWidget, QPushButton,
+    QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from ...config import AppConfig
+from ..state import AppState
 from ..widgets import PageHeader, StageNotice, summary_label
 
-SCORE_COLUMNS = [
-    "Blok", "model1", "model2", "model3", "Kod doğrulama", "Kazanan", "Tartışmalı",
-]
 OUTPUT_FILES = [
     "model1.json", "model2.json", "model3.json", "merged_best.json",
     "scoring_log.md", "scoring_log.json",
@@ -19,16 +18,17 @@ OUTPUT_FILES = [
 
 
 class ResultsPage(QWidget):
-    def __init__(self, config: AppConfig, parent: QWidget | None = None) -> None:
+    def __init__(self, config: AppConfig, state: AppState | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.config = config
+        self.state = state or AppState()
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
             "6. Sonuç",
             "Blok skorları, tartışmalı bloklar ve kazanan. Birleştirilmiş JSON ile tek model "
             "kazananı arasındaki farka bakarak hangisine güveneceğinize siz karar verin.",
         ))
-        layout.addWidget(StageNotice("Sonuçlar Aşama 8-10'da bağlanacak."))
+        layout.addWidget(StageNotice("Birleştirme, kart özeti ve dışa aktarma Aşama 9-10'da bağlanacak."))
 
         decision = QGroupBox("Karar")
         form = QFormLayout(decision)
@@ -36,25 +36,29 @@ class ResultsPage(QWidget):
         self.merged_score = summary_label()
         self.best_single_score = summary_label()
         self.score_diff = summary_label()
+        self.comment = summary_label()
+        self.comment.setWordWrap(True)
         form.addRow("Genel kazanan (tüm JSON)", self.overall_winner)
         form.addRow("Birleştirilmiş JSON skoru", self.merged_score)
         form.addRow("Tek model kazananı skoru", self.best_single_score)
         form.addRow("Fark", self.score_diff)
+        form.addRow("Yorum", self.comment)
         layout.addWidget(decision)
 
         tabs = QTabWidget()
-        self.score_table = QTableWidget(0, len(SCORE_COLUMNS))
-        self.score_table.setHorizontalHeaderLabels(SCORE_COLUMNS)
-        self.score_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.score_table.setSortingEnabled(True)
+        self.score_table = QTableWidget(0, 0)
+        self.score_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.score_table.verticalHeader().setVisible(False)
         tabs.addTab(self.score_table, "Skor tablosu")
         self.disputed_list = QListWidget()
+        self.disputed_list.setWordWrap(True)
         tabs.addTab(self.disputed_list, "Tartışmalı bloklar")
         self.log_browser = QTextBrowser()
         self.log_browser.setPlaceholderText("scoring_log.md burada görüntülenecek.")
         tabs.addTab(self.log_browser, "Skor logu")
         self.summary_browser = QTextBrowser()
         tabs.addTab(self.summary_browser, "Kart özeti")
+        self.tabs = tabs
         layout.addWidget(tabs, 1)
 
         buttons = QHBoxLayout()
@@ -67,3 +71,61 @@ class ResultsPage(QWidget):
         buttons.addWidget(self.open_folder)
         buttons.addWidget(self.export_button)
         layout.addLayout(buttons)
+
+        self.state.production_finished.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self) -> None:
+        prod = self.state.production
+        log = prod.get("log") if prod else None
+        labels = (self.overall_winner, self.merged_score, self.best_single_score, self.score_diff, self.comment)
+        if not log:
+            for lbl in labels:
+                lbl.setText("-")
+            self.score_table.setRowCount(0)
+            self.disputed_list.clear()
+            self.log_browser.clear()
+            return
+        mv = log["merged_vs_best_single"]
+        winner = log["overall_winner"]
+        self.overall_winner.setText(f"{winner} ({log['models'].get(winner, '')}), ortalama {log['model_averages'][winner]:.2f}")
+        self.merged_score.setText(f"{mv['merged_score']:.2f}")
+        self.best_single_score.setText(f"{mv['best_single_score']:.2f} ({mv['best_single_model']})")
+        self.score_diff.setText(f"{mv['difference']:+.2f}")
+        self.comment.setText(log["decision_comment"])
+
+        models = list(log["models"])
+        headers = ["Blok"] + [f"{m} (hakem / kod / nihai)" for m in models] + ["Kazanan", "Tartışmalı"]
+        self.score_table.setColumnCount(len(headers))
+        self.score_table.setHorizontalHeaderLabels(headers)
+        self.score_table.setRowCount(len(log["block_results"]))
+        for row, b in enumerate(log["block_results"]):
+            cells = [b["block_id"]]
+            for m in models:
+                c = b["candidates"][m]
+                cells.append("başarısız" if c["status"] != "ok" else
+                             f"{c['judge_avg'] if c['judge_avg'] is not None else '-'} / {c['code_score']:.1f} / {c['final']:.2f}")
+            cells += [b["winner"] or "-", "evet" if b["disputed"] else ""]
+            for col, value in enumerate(cells):
+                item = QTableWidgetItem(value)
+                if b["disputed"] and col == len(cells) - 1:
+                    item.setForeground(Qt.darkRed)
+                if col > 0 and col <= len(models) and models[col - 1] == b["winner"]:
+                    font = item.font()
+                    font.setBold(True)
+                    item.setFont(font)
+                self.score_table.setItem(row, col, item)
+        self.score_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.score_table.horizontalHeader().setStretchLastSection(True)
+
+        self.disputed_list.clear()
+        for b in log["block_results"]:
+            if b["disputed"]:
+                spread = ", ".join(f"{m}: {v:.1f} puan fark" for m, v in b["judge_spread"].items())
+                self.disputed_list.addItem(f"{b['block_id']}: hakemler ayrıştı ({spread})")
+        if not self.disputed_list.count():
+            self.disputed_list.addItem("(tartışmalı blok yok)")
+        self.tabs.setTabText(1, f"Tartışmalı bloklar ({sum(b['disputed'] for b in log['block_results'])})")
+        paths = prod.get("log_paths")
+        if paths:
+            self.log_browser.setMarkdown(paths[1].read_text(encoding="utf-8"))

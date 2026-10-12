@@ -122,3 +122,42 @@ def correction_message(errors: list[str]) -> dict:
     listed = "\n".join(f"- {e}" for e in errors[:25])
     return {"role": "user", "content": "Your JSON was rejected:\n" + listed +
             "\nReturn the COMPLETE corrected JSON object following the response template. Only JSON."}
+
+
+SYSTEM_JUDGE = """You are a strict reviewer and an expert in electrical/electronic board TEST DESIGN. You compare \
+anonymous candidate analyses of ONE functional block against the block's source data (netlist block, datasheets, \
+discrepancy records, user-verified rails). You do not know which system wrote which candidate; judge only the content.
+
+Rules:
+1. Check facts against the source data. Penalise every invented or wrong refdes, pin, net, value or connection.
+2. Score each criterion from 0 (very bad) to 10 (excellent) for EACH candidate independently.
+3. For every score write concrete evidence: which refdes / net / discrepancy id, what is right or wrong.
+4. Do not reward length; reward correctness and usefulness for a test engineer.
+5. Write evidence and comments in TURKISH. Output ONLY one JSON object that follows the response template."""
+
+JUDGE_CRITERIA = {
+    "accuracy": "refdes/pin/net correctness; no invented parts, pins, nets, values or connections",
+    "datasheet_usage": "correct use of datasheet information (pin functions, specs, limits)",
+    "discrepancies": "each discrepancy noticed and decided with sound reasoning (remember datasheets may be wrong)",
+    "coverage": "important parts, functions and test aspects of the block are covered",
+    "usefulness": "practical value for a test engineer (measurements, fault hints, check order)",
+    "schema_validity": "clean, complete and consistent structure; fields used as intended",
+}
+
+
+def judge_messages(block_payload: dict, verified_rails: list[dict], dnp_neighbors: list[dict],
+                   candidates: dict[str, dict]) -> list[dict]:
+    """``candidates``: etiket ("A", "B") -> adayın blok cevabı."""
+    template = {"evaluations": [
+        {"candidate": label,
+         "scores": {k: {"score": 0, "evidence": "<concrete evidence>"} for k in JUDGE_CRITERIA},
+         "comment": "<overall comment>"}
+        for label in candidates]}
+    task = {
+        "task": "Score every candidate on every criterion.",
+        "criteria": JUDGE_CRITERIA,
+        "source": {"user_verified_rails": verified_rails, "block": block_payload, "dnp_neighbors": dnp_neighbors},
+        "candidates": [{"label": label, "analysis": analysis} for label, analysis in candidates.items()],
+        "response_template": template,
+    }
+    return [{"role": "system", "content": SYSTEM_JUDGE}, _user(task)]

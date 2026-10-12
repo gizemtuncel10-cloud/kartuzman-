@@ -270,7 +270,14 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
         _wait_for_tasks(app)
     assert finished and window.state.production["model_ids"] == ["model1", "model2"]
     assert (tmp_path / "model1.json").exists() and not (tmp_path / "model3.json").exists()
-    assert page.model_bars["model1"].value() == 3
-    assert page.token_table.item(0, 4).text() == "4"
-    assert "Üretim tamamlandı" in page.stage_label.text()
-    assert "model1.json" in page.log_view.toPlainText()
+    assert page.model_bars["model1"].value() == 3 and page.model_bars["model1"].format() == "hakem %v / %m"
+    assert page.token_table.item(0, 4).text() == "7"          # 3 blok + özet + 3 hakem çağrısı
+    assert "Üretim ve skorlama tamamlandı" in page.stage_label.text()
+    log_text = page.log_view.toPlainText()
+    assert "model1.json" in log_text and "scoring_log.md" in log_text
+    assert (tmp_path / "scoring_log.json").exists()
+    assert window.state.production["score"].mode == "2_models"
+    results = window.results_page
+    assert results.score_table.rowCount() == 3
+    assert results.overall_winner.text().startswith("model1")
+    assert "Karar" in results.log_browser.toPlainText()

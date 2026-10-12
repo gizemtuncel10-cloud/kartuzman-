@@ -11,7 +11,9 @@ from PySide6.QtWidgets import (
 
 from ...config import AppConfig
 from ...llm import make_client, usable_models
+from ...pipeline.judge import ScoringRun
 from ...pipeline.produce import ProductionRun, write_outputs
+from ...pipeline.scoring_log import build_scoring_log, write_scoring_log
 from ..state import AppState
 from ..widgets import PageHeader
 from ..workers import BackgroundTask
@@ -188,7 +190,15 @@ class RunPage(QWidget):
         self._log(f"Başladı. Çıktı klasörü: {out_dir}")
         self.stage_label.setText("Bloklar analiz ediliyor…")
 
-        task = BackgroundTask(lambda _report, token: run.run(task.signals.event.emit, token))
+        def work(_report, token):
+            results = run.run(task.signals.event.emit, token)
+            if token.cancelled:
+                return results, None
+            task.signals.event.emit({"type": "phase", "message": "Çapraz skorlama başladı."})
+            score = ScoringRun(run, results).run(task.signals.event.emit, token)
+            return results, score
+
+        task = BackgroundTask(work)
         task.signals.event.connect(self._on_event)
         task.signals.finished.connect(self._on_finished)
         task.signals.cancelled.connect(self._on_cancelled)
@@ -210,11 +220,17 @@ class RunPage(QWidget):
     def _on_event(self, event: dict) -> None:
         kind = event.get("type")
         model = event.get("model")
-        if kind == "block":
+        if kind in ("block", "judge"):
             bar = self.model_bars.get(model)
             if bar is not None:
+                if kind == "judge" and bar.format() != "hakem %v / %m":
+                    bar.setRange(0, event["total"])
+                    bar.setFormat("hakem %v / %m")
                 bar.setValue(event["done"])
             self._log(f"[{model}] {event['message']}")
+        elif kind == "phase":
+            self.stage_label.setText("Çapraz skorlama yapılıyor…")
+            self._log(event["message"])
         elif kind == "usage":
             self._fill_tokens()
         elif kind in ("log", "model_done") and event.get("message"):
@@ -226,20 +242,30 @@ class RunPage(QWidget):
         self.refresh_models()
         self._fill_tokens()
 
-    def _on_finished(self, results: dict) -> None:
+    def _on_finished(self, out) -> None:
+        results, score = out
         run = self._run
         outputs = write_outputs(run, results)
+        log = paths = None
+        if score is not None:
+            log = build_scoring_log(run, results, score, self.state.rail_edits)
+            paths = write_scoring_log(run.out_dir, log)
         self.state.production = {"results": results, "outputs": outputs, "out_dir": run.out_dir,
-                                 "model_ids": run.model_ids, "run": run}
+                                 "model_ids": run.model_ids, "run": run, "score": score, "log": log,
+                                 "log_paths": paths}
         self._finish_common()
+        if paths:
+            self._log(f"Skor logu yazıldı: {paths[1]}")
+            self._log(log["decision_comment"])
         for mid, info in outputs.items():
             note = f"{info['blocks_ok']}/{info['blocks_total']} blok"
             if info["schema_errors"]:
                 note += f", ŞEMA HATASI: {info['schema_errors'][0]}"
             self._log(f"[{mid}] yazıldı: {info['path']} ({note})")
         failed = sum(info["blocks_total"] - info["blocks_ok"] for info in outputs.values())
-        self.stage_label.setText("Üretim tamamlandı." + (f" {failed} başarısız blok var; "
-                                                          "'Başlat / devam et' ile yeniden denenebilir." if failed else ""))
+        done = "Üretim ve skorlama tamamlandı." if score is not None else "Üretim tamamlandı."
+        self.stage_label.setText(done + (f" {failed} başarısız blok var; "
+                                         "'Başlat / devam et' ile yeniden denenebilir." if failed else ""))
         self.state.production_finished.emit()
 
     def _on_cancelled(self) -> None:

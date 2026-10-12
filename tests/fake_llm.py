@@ -46,8 +46,26 @@ def block_answer(task: dict) -> dict:
     }
 
 
+CRITERIA = ["accuracy", "datasheet_usage", "discrepancies", "coverage", "usefulness", "schema_validity"]
+
+
+def judge_answer(task: dict, model: str) -> dict:
+    base = 3 if model == "harsh" else 8
+    evals = []
+    for cand in task["candidates"]:
+        analysis = cand["analysis"]
+        # Yanlış bağlantı iddiası olan aday doğrulukta düşük alır (iyi hakem fark eder).
+        wrong = any("yanlış bağlantı" in c["text"] for c in analysis.get("claims", []))
+        scores = {k: {"score": (2 if wrong and k == "accuracy" and model != "harsh" else base),
+                      "evidence": f"{analysis['block_id']} incelendi"} for k in CRITERIA}
+        evals.append({"candidate": cand["label"], "scores": scores, "comment": "sentetik değerlendirme"})
+    return {"evaluations": evals}
+
+
 def answer(messages, model="good"):
     task = _user(messages)
+    if "candidates" in task:
+        return judge_answer(task, model)
     if "components_to_describe" in task:
         return {"components": [{"refdes": r, "role": "pasif", "expected_operation": "çalışır",
                                 "confidence": "low"} for r in task["components_to_describe"]]}
@@ -67,6 +85,8 @@ def responder(messages, model):
     flaky     : her konuşmanın ilk cevabında uyumsuzluk kararları eksik (düzeltme turu gerekir)
     hallucin  : her zaman blokta olmayan parça uydurur (blok başarısız olmalı)
     fail_B02  : B02 bloğunda her zaman bozuk JSON
+    wrongconn : geçerli ama gerçek olmayan bir pin-net bağlantısı iddia eder (kod skoru düşmeli)
+    harsh     : hakem olarak her kritere 3 verir (tartışmalı blok oluşturmak için)
     """
     ans = answer(messages, model)
     is_correction = any(m["role"] == "user" and m["content"].startswith("Your JSON was rejected") for m in messages)
@@ -79,6 +99,13 @@ def responder(messages, model):
                                       "confidence": "high"})
         if model == "fail_B02" and task["block"]["block_id"] == "B02":
             return "bozuk { json"
+        if model == "wrongconn":
+            ref = task["required_components"][0]
+            comp = next(c for c in task["block"]["components"] if c["refdes"] == ref)
+            pin = comp["pins"][0][0]
+            ans["claims"].append({"text": "yanlış bağlantı iddiası", "basis": "netlist",
+                                  "refs": [f"{ref}.{pin}", "GND" if comp["pins"][0][1] != "GND" else "+5V"],
+                                  "confidence": "high"})
     return ans
 
 
