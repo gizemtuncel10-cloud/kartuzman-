@@ -157,6 +157,35 @@ def test_rails_page_detects_edits_and_confirms(window, app):
     assert window.state.verified_rails is None
 
 
+def test_rails_page_model_suggestions(window, app):
+    from fake_llm import responder
+    from mock_llm_server import MockLLMServer
+    page = window.rails_page
+    assert not page.ai_button.isEnabled()                          # netlist yok
+    _load_small(window, app)
+    page.table.set_checked("+5V", False)                           # kullanıcı değişikliği korunmalı
+    with MockLLMServer(responder=responder) as srv:
+        m = window.config.models[0]
+        m.api_url, m.model_name, m.max_retries = srv.url, "good", 0
+        page.refresh_models()
+        assert page.ai_button.isEnabled() and page.ask_model()
+        assert not page.ai_button.isEnabled()
+        _wait_for_tasks(app)
+    rows = {c.net: c for c in page.table.candidates()}
+    assert not rows["N$2"].checked and rows["N$2"].kind == "negative_supply" and rows["N$2"].detected_by == ["model"]
+    assert "model" in rows["VREF"].detected_by and not rows["+5V"].checked
+    assert "2 net önerdi (1 yeni, 1 listede vardı)" in page.ai_status.text()
+    row = [c.net for c in page.table.candidates()].index("N$2")
+    from pcb_analyzer.ui.pages.rails_page import COL_WARN
+    assert "şarj pompası" in page.table.item(row, COL_WARN).text()
+    page.table.set_checked("N$2", True)
+    assert page.confirm_rails()
+    rails = {r["net"]: r for r in window.state.verified_rails}
+    assert rails["N$2"]["detected_by"] == ["model"] and "model_note" in rails["N$2"]
+    assert {e.describe() for e in window.state.rail_edits} >= {"N$2: onay işaretsiz -> işaretli"}
+    assert page.ai_button.isEnabled()
+
+
 def test_rails_page_rejects_bad_voltage(window, app, monkeypatch):
     monkeypatch.setattr(QtWidgets.QMessageBox, "warning", lambda *a, **k: None)
     _load_small(window, app)

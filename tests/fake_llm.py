@@ -102,6 +102,21 @@ def chat_answer(task: dict, model: str) -> str:
     return "\n".join(lines) or "Veride bu bilgi yok."
 
 
+def rail_answer(task: dict, model: str) -> dict:
+    """Ray önerisi: VREF'i pozitif (listede "olası" olarak var), şarj pompası düğümü N$2'yi negatif besleme der."""
+    asked = {n["net"] for n in task["nets_to_classify"]}
+    rails = []
+    if "VREF" in asked:
+        rails.append({"net": "VREF", "type": "positive_supply", "nominal_voltage": 2.5, "confidence": "low",
+                      "reason": "U3.3 ve U4.8'e gidiyor, C8 ile dekuplajlı"})
+    if "N$2" in asked:
+        rails.append({"net": "N$2", "type": "negative_supply", "nominal_voltage": None, "confidence": "medium",
+                      "reason": "U2.5 şarj pompası çıkışı"})
+    if model == "hallucin":
+        rails += [{"net": "UYDURMA_NET", "type": "ground"}, {"net": "SIG_IN", "type": "muz"}]
+    return {"rails": rails}
+
+
 def responder(messages, model):
     """MockLLMServer için. Model adı davranışı seçer:
     good      : her zaman geçerli
@@ -112,6 +127,8 @@ def responder(messages, model):
     harsh     : hakem olarak her kritere 3 verir (tartışmalı blok oluşturmak için)
     nosum     : kart özeti isteklerine bozuk cevap verir
     """
+    if "nets_to_classify" in _user(messages):
+        return rail_answer(_user(messages), model)
     if "chat_question" in _user(messages):
         return chat_answer(_user(messages), model)
     if model == "nosum" and "board" in _user(messages):

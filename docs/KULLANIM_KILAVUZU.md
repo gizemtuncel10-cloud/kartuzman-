@@ -123,6 +123,11 @@ Sütunlar: onay kutusu, net adı, entegre sayısı, bağlı IC pinleri, tür, ge
 - **Tür** ve **gerilim** hücreleri düzenlenebilir. Ground satırında analog / dijital / şasi seçilebilir.
 - ⚠ simgesi, adla pin bilgisinin çeliştiğini gösterir. Örnek: adı `-5V` olan bir net, bir entegrenin `V+` pinine bağlıysa. Böyle satırları mutlaka kontrol edin.
 - **Listede olmayan net ekle…** ile elle ray eklenir. **Yeniden tespit et** düğmesi listeyi baştan kurar.
+- **Yapay zekâya sor** (isteğe bağlı): Ad deseni ve net sınıfının kaçırdığı besleme/ground net'lerini seçili modele sorar.
+  - Modele yalnız henüz işaretli olmayan net'ler gider. Her net için ad, net sınıfı, bağlı entegre pinleri (datasheet pin adlarıyla) ve pasif sayıları gönderilir.
+  - Önerilen yeni net'ler listeye **işaretsiz** eklenir. Tespit kaynağında "yapay zekâ" yazar. "Uyarı / model notu" sütununda modelin türü, güveni ve gerekçesi görünür.
+  - Listede zaten olan bir net için model başka bir tür söylerse satıra uyarı eklenir. Sizin seçtiğiniz tür ve işaret değişmez.
+  - Önerileri kontrol edip uygun gördüklerinizi işaretleyin. İşaretlediğiniz öneriler skor loguna "işaretlendi" olarak yazılır.
 - **Rayları onayla** düğmesi `verified_rails` listesini kaydeder. Bu liste tüm modellere "kullanıcının doğruladığı gerçek" olarak verilir. Yaptığınız değişiklikler skor loguna yazılır.
 
 ---

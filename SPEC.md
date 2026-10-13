@@ -173,6 +173,11 @@ Kullanıcı türü ve gerilimi değiştirebilir, ground'u analog/dijital/şasi d
 
 Sonuç `verified_rails` olarak kaydedilir ve tüm modellerin istemine "kullanıcı doğrulamış gerçek" olarak eklenir. Kullanıcının yaptığı değişiklikler loga yazılır.
 
+**Yapay zekâ önerisi (kullanıcı isteği, 2026-10-13):** Ekrandaki "Yapay zekâya sor" düğmesiyle, isteğe bağlı olarak, seçili modele kodun kaçırdığı besleme/ground net'leri sorulur (`rail_inference.py`). Analiz modelleri yine ray onayından sonra çalışır; bu yalnız kullanıcının başlattığı bir öneri çağrısıdır.
+- Modele ad deseni veya net sınıfıyla işaretli gelmeyen, en az iki dizili parçaya bağlı net'lerin profili gider: ad, net sınıfı, bağlantı sayısı, bağlı entegre pinleri (datasheet pin adlarıyla, en fazla 10), diğer parçaların tür sayıları. Gruplar hâlinde (100 net) sorulur.
+- Cevap kodla doğrulanır: sorulmuş net, tür `positive_supply`/`negative_supply`/`ground`, gerilim sayı veya `null` (ground'da 0). Uyanlar listeye **işaretsiz** eklenir (`detected_by: ["model"]`, `model_note`: tür, güven, Türkçe gerekçe). Listede olan net'e kaynak ve not eklenir, "Elenenler"deyse ana listeye alınır; işaret ve kullanıcının türü değişmez, tür farklıysa uyarı yazılır.
+- Değişiklik logunun başlangıç listesi de önerilerle güncellenir; kullanıcının işaretlediği öneri "işaretlendi" olarak loglanır. Onaylanan rayda `model_note` saklanır.
+
 ### Adım 2. Blok ayırma (modelsiz)
 Bloklar kodla çıkarılır, modeller blok sınırlarını belirlemez. Böylece üç modelin çıktıları blok bazında değiştirilebilir.
 

@@ -16,11 +16,12 @@ from ...rails import (
 )
 from ..state import AppState
 from ..widgets import PageHeader
+from ..workers import BackgroundTask
 
 COL_CHECK, COL_NET, COL_ICS, COL_PINS, COL_KIND, COL_GROUND, COL_VOLT, COL_SOURCE, COL_WARN = range(9)
 RAIL_COLUMNS = [
     "Onay", "Net adı", "Entegre", "Bağlı IC pinleri", "Tür", "Ground türü",
-    "Gerilim (V)", "Tespit kaynağı", "Uyarı",
+    "Gerilim (V)", "Tespit kaynağı", "Uyarı / model notu",
 ]
 WARNING_MARK = "⚠ "
 
@@ -86,6 +87,10 @@ class RailTable(QTableWidget):
         self._loading = False
         self.edited.emit()
 
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt adı
+        super().resizeEvent(event)
+        self.resizeRowsToContents()   # sarılan uyarı metni genişliğe göre yeniden ölçülür
+
     def candidates(self) -> list[RailCandidate]:
         return [copy.deepcopy(c) for c in self._rows]
 
@@ -134,7 +139,8 @@ class RailTable(QTableWidget):
 
         sources = ", ".join(SOURCE_LABELS.get(s, s) for s in cand.detected_by)
         self.setItem(row, COL_SOURCE, _ro_item(sources))
-        warn = _ro_item(WARNING_MARK + cand.warning if cand.warning else "", cand.warning)
+        lines = ([WARNING_MARK + cand.warning] if cand.warning else []) + ([cand.model_note] if cand.model_note else [])
+        warn = _ro_item("\n".join(lines), "\n".join(lines) or None)
         if cand.warning:
             warn.setForeground(Qt.darkRed)
         self.setItem(row, COL_WARN, warn)
@@ -195,9 +201,10 @@ class RailsPage(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
             "3. Besleme ve ground onayı",
-            "Hiçbir model çağrılmadan önce besleme ve ground net'lerini onaylayın. İşaretli satırlar "
+            "Analiz başlamadan önce besleme ve ground net'lerini onaylayın. İşaretli satırlar "
             "'kullanıcı doğrulamış gerçek' olarak tüm modellere verilir. Tür, ground türü ve gerilim "
-            "düzenlenebilir. Uyarılı satırlarda ad ile bağlı entegre pinleri çelişiyor.",
+            "düzenlenebilir. Uyarılı satırlarda ad ile bağlı entegre pinleri çelişiyor. İsterseniz "
+            "'Yapay zekâya sor' ile modelin önerdiği net'leri de ekleyebilirsiniz (işaretsiz gelir).",
         ))
 
         self.info = QLabel("Önce 2. adımda netlist'i yükleyin.")
@@ -213,6 +220,22 @@ class RailsPage(QWidget):
         layout.addWidget(self.rejected_table, 0)
         self.rejected_toggle.toggled.connect(self._toggle_rejected)
         self._layout = layout
+
+        ai_row = QHBoxLayout()
+        ai_row.addWidget(QLabel("Yapay zekâ önerisi:"))
+        self.ai_model = QComboBox()
+        self.ai_button = QPushButton("Yapay zekâya sor")
+        self.ai_button.setToolTip(
+            "Ad deseni ve net sınıfının kaçırdığı besleme/ground net'lerini modele sorar. Modele her net için ad, "
+            "bağlı entegre pinleri ve pasif sayıları gider. Öneriler işaretsiz eklenir; kararı siz verirsiniz.")
+        self.ai_button.clicked.connect(lambda: self.ask_model())
+        self.ai_status = QLabel()
+        self.ai_status.setWordWrap(True)
+        ai_row.addWidget(self.ai_model)
+        ai_row.addWidget(self.ai_button)
+        ai_row.addWidget(self.ai_status, 1)
+        layout.addLayout(ai_row)
+        self._ai_task = None
 
         buttons = QHBoxLayout()
         self.add_net = QPushButton("Listede olmayan net ekle…")
@@ -232,7 +255,75 @@ class RailsPage(QWidget):
         self.table.edited.connect(self._on_edited)
         self.rejected_table.edited.connect(self._on_edited)
         state.board_changed.connect(self.refresh)
+        self.refresh_models()
         self.refresh()
+
+    def refresh_models(self) -> None:
+        from ...llm import usable_models
+        current = self.ai_model.currentData()
+        self.ai_model.clear()
+        for m in usable_models(self.config):
+            self.ai_model.addItem(m.display_name, m.model_id)
+        if current is not None and self.ai_model.findData(current) >= 0:
+            self.ai_model.setCurrentIndex(self.ai_model.findData(current))
+        self._update_ai_button()
+
+    def _update_ai_button(self) -> None:
+        self.ai_button.setEnabled(self.state.board is not None and self.ai_model.count() > 0
+                                  and self._ai_task is None)
+
+    def ask_model(self, client=None) -> bool:
+        """Seçili modele ray önerisi sorar (arka planda). ``client`` testler içindir."""
+        from ...llm import make_client
+        from ...rail_inference import run_rail_inference
+        board = self.state.board
+        model_id = self.ai_model.currentData()
+        if board is None or self._ai_task is not None or (client is None and model_id is None):
+            return False
+        client = client or make_client(self.config.model(model_id), self.config)
+        current = self.all_candidates()
+        self.ai_status.setText("Model net'leri inceliyor…")
+        task = BackgroundTask(lambda report, token: run_rail_inference(board, current, client, report=report,
+                                                                       token=token))
+        task.signals.progress.connect(lambda done, total, msg: self.ai_status.setText(msg))
+        task.signals.finished.connect(self._on_suggestions)
+        task.signals.failed.connect(self._on_ai_failed)
+        self._ai_task = task.start()
+        self._update_ai_button()
+        return True
+
+    def _on_suggestions(self, result) -> None:
+        from ...rail_inference import apply_suggestions
+        self._ai_task = None
+        suggestions, errors = result
+        board = self.state.board
+        current = self.all_candidates()
+        listed = {c.net for c in current}
+        accepted = [s for s in suggestions if s.accepted]
+        updated = apply_suggestions(board, current, suggestions)
+        # Değişiklik logu için başlangıç listesi de önerilerle güncellenir: modelin eklediği satırları
+        # kullanıcı işaretlerse bu "elle eklendi" değil "işaretlendi" olarak kaydedilir.
+        self.state.rail_candidates = apply_suggestions(board, self.state.rail_candidates, suggestions)
+        self.table.set_candidates([c for c in updated if c.section == MAIN])
+        self.rejected_table.set_candidates([c for c in updated if c.section != MAIN])
+        self._update_info(updated)
+        new = sum(1 for s in accepted if s.net not in listed)
+        rejected = len(suggestions) - len(accepted)
+        parts = [f"Model {len(accepted)} net önerdi ({new} yeni, {len(accepted) - new} listede vardı)."]
+        if rejected:
+            parts.append(f"{rejected} öneri geçersiz olduğu için alınmadı.")
+        if errors:
+            parts.append("Hatalar: " + "; ".join(errors))
+        if accepted:
+            parts.append("Yeni öneriler işaretsiz; kontrol edip işaretleyin.")
+        self.ai_status.setText(" ".join(parts))
+        self._update_ai_button()
+        self._on_edited()
+
+    def _on_ai_failed(self, message: str) -> None:
+        self._ai_task = None
+        self.ai_status.setText(f"Model önerisi alınamadı: {message}")
+        self._update_ai_button()
 
     def _toggle_rejected(self, on: bool) -> None:
         self.rejected_table.setVisible(on)
@@ -243,6 +334,8 @@ class RailsPage(QWidget):
         has_board = board is not None
         for w in (self.add_net, self.redetect, self.confirm):
             w.setEnabled(has_board)
+        self._update_ai_button()
+        self.ai_status.clear()
         if not has_board:
             self.table.set_candidates([])
             self.rejected_table.set_candidates([])
@@ -255,16 +348,20 @@ class RailsPage(QWidget):
         rejected = [c for c in candidates if c.section == REJECTED]
         self.table.set_candidates(main)
         self.rejected_table.set_candidates(rejected)
+        self._update_info(candidates)
+        self.state.set_verified_rails(None, [])
+        self._set_status("Henüz onaylanmadı.", ok=None)
+
+    def _update_info(self, candidates: list[RailCandidate]) -> None:
+        main = [c for c in candidates if c.section == MAIN]
+        rejected = len(candidates) - len(main)
         self.rejected_toggle.setText(
-            f"Elenenler ({len(rejected)}): bir entegrenin besleme/ground pinine bağlı, kurala uymayan net'ler"
-        )
+            f"Elenenler ({rejected}): bir entegrenin besleme/ground pinine bağlı, kurala uymayan net'ler")
         warned = sum(1 for c in candidates if c.warning)
         self.info.setText(
             f"{len(main)} aday, {sum(c.checked for c in main)} tanesi işaretli"
             + (f". {warned} satırda uyarı var, kontrol edin." if warned else ".")
         )
-        self.state.set_verified_rails(None, [])
-        self._set_status("Henüz onaylanmadı.", ok=None)
 
     def all_candidates(self) -> list[RailCandidate]:
         return self.table.candidates() + self.rejected_table.candidates()

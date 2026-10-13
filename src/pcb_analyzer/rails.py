@@ -7,6 +7,7 @@ Tespit kaynakları (``detected_by``):
   - ``pintype``: netlist ``pintype: power_in`` (dönüştürücü çıkarımı, zayıf kanıt)
   - ``ic_count``: eşikten fazla entegreye gidiyor
   - ``user``: kullanıcı elle ekledi
+  - ``model``: kullanıcı isteğiyle yapay zekâ önerdi (``rail_inference.py``, varsayılan işaretsiz)
 
 Listeye giriş:
   - ad deseni (olası değil) veya net sınıfı -> ana liste, işaretli
@@ -34,7 +35,7 @@ GROUND_KIND_LABELS = {None: "-", "analog": "Analog", "digital": "Dijital", "chas
 
 SOURCE_LABELS = {
     "name_regex": "ad", "net_class": "net sınıfı", "datasheet_pin": "datasheet pini",
-    "pintype": "pintype", "ic_count": "entegre sayısı", "user": "kullanıcı",
+    "pintype": "pintype", "ic_count": "entegre sayısı", "user": "kullanıcı", "model": "yapay zekâ",
 }
 
 MAIN = "main"
@@ -140,16 +141,20 @@ class RailCandidate:
     possible: bool = False          # "olası" (VREF gibi belirsiz ad)
     warning: str | None = None
     pin_evidence: dict[str, list[str]] = field(default_factory=dict)  # tür -> ["U4.4 (V+)"]
+    model_note: str | None = None   # yapay zekâ önerisi ve gerekçesi
 
     def to_verified(self, user_changed: bool) -> dict:
         """SPEC 8 ``verified_rails`` kaydı."""
-        return {
+        record = {
             "net": self.net, "type": self.kind, "nominal_voltage": self.nominal_voltage,
             "ground_kind": self.ground_kind if self.kind == GROUND else None,
             "ic_count": self.ic_count, "ic_pins": list(self.ic_pins),
             "detected_by": list(self.detected_by), "user_confirmed": True,
             "user_changed": user_changed, "warning": self.warning,
         }
+        if self.model_note:
+            record["model_note"] = self.model_note
+        return record
 
 
 def _pin_sort_key(item: str):

@@ -99,5 +99,6 @@ class MainWindow(QMainWindow):
         self.run_page.refresh_models()
         self.input_page.refresh_models()
         self.chat_page.refresh_models()
+        self.rails_page.refresh_models()
         self.blocks_page.start_split()
         self.statusBar().showMessage("Ayarlar kaydedildi.", 5000)
