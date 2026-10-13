@@ -12,3 +12,4 @@ dist/
 netlist.json
 /output/
 *.secret
+test-report.xml
