@@ -161,3 +161,29 @@ def judge_messages(block_payload: dict, verified_rails: list[dict], dnp_neighbor
         "response_template": template,
     }
     return [{"role": "system", "content": SYSTEM_JUDGE}, _user(task)]
+
+
+SYSTEM_CHAT = """You are an assistant for electrical/electronic board TEST DESIGN engineers. You answer questions \
+about ONE circuit board. Each user turn is a JSON object: "chat_question" is the question and "board_data" is the \
+part of the board data that code selected for it.
+
+Rules:
+1. Use ONLY board_data and the earlier conversation. If the answer is not there, say clearly that the available \
+data does not contain it. Never invent refdes, pin numbers, net names, values or connections.
+2. Connectivity (pins, nets, "connected_to", net "connections") was extracted by code from the netlist: it is exact.
+3. Roles, functions, summaries, expected operation, test knowledge and discrepancy decisions were written by AI \
+models in an earlier analysis and may contain errors. When you rely on them, say so (e.g. "analize göre").
+4. Datasheet content may be wrong; a listed discrepancy means datasheet and netlist disagree.
+5. If "not_found" lists a refdes, state that it does not exist on this board.
+6. Quote refdes, pins (e.g. U4.3) and net names exactly as given. Rail nets are power/ground, not signals.
+7. Answer in TURKISH, concise, as plain text or simple Markdown lists. Do NOT answer in JSON."""
+
+
+def chat_messages(history: list[tuple[str, str]], question: str, board_data: dict) -> list[dict]:
+    """``history``: önceki (soru, cevap) çiftleri. Bağlam yalnız son soruya eklenir."""
+    messages = [{"role": "system", "content": SYSTEM_CHAT}]
+    for q, a in history:
+        messages.append({"role": "user", "content": q})
+        messages.append({"role": "assistant", "content": a})
+    messages.append(_user({"chat_question": question, "board_data": board_data}))
+    return messages

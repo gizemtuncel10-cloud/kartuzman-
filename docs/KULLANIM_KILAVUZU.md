@@ -2,7 +2,7 @@
 
 Bu uygulama bir kartın `netlist.json` dosyasını ve datasheet JSON klasörünü okur. Şirket içi 2 veya 3 dil modeliyle kartı blok blok analiz eder ve test amaçlı **kart bilgi JSON'u** üretir. Ayrıntılı tanım için [SPEC.md](../SPEC.md) dosyasına bakın.
 
-Kısa akış: **Ayarlar → Girdi → Ray onayı → Blok önizleme → Çalıştırma → Sonuç**. Pencerenin altındaki `← Geri` / `İleri →` düğmeleriyle veya soldaki adım listesinden ilerlenir.
+Kısa akış: **Ayarlar → Girdi → Ray onayı → Blok önizleme → Çalıştırma → Sonuç → Soru-cevap**. Pencerenin altındaki `← Geri` / `İleri →` düğmeleriyle veya soldaki adım listesinden ilerlenir.
 
 ---
 
@@ -189,7 +189,44 @@ Bağlantı verisini (pin-net) her zaman kod yazar. Bilinmeyen alanlar `null` olu
 
 ---
 
-## 8. Komut satırı (arayüzsüz)
+## 8. Soru-cevap (7. ekran)
+
+![Soru-cevap](screenshots/7_soru_cevap.png)
+
+Kart hakkında serbest soru sorulur. Örnek sorular:
+- U11 nereye bağlı? Görevi ne?
+- -5V rayına hangi entegreler bağlı?
+- Kartın besleme rayları neler? Kartın genel işlevi ne?
+- B03 bloğunu anlat. TP4'te ne ölçmeliyim? Hangi parçalar dizilmiyor (DNP)?
+
+**Kaynak:** Analiz bitince sonucu (`merged_best.json`) kendiliğinden yüklenir. Daha önce üretilmiş bir analiz için **Analiz dosyası aç…** düğmesiyle `merged_best.json` (veya `modelN.json`) seçilir. Bu yolla analizi yeniden çalıştırmadan, dosyayı alan herkes soru sorabilir. Aynı kartın netlist'i Girdi ekranında yüklüyse datasheet bilgisi de kullanılır.
+
+**Nasıl çalışır:**
+1. Kod sorudaki parçaları (`U11`, `u11'in`), net adlarını (`-5V`, `CTRL_A`), blokları (`B03`) ve konuları (besleme, test, arıza, uyumsuzluk, DNP, genel) bulur.
+2. Modele kartın tamamı değil, yalnız bunlarla ilgili veri gider:
+   - kısa kart özeti, raylar ve blok listesi
+   - sorulan parçanın tüm pinleri ve her pinin bağlı olduğu diğer parçalar
+   - sorulan net'in bağlantıları
+   - blok özeti ve ilgili konunun bilgileri
+3. "Peki görevi ne?" gibi devam sorularında önceki sorudaki parça kullanılır. Soru kartın geneliyle ilgiliyse ("Kartın…") önceki parça kullanılmaz.
+4. Her cevabın altında hangi verinin kullanıldığı yazar.
+
+**Güvenilirlik:**
+- Bağlantı bilgisi (hangi pin hangi net'e, net'te kimler var) netlist'ten kodla çıkarılır ve kesindir.
+- Görev, işlev ve test bilgisi analizdeki modellerin yorumudur, hatalı olabilir. Model bu durumda "analize göre" der.
+- Cevapta kartta olmayan bir refdes geçerse ⚠ uyarısı çıkar.
+- Kartta olmayan bir parça sorulursa ("U99 nedir?") model bunu söyler.
+
+**Düğmeler:**
+- **Cevaplayan model:** soruyu cevaplayacak model. Varsayılan, kart özetini yazan modeldir.
+- **Sohbeti kaydet…:** soruları ve cevapları Markdown dosyası olarak kaydeder.
+- **Sohbeti temizle:** geçmişi siler.
+
+Sohbet geçmişi yalnız bellekte tutulur, kaydetmediğiniz sürece diske yazılmaz.
+
+---
+
+## 9. Komut satırı (arayüzsüz)
 
 Toplu çalıştırma için:
 
@@ -204,7 +241,7 @@ pcb-analyzer-cli --netlist kart.json --datasheets datasheetler/ --out cikti/ --m
 
 ---
 
-## 9. Gerçek netlist yapısını paylaşmak
+## 10. Gerçek netlist yapısını paylaşmak
 
 Gerçek netlist'in yapısında bir değişiklik olduğunda (yeni alan, farklı tür değerleri) şu komutu çalıştırın:
 
@@ -216,7 +253,7 @@ python tools/inspect_netlist.py netlist.json --datasheets datasheetler --show-va
 
 ---
 
-## 10. Modele bağlanmadan deneme
+## 11. Modele bağlanmadan deneme
 
 ```bash
 python tests/mock_llm_server.py
@@ -233,7 +270,7 @@ Sahte sunucunun model adına göre davranışları:
 
 ---
 
-## 11. Güvenlik notları
+## 12. Güvenlik notları
 
 - Veri **yalnız** Ayarlar'da girilen API adreslerine gider. Telemetri ve harici servis yoktur. Sistem proxy ayarları kullanılmaz.
 - API anahtarları dosyaya yazılmaz.
@@ -243,7 +280,7 @@ Sahte sunucunun model adına göre davranışları:
 
 ---
 
-## 12. Sık karşılaşılan durumlar
+## 13. Sık karşılaşılan durumlar
 
 | Durum | Ne yapmalı |
 |---|---|

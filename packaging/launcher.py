@@ -37,12 +37,12 @@ def self_test() -> int:
     from pcb_analyzer.keystore import _keyring
     from pcb_analyzer.llm.client import ssl_verify
     from pcb_analyzer.pipeline.assemble import validate_board_info
-    from pcb_analyzer.ui.main_window import MainWindow
+    from pcb_analyzer.ui.main_window import STEP_TITLES, MainWindow
 
     app = QApplication(sys.argv)  # noqa: F841
     window = MainWindow(AppConfig())
     checks = {
-        "arayuz": window.step_list.count() == 6,
+        "arayuz": window.step_list.count() == len(STEP_TITLES),
         "sema": len(validate_board_info({})) > 0,
         "ssl": not isinstance(ssl_verify(AppConfig().models[0]), bool),
         "keyring": _keyring()[0] is not None,

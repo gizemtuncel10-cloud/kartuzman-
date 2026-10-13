@@ -293,6 +293,14 @@ Uygulama notları (Aşama 9):
 - Logun sonunda **"tek model kazananı" ile "birleştirilmiş JSON" arasındaki skor farkı** yazılır. Kullanıcı hangisine güveneceğine karar verir.
 - Tüm JSON seviyesinde kazanan (en yüksek ortalama) de belirtilir.
 
+### Adım 9. Soru-cevap (kullanıcı isteği, 2026-10-13)
+- Analizden sonra kullanıcı kart hakkında serbest soru sorar (ör. "U11 nereye bağlı, görevi ne?", "kartın besleme rayları ne?", "kartın genel işlevi ne?"). Kaynak kart bilgi JSON'udur (`merged_best.json` veya `modelN.json`); kaydedilmiş bir analiz dosyası açılarak da kullanılır.
+- Kartın tamamı modele verilmez (`chat.py`). Kod sorudaki refdes'leri (Türkçe ekleriyle: `U11'in`), net adlarını (hiyerarşi öneksiz, en uzun eşleşme), blok kimliklerini ve konuları (besleme, genel, test, arıza, uyumsuzluk, DNP, belirsizlik) bulur. Bağlama yalnız bunlar girer: kart özeti/raylar/blok listesi, parça (tüm pinler + her pinin net'teki diğer parçaları, raylarda yalnız bağlantı sayısı, uyumsuzluklar, aynı kart yüklüyse datasheet), net bağlantıları, blok özeti, konu verisi. Bütçe: pencere × %50 (en fazla 60k token) − geçmiş; sığmayan bölüm atlanır (önce datasheet) ve cevapta bildirilir.
+- Bağlantılar koddan gelir (kesin); görev/işlev/test bilgisi modellerin analizindendir ve model bunu belirtir. Bilinmeyen bilgi uydurulmaz; kartta olmayan, sorulan refdes `not_found` olarak verilir.
+- Devam soruları ("görevi ne?") yeni parça/net/blok yoksa ve soru kart geneline ("kart…", "tüm…") değilse önceki sorunun parçalarını kullanır. Geçmişte son 6 soru-cevap (bağlamsız) tutulur.
+- Cevap düz metindir (JSON modu yok). Kod denetimi: cevapta kartta olmayan refdes (sorulan `not_found` hariç) uyarı olarak gösterilir; kesilen cevap ve atlanan bağlam bildirilir.
+- Arayüz: 7. ekran "Soru-cevap" (kaynak, cevaplayan model — varsayılan özet yazarı, sohbeti kaydet/temizle). Geçmiş yalnız bellekte; "Sohbeti kaydet" ile Markdown olarak yazılır.
+
 ---
 
 ## 6. Token yönetimi
@@ -408,6 +416,7 @@ Adım adım ilerleyen pencereler:
 4. **Blok önizleme:** kodla çıkan bloklar, bileşen sayıları, tahmini token.
 5. **Çalıştırma:** hangi modeller çalışacak (2/3 seçimi), ilerleme (blok/model bazında), tahmini ve gerçek token kullanımı, iptal/devam etme. Uzun işlerde ilerleme diske kaydedilir, uygulama kapanırsa kaldığı yerden devam eder.
 6. **Sonuç:** skor tablosu, tartışmalı bloklar, kazanan, birleştirilmiş JSON ile tek model kazananının karşılaştırması, log görüntüleme, dosyaları dışa aktarma.
+7. **Soru-cevap:** kart hakkında serbest soru (bkz. 5 Adım 9).
 
 UI iş parçacıklarında çalışır (arayüz donmaz), tüm ağ çağrıları arka planda.
 
@@ -443,6 +452,7 @@ Her aşama sonunda testler çalıştırılır, kullanıcıya kısa özet verilir
 8. Kod doğrulama skoru + çapraz skorlama + log.
 9. Birleştirme + tutarlılık kontrolü + kart özeti.
 10. Sonuç ekranı, dışa aktarma, uçtan uca test, paketleme (`pip install`) ve kullanım kılavuzu.
+11. Soru-cevap ekranı (kart hakkında sohbet).
 
 ---
 

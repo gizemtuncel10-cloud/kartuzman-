@@ -5,12 +5,14 @@ import json
 
 
 def _user(messages):
-    for m in messages:
+    for m in reversed(messages):   # son JSON görev (sohbette önceki sorular düz metindir)
         if m["role"] == "user":
             try:
-                return json.loads(m["content"])
+                task = json.loads(m["content"])
             except json.JSONDecodeError:
                 continue
+            if isinstance(task, dict):
+                return task
     return {}
 
 
@@ -79,6 +81,27 @@ def answer(messages, model="good"):
     return {"ok": True}
 
 
+def chat_answer(task: dict, model: str) -> str:
+    """Sohbet sorusu: düz metin cevap (JSON değil)."""
+    data = task["board_data"]
+    lines = []
+    for ref in data.get("not_found", []):
+        lines.append(f"{ref} bu kartta yok.")
+    for comp in data.get("components", []):
+        pins = ", ".join(f"{comp['refdes']}.{p['pin']} -> {p['net']}" for p in comp["pins"])
+        lines.append(f"{comp['refdes']} ({comp.get('type')}) bağlantıları: {pins}")
+    for net in data.get("nets", []):
+        lines.append(f"{net['net']} net'inde {net['connection_count']} bağlantı var.")
+    for topic in data.get("topics", []):
+        if topic["topic"] == "power":
+            lines.append("Raylar: " + ", ".join(r["net"] for r in topic["verified_rails"]))
+        elif topic["topic"] == "general":
+            lines.append(f"Analize göre: {topic.get('executive')}")
+    if model == "hallucin":
+        lines.append("Ayrıca U999 entegresi de bu işe katılır.")
+    return "\n".join(lines) or "Veride bu bilgi yok."
+
+
 def responder(messages, model):
     """MockLLMServer için. Model adı davranışı seçer:
     good      : her zaman geçerli
@@ -89,6 +112,8 @@ def responder(messages, model):
     harsh     : hakem olarak her kritere 3 verir (tartışmalı blok oluşturmak için)
     nosum     : kart özeti isteklerine bozuk cevap verir
     """
+    if "chat_question" in _user(messages):
+        return chat_answer(_user(messages), model)
     if model == "nosum" and "board" in _user(messages):
         return "özet yazamadım"
     ans = answer(messages, model)

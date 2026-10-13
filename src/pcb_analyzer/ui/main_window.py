@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..config import AppConfig
 from .pages.blocks_page import BlocksPage
+from .pages.chat_page import ChatPage
 from .pages.input_page import InputPage
 from .pages.rails_page import RailsPage
 from .pages.results_page import ResultsPage
@@ -24,6 +25,7 @@ STEP_TITLES = [
     "4. Blok önizleme",
     "5. Çalıştırma",
     "6. Sonuç",
+    "7. Soru-cevap",
 ]
 
 
@@ -42,9 +44,10 @@ class MainWindow(QMainWindow):
         self.blocks_page = BlocksPage(config, self.state)
         self.run_page = RunPage(config, self.state)
         self.results_page = ResultsPage(config, self.state)
+        self.chat_page = ChatPage(config, self.state)
         self.pages = [
             self.settings_page, self.input_page, self.rails_page,
-            self.blocks_page, self.run_page, self.results_page,
+            self.blocks_page, self.run_page, self.results_page, self.chat_page,
         ]
 
         self.step_list = QListWidget()
@@ -95,5 +98,6 @@ class MainWindow(QMainWindow):
     def _on_config_saved(self) -> None:
         self.run_page.refresh_models()
         self.input_page.refresh_models()
+        self.chat_page.refresh_models()
         self.blocks_page.start_split()
         self.statusBar().showMessage("Ayarlar kaydedildi.", 5000)

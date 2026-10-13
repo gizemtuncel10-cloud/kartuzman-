@@ -300,3 +300,52 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert "Dışa aktarılamadı" in results.action_status.text()
     assert results.clear_run_cache(confirm=False) > 0
     assert not (tmp_path / ".pcb_run").exists() and (tmp_path / "merged_best.json").exists()
+    # Soru-cevap: analiz bitince kendiliğinden yüklenir.
+    chat = window.chat_page
+    assert chat.session is not None and "datasheet'ler dahil" in chat.source_label.text()
+    with MockLLMServer(responder=responder) as srv3:
+        for m in window.config.models:
+            m.api_url = srv3.url
+        assert chat.ask("U4 nereye bağlı?")
+        assert not chat.ask_button.isEnabled()                    # cevap beklenirken
+        _wait_for_tasks(app)
+        assert chat.ask("Peki görevi ne?")
+        _wait_for_tasks(app)
+    text = chat.view.toPlainText()
+    assert "U4.4 -> -5V" in text and "önceki sorudan devam" in text
+    assert "Cevaplandı" in chat.status.text() and chat.ask_button.isEnabled()
+    saved = chat.save_transcript(str(tmp_path / "sohbet.md"))
+    assert saved.read_text(encoding="utf-8").count("**Soru:**") == 2
+    chat.clear()
+    assert chat.session.turns == [] and not chat.save_button.isEnabled()
+    assert chat.open_file(str(tmp_path / "scoring_log.json")) is False and "Açılamadı" in chat.status.text()
+    assert chat.open_file(str(tmp_path / "model2.json")) and "model2.json" in chat.source_label.text()
+
+
+def test_chat_page_without_analysis(window, app):
+    chat = window.chat_page
+    assert chat.session is None and not chat.ask_button.isEnabled()
+    assert "Analiz dosyası aç" in chat.view.toPlainText()
+    assert chat.ask("U1?") is False
+
+
+def test_chat_page_reports_failure_and_keeps_question(window, app, tmp_path):
+    from fake_llm import responder
+    from mock_llm_server import MockLLMServer
+    from pathlib import Path
+    from pcb_analyzer import cli
+    from synthetic import small_board
+    from test_end_to_end import config_for, write_board
+    nl, ds = write_board(tmp_path / "in", small_board)
+    with MockLLMServer(responder=responder) as srv:
+        cli.run_all(nl, ds, tmp_path / "out", config_for(srv.url), ["model1", "model2"], log=lambda *_: None)
+    m = window.config.models[0]
+    m.api_url, m.model_name, m.max_retries, m.timeout_s = "http://127.0.0.1:9", "x", 0, 10
+    chat = window.chat_page
+    chat.refresh_models()
+    assert chat.open_file(str(tmp_path / "out" / "merged_best.json"))
+    assert "datasheet'siz" in chat.source_label.text()           # netlist yüklenmedi
+    assert chat.ask("U4 nedir?")
+    _wait_for_tasks(app)
+    assert "Cevap alınamadı" in chat.status.text() and chat.input.text() == "U4 nedir?"
+    assert chat.session.turns == []

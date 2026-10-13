@@ -1,0 +1,393 @@
+"""Kart hakkında soru-cevap (sohbet).
+
+Kaynak, analizin çıktısı olan kart bilgi JSON'udur (``merged_best.json`` veya ``modelN.json``).
+Kartın tamamı modele verilmez: kod soruda geçen refdes, net, blok ve konuları bulur ve yalnız
+bunlarla ilgili veriyi seçer (bağlantılar koddan gelir, kesindir). Cevaptaki kartta olmayan
+refdes'ler kodla işaretlenir.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .llm.prompts import chat_messages
+from .text import fold, natural_key, refdes_prefix
+from .tokens import estimate_tokens
+
+_REFDES = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,4})(\d{1,5})(?!\d)")          # soruda: "U11in" de olur
+_REFDES_STRICT = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,4})(\d{1,5})(?![A-Za-z0-9])")  # cevapta: "C0G" değil
+_BLOCK = re.compile(r"^B\d{2,}$")
+
+# Soru konuları: katlanmış (aksansız, küçük harf) anahtar kelimeler.
+TOPICS = {
+    "power": ("besleme", "ray", "guc", "gerilim", "voltaj", "ground", "gnd", "toprak", "regulator", "power"),
+    "general": ("genel", "islev", "amac", "ne ise", "ne yapar", "ozet", "kart ne", "karti anlat", "mimari"),
+    "test": ("test", "olcum", "olc", "prob"),
+    "fault": ("ariza", "bozuk", "calismiyor", "sorun", "hata"),
+    "discrepancy": ("uyumsuz", "celis", "datasheet"),
+    "dnp": ("dnp", "dizilmeyen", "dizilmemis", "takilmayan", "takilmamis"),
+    "uncertain": ("belirsiz", "emin degil", "bilinmeyen"),
+}
+TOPIC_LABELS = {"power": "besleme/güç", "general": "genel kart özeti", "test": "test bilgisi",
+                "fault": "arıza ipuçları", "discrepancy": "uyumsuzluklar", "dnp": "DNP parçalar",
+                "uncertain": "belirsizlikler"}
+
+MAX_COMPONENTS = 8
+MAX_NETS = 8
+MAX_NEIGHBORS = 15
+MAX_NET_CONNECTIONS = 80
+HISTORY_TURNS = 6
+
+
+def load_board_info(path: Path) -> dict:
+    """Kart bilgi JSON'unu okur; sohbet için gereken alanlar yoksa ``ValueError``."""
+    doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(doc, dict) or not {"components", "blocks", "verified_rails"} <= doc.keys():
+        raise ValueError("Bu dosya kart bilgi JSON'u değil (merged_best.json veya modelN.json seçin).")
+    return doc
+
+
+def net_short(net: str) -> str:
+    """Hiyerarşi önekini atar: '/ANALOG/VREF' -> 'VREF'."""
+    return net.rstrip("/").rsplit("/", 1)[-1] or net
+
+
+@dataclass
+class Mentions:
+    refdes: list[str] = field(default_factory=list)
+    nets: list[str] = field(default_factory=list)
+    blocks: list[str] = field(default_factory=list)
+    topics: list[str] = field(default_factory=list)
+    not_found: list[str] = field(default_factory=list)
+    inherited: bool = False
+
+    @property
+    def empty(self) -> bool:
+        return not (self.refdes or self.nets or self.blocks or self.topics or self.not_found)
+
+    def describe(self) -> str:
+        parts = []
+        if self.refdes:
+            parts.append("parça: " + ", ".join(self.refdes))
+        if self.nets:
+            parts.append("net: " + ", ".join(self.nets))
+        if self.blocks:
+            parts.append("blok: " + ", ".join(self.blocks))
+        if self.topics:
+            parts.append(", ".join(TOPIC_LABELS[t] for t in self.topics))
+        if self.not_found:
+            parts.append("kartta yok: " + ", ".join(self.not_found))
+        text = "; ".join(parts) or "genel kart özeti"
+        return ("önceki sorudan devam: " if self.inherited else "") + text
+
+
+class BoardKnowledge:
+    """Kart bilgi JSON'u üzerinde dizinler. ``board`` (LoadedBoard) verilirse datasheet'ler de eklenir."""
+
+    def __init__(self, doc: dict, board=None) -> None:
+        self.doc = doc
+        self.board = board if board is not None and _same_board(doc, board) else None
+        self.comps = {c["refdes"]: c for c in doc["components"]}
+        self.upper = {r.upper(): r for r in self.comps}
+        self.blocks = {b["block_id"]: b for b in doc["blocks"]}
+        self.rails = {r["net"]: r for r in doc["verified_rails"]}
+        self.prefixes = {refdes_prefix(r) for r in self.comps}
+        self.net_members: dict[str, list[tuple[str, str]]] = {}
+        for c in doc["components"]:
+            for p in c["pins"]:
+                if p["net"]:
+                    self.net_members.setdefault(p["net"], []).append((c["refdes"], p["pin"]))
+        # Ad -> net'ler (hiyerarşisiz ve büyük/küçük harf duyarsız eşleşme için).
+        self._net_patterns: list[tuple[re.Pattern, str]] = []
+        for net in sorted(self.net_members, key=lambda n: -len(net_short(n))):
+            short = net_short(net)
+            if len(short) < 2 or short.isdigit() or short.upper() in self.upper:
+                continue
+            pattern = re.compile(r"(?<![A-Za-z0-9_$])" + re.escape(short) + r"(?![A-Za-z0-9_])", re.IGNORECASE)
+            self._net_patterns.append((pattern, net))
+
+    @property
+    def name(self) -> str:
+        return self.doc.get("meta", {}).get("board_name") or "kart"
+
+    # --- soru çözümleme ---------------------------------------------------------------
+
+    def find_mentions(self, question: str) -> Mentions:
+        m = Mentions()
+        for letters, digits in _REFDES.findall(question):
+            token = (letters + digits).upper()
+            if token in self.upper:
+                _add(m.refdes, self.upper[token])
+            elif token in self.blocks:
+                _add(m.blocks, token)
+            elif letters.upper() in self.prefixes and not _BLOCK.match(token):
+                _add(m.not_found, token)
+        taken: list[tuple[int, int]] = []
+        found: list[tuple[int, str]] = []
+        for pattern, net in self._net_patterns:      # uzun adlar önce
+            for match in pattern.finditer(question):
+                span = match.span()
+                # Daha uzun bir net adının parçasıysa ('+5V_A' içindeki '+5V') atla.
+                if any(s <= span[0] and span[1] <= e for s, e in taken):
+                    continue
+                taken.append(span)
+                found.append((span[0], net))
+        for _, net in sorted(found):                 # sorudaki sırayla
+            _add(m.nets, net)
+        folded = fold(question)
+        for topic, words in TOPICS.items():
+            if any(_has_word(folded, w) for w in words):
+                m.topics.append(topic)
+        m.refdes, m.nets = m.refdes[:MAX_COMPONENTS], m.nets[:MAX_NETS]
+        return m
+
+    # --- bağlam ---------------------------------------------------------------------
+
+    def overview(self) -> dict:
+        meta = self.doc.get("meta", {})
+        summary = self.doc.get("board_summary") or {}
+        return {
+            "name": self.name,
+            "component_count": len(self.comps),
+            "dnp_count": sum(1 for c in self.comps.values() if not c.get("populated", True)),
+            "analysis_complete": meta.get("complete"),
+            "executive_summary": summary.get("executive"),
+            "rails": [{"net": r["net"], "type": r.get("type"), "nominal_voltage": r.get("nominal_voltage")}
+                      for r in self.doc["verified_rails"]],
+            "blocks": [{"block_id": b["block_id"], "name": b.get("name"), "function": b.get("function"),
+                        "component_count": len(b.get("components", [])), "status": b.get("status")}
+                       for b in self.doc["blocks"]],
+        }
+
+    def pin_label(self, refdes: str, pin: str) -> str:
+        """'C7.1 (Capacitor)', dizilmeyen parçada '[DNP]' eki."""
+        c = self.comps[refdes]
+        kind = c.get("type") or c.get("category") or ""
+        return f"{refdes}.{pin}" + (f" ({kind})" if kind else "") + ("" if c.get("populated", True) else " [DNP]")
+
+    def component_context(self, refdes: str, with_datasheet: bool) -> dict:
+        c = self.comps[refdes]
+        block = self.blocks.get(c.get("block_id") or "")
+        pins = []
+        for p in c["pins"]:
+            entry = {"pin": p["pin"], "net": p["net"]}
+            for key in ("datasheet_name", "effective_function", "discrepancy_id"):
+                if p.get(key):
+                    entry[key] = p[key]
+            if p["net"] in self.rails:
+                rail = self.rails[p["net"]]
+                entry["rail"] = rail.get("type")
+                entry["connection_count"] = len(self.net_members[p["net"]])
+            elif p["net"]:
+                others = [self.pin_label(r, pin) for r, pin in self.net_members[p["net"]] if r != refdes]
+                entry["connected_to"] = others[:MAX_NEIGHBORS]
+                if len(others) > MAX_NEIGHBORS:
+                    entry["more_connections"] = len(others) - MAX_NEIGHBORS
+            else:
+                entry["net"] = None
+                entry["note"] = "bağlantısız"
+            pins.append(entry)
+        out = {k: c.get(k) for k in ("refdes", "block_id", "category", "type", "mpn", "manufacturer",
+                                     "description", "value", "value_source", "populated", "dnp_note",
+                                     "datasheet_status", "role", "expected_operation", "key_specs", "confidence")}
+        out = {k: v for k, v in out.items() if v not in (None, "", {}, [])}
+        out["block_name"] = block.get("name") if block else None
+        out["pins"] = pins
+        discs = [d for d in self.doc.get("discrepancies", []) if d["refdes"] == refdes]
+        if discs:
+            out["discrepancies"] = discs
+        if with_datasheet and self.board is not None:
+            ds = self.board.datasheet_for(refdes)
+            if ds is not None:
+                from .payload import compact_datasheet
+                out["datasheet"] = compact_datasheet(ds)
+        return out
+
+    def net_context(self, net: str) -> dict:
+        members = self.net_members.get(net, [])
+        conns = [self.pin_label(r, pin) for r, pin in members[:MAX_NET_CONNECTIONS]]
+        blocks = sorted({self.comps[r].get("block_id") for r, _ in members if self.comps[r].get("block_id")})
+        out = {"net": net, "connection_count": len(members), "connections": conns, "blocks": blocks}
+        if net in self.rails:
+            out["rail"] = self.rails[net]
+        if len(members) > MAX_NET_CONNECTIONS:
+            out["more_connections"] = len(members) - MAX_NET_CONNECTIONS
+        tps = [t["refdes"] for t in self.doc.get("test_knowledge", {}).get("test_points", []) if t["net"] == net]
+        out["test_points"] = tps
+        return out
+
+    def block_context(self, block_id: str) -> dict:
+        b = self.blocks[block_id]
+        out = {k: b.get(k) for k in ("block_id", "name", "function", "summary", "signal_flow", "supply_rails",
+                                     "ground", "interfaces", "status", "source_model", "disputed")}
+        out["claims"] = (b.get("claims") or [])[:20]
+        out["components"] = [{"refdes": r, "type": self.comps[r].get("type"), "role": self.comps[r].get("role")}
+                             for r in sorted(b.get("components", []), key=natural_key) if r in self.comps]
+        return out
+
+    def topic_context(self, topic: str, m: Mentions) -> dict:
+        tk = self.doc.get("test_knowledge", {})
+        summary = self.doc.get("board_summary") or {}
+        scope_blocks = set(m.blocks) | {self.comps[r].get("block_id") for r in m.refdes}
+        scope_blocks.discard(None)
+
+        def scoped(items, key="block_id"):
+            items = items or []
+            return [i for i in items if i.get(key) in scope_blocks] if scope_blocks else items
+
+        if topic == "power":
+            return {"verified_rails": self.doc["verified_rails"], "power_tree": tk.get("power_tree", []),
+                    "power_architecture": summary.get("power_architecture"),
+                    "power_blocks": [b["block_id"] for b in self.doc["blocks"] if b.get("kind") == "power"]}
+        if topic == "general":
+            return {k: summary.get(k) for k in ("executive", "technical", "power_architecture", "signal_chain",
+                                                "interfaces", "test_considerations", "risks")}
+        if topic == "test":
+            return {"test_points": scoped(tk.get("test_points"))[:120],
+                    "expected_measurements": tk.get("expected_measurements", [])[:60],
+                    "inaccessible_critical_nets": scoped(tk.get("inaccessible_critical_nets")),
+                    "test_considerations": summary.get("test_considerations")}
+        if topic == "fault":
+            return {"fault_hints": scoped(tk.get("fault_hints"))[:40], "risks": summary.get("risks")}
+        if topic == "discrepancy":
+            discs = self.doc.get("discrepancies", [])
+            if m.refdes:
+                discs = [d for d in discs if d["refdes"] in m.refdes] or discs
+            return {"discrepancies": scoped(discs)[:40]}
+        if topic == "dnp":
+            dnp = [{"refdes": c["refdes"], "type": c.get("type"), "value": c.get("value"), "dnp_note": c.get("dnp_note"),
+                    "pins": [[p["pin"], p["net"]] for p in c["pins"]]}
+                   for c in self.comps.values() if not c.get("populated", True)]
+            return {"dnp_components": dnp[:60], "dnp_impact": tk.get("dnp_impact", [])}
+        if topic == "uncertain":
+            return {"uncertainties": self.doc.get("uncertainties", [])[:60]}
+        return {}
+
+    def build_context(self, m: Mentions, budget_tokens: int, chars_per_token: float = 3.0) -> tuple[dict, list[str]]:
+        """Soru için kart verisi. Bütçeye sığmayan bölümler atlanır ve adları döndürülür."""
+        ctx: dict = {"board": self.overview()}
+        if m.not_found:
+            ctx["not_found"] = m.not_found
+        omitted: list[str] = []
+        topics = list(m.topics) or ([] if (m.refdes or m.nets or m.blocks or m.not_found) else ["general"])
+        sections: list[tuple[str, str, object]] = []
+        for i, r in enumerate(m.refdes):
+            sections.append(("components", r, lambda r=r, i=i: self.component_context(r, with_datasheet=i < 3)))
+        for b in m.blocks:
+            sections.append(("blocks", b, lambda b=b: self.block_context(b)))
+        for n in m.nets:
+            sections.append(("nets", n, lambda n=n: self.net_context(n)))
+        for t in topics:
+            sections.append(("topics", t, lambda t=t, m=m: {"topic": t, **self.topic_context(t, m)}))
+        used = estimate_tokens(ctx, chars_per_token)
+        for key, label, build in sections:
+            item = build()
+            size = estimate_tokens(item, chars_per_token)
+            if used + size > budget_tokens and key == "components" and "datasheet" in item:
+                item.pop("datasheet")   # önce datasheet'ten vazgeç, bağlantılar kalsın
+                size = estimate_tokens(item, chars_per_token)
+            if used + size > budget_tokens:
+                omitted.append(label)
+                continue
+            ctx.setdefault(key, []).append(item)
+            used += size
+        if omitted:
+            ctx["omitted_for_size"] = omitted
+        return ctx, omitted
+
+    # --- cevap denetimi --------------------------------------------------------------
+
+    def unknown_refdes(self, text: str) -> list[str]:
+        """Cevapta geçen, kartın refdes önekleriyle başlayan ama kartta olmayan adlar."""
+        nets_upper = {net_short(n).upper() for n in self.net_members}
+        out = []
+        for letters, digits in _REFDES_STRICT.findall(text or ""):
+            token = (letters + digits).upper()
+            if (letters.upper() in self.prefixes and letters.isupper() and token not in self.upper
+                    and token not in self.blocks and token not in nets_upper and not _BLOCK.match(token)):
+                _add(out, token)
+        return sorted(out, key=natural_key)
+
+
+@dataclass
+class ChatTurn:
+    question: str
+    answer: str
+    mentions: Mentions
+    warnings: list[str] = field(default_factory=list)
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+
+
+class ChatSession:
+    """Soru geçmişini tutar; her soru için bağlamı kurar, modele sorar, cevabı denetler."""
+
+    def __init__(self, knowledge: BoardKnowledge, chars_per_token: float = 3.0) -> None:
+        self.knowledge = knowledge
+        self.chars_per_token = chars_per_token
+        self.turns: list[ChatTurn] = []
+
+    def mentions_for(self, question: str) -> Mentions:
+        m = self.knowledge.find_mentions(question)
+        # "Görevi ne?" gibi devam soruları: yeni bir parça/net/blok yoksa ve soru kartın geneline
+        # ("kartın…", "tüm…") değilse önceki sorununkiler kullanılır.
+        board_wide = _has_word(fold(question), "kart") or _has_word(fold(question), "tum")
+        if not (m.refdes or m.nets or m.blocks or m.not_found) and not board_wide and self.turns:
+            prev = self.turns[-1].mentions
+            if prev.refdes or prev.nets or prev.blocks:
+                m.refdes, m.nets, m.blocks, m.inherited = list(prev.refdes), list(prev.nets), list(prev.blocks), True
+        return m
+
+    def messages_for(self, question: str, context_window: int) -> tuple[list[dict], Mentions, list[str]]:
+        m = self.mentions_for(question)
+        history = [(t.question, t.answer[:3000]) for t in self.turns[-HISTORY_TURNS:]]
+        history_tokens = sum(len(q) + len(a) for q, a in history) / self.chars_per_token
+        budget = max(4000, min(int(context_window * 0.5), 60000) - int(history_tokens) - 2000)
+        ctx, omitted = self.knowledge.build_context(m, budget, self.chars_per_token)
+        return chat_messages(history, question, ctx), m, omitted
+
+    def ask(self, question: str, client, context_window: int, max_tokens: int | None = None) -> ChatTurn:
+        question = question.strip()
+        messages, m, omitted = self.messages_for(question, context_window)
+        result = client.chat(messages, json_mode=False, max_tokens=max_tokens)
+        answer = (result.content or "").strip() or "(Model boş cevap döndürdü.)"
+        warnings = []
+        if result.truncated:
+            warnings.append("Cevap uzunluk sınırında kesildi; soruyu daraltın.")
+        if omitted:
+            warnings.append("Bağlam sınırı nedeniyle modele verilmeyenler: " + ", ".join(omitted) + ".")
+        # Sorulan ama kartta olmayan refdes'in cevapta geçmesi ("U12 bu kartta yok") hata değildir.
+        unknown = [u for u in self.knowledge.unknown_refdes(answer) if u not in m.not_found]
+        if unknown:
+            warnings.append("Cevapta kartta olmayan refdes geçiyor: " + ", ".join(unknown)
+                            + ". Bu kısım yanlış olabilir.")
+        turn = ChatTurn(question, answer, m, warnings, result.prompt_tokens, result.completion_tokens)
+        self.turns.append(turn)
+        return turn
+
+    def clear(self) -> None:
+        self.turns.clear()
+
+    def transcript_markdown(self) -> str:
+        lines = [f"# {self.knowledge.name}: soru-cevap", ""]
+        for t in self.turns:
+            lines += [f"**Soru:** {t.question}", "", t.answer, ""]
+            lines += [f"> ⚠ {w}" for w in t.warnings]
+            lines += [f"*Kullanılan veri: {t.mentions.describe()}*", "", "---", ""]
+        return "\n".join(lines)
+
+
+def _same_board(doc: dict, board) -> bool:
+    h = doc.get("meta", {}).get("netlist_hash")
+    return bool(h) and h == getattr(board.netlist, "sha256", None)
+
+
+def _add(items: list, value) -> None:
+    if value not in items:
+        items.append(value)
+
+
+def _has_word(folded: str, word: str) -> bool:
+    return re.search(r"(?<![a-z0-9])" + re.escape(word), folded) is not None
