@@ -138,6 +138,8 @@ Dosya adı ve içindeki `"Parça numarası (MPN)"` alanı netlist'teki `manufact
 
 **Datasheet JSON'ları mutlak doğru kabul edilmez.** Bunlar muhtemelen PDF'ten bir AI ile üretildi. Kanıt: DG449 JSON'unda parça SPST, pin 6 ve 8 "NC (bağlantısız)" denmiş, ama netlist'te parça `SPDT` ve pin 6'ya bir kontrol sinyali bağlı. "NC" büyük olasılıkla "Normally Closed" demek. Böyle durumlar `discrepancies` olarak işaretlenir ve modele iki kaynak da gösterilir.
 
+Dosya okuma: UTF-8 (BOM'lu da) olmazsa Windows Türkçe (cp1254) denenir ve bildirilir; kökü nesne listesi olan dosyada her nesne ayrı datasheet'tir. Aynı MPN'e birden fazla dosya varsa `duplicate_mpn` bildirilir, pin listesi en dolu olan seçilir ve eşleşme "gözden geçir" olarak işaretlenir.
+
 Eşleşme kuralları: büyük/küçük harf ve sonek farkını (`-T1-E3`, bant/makara kodları) normalize ederek eşleştir. Eşleşmeyen parçalar `datasheet_status: "missing"` olur. Bu parçalar yalnızca tip, değer ve bağlantılarla analiz edilir.
 
 ---
@@ -159,7 +161,7 @@ Analiz başlamadan önce kullanıcıya liste gösterilir. Hiçbir model çağrı
    - Desen listesi arayüzden düzenlenebilir (örn. `PWR_3P3` eklenebilir).
 2. Net sınıfından: netlist `nets[].class` değeri `power` veya `ground` ise aday olur (tespit kaynağı `net_class`).
 3. Pin bilgisinden: datasheet pin adı (V+, V-, VCC, GND vb.) ve netlist `pintype: power_in`. `pintype` dönüştürücü tarafından çıkarımla doldurulduğu için tek başına bir net'i listeye sokmaz, yalnızca destekleyici kanıttır.
-4. Net sayımı: bir net için sayı = o net'e bağlı **benzersiz entegre sayısı**. Direnç, kondansatör, ferrit, diyot, test noktası, konnektör ve DNP parçalar sayılmaz. Entegre tanıma sırası: (a) netlist `type` alanı (Analog-Switch, Op-Amp, Regulator...), (b) datasheet'i bulunan parçalar entegre sayılır, (c) pasif türleri/önekleri (R, C, L, FB, D, TP, J) hariç. Pasif listesi ayarlanabilir.
+4. Net sayımı: bir net için sayı = o net'e bağlı **benzersiz entegre sayısı**. Ayrık parçalar (transistör, kristal, sigorta, röle, LED, direnç dizisi, montaj deliği/fiducial: `discrete_types`/`discrete_prefixes` ile Q, Y, F, K, LED, RN, SW, JP, BT, MH, FID…, ayrıca hiç bağlantısı olmayan parçalar) "Ayrık parça" sınıfındadır: entegre sayılmaz, datasheet'leri eşleştirilir, analizde zorunlu bileşen olarak açıklanır. Direnç, kondansatör, ferrit, diyot, test noktası, konnektör ve DNP parçalar sayılmaz. Entegre tanıma sırası: (a) netlist `type` alanı (Analog-Switch, Op-Amp, Regulator...), (b) datasheet'i bulunan parçalar entegre sayılır, (c) pasif türleri/önekleri (R, C, L, FB, D, TP, J) hariç. Pasif listesi ayarlanabilir.
 
 **Listeye giriş ve varsayılan işaret:**
 - Regex ile eşleşen net: entegre sayısından bağımsız listeye girer, **varsayılan işaretli**.
@@ -172,6 +174,10 @@ Analiz başlamadan önce kullanıcıya liste gösterilir. Hiçbir model çağrı
 Kullanıcı türü ve gerilimi değiştirebilir, ground'u analog/dijital/şasi diye ayırabilir, listede olmayan bir net'i elle ekleyebilir.
 
 Sonuç `verified_rails` olarak kaydedilir ve tüm modellerin istemine "kullanıcı doğrulamış gerçek" olarak eklenir. Kullanıcının yaptığı değişiklikler loga yazılır.
+
+**Sağlamlık iyileştirmeleri (2026-10-13, sentetik zorlama testleriyle bulundu):**
+- Varsayılan desenler gerçek kartlardaki ad çeşitlerini kapsar: `P3V3`, `VCC_3V3_IO`, `+1V8_PLL`, `VDDIO`, `VCCINT`, `V_BAT`, `24V_IN`, `N5V`, `GND_ISO`, `GNDA`, `AGND1`, `VSSA`, `0V_ISO`, `PE`, `SHIELD`… "Ray sayılmayacak adlar" listesi (`signal_exclude`) `_EN`, `_PG`, `_SENSE`, `_FB`, `_SW`… ekli adları (VCC_EN, VDD_PG, VIN_SENSE) ray saymaz. Kayıtlı ayardaki desen listesi eski varsayılanla aynıysa yüklemede yeni varsayılana yükseltilir; kullanıcının değiştirdiği listeye dokunulmaz.
+- `supply_pins_only`: datasheet'i olan en az iki entegre bağlıysa ve hepsinin bu net'teki pini aynı türde besleme/ground pini ise (ferritten sonraki adsız "N$77" gibi yerel besleme) net işaretli gelir. Tanınmazsa kanallar tek bloğa yapışır ve yanlış uyumsuzluk çıkar.
 
 **Yapay zekâ önerisi (kullanıcı isteği, 2026-10-13):** Ekrandaki "Yapay zekâya sor" düğmesiyle, isteğe bağlı olarak, seçili modele kodun kaçırdığı besleme/ground net'leri sorulur (`rail_inference.py`). Analiz modelleri yine ray onayından sonra çalışır; bu yalnız kullanıcının başlattığı bir öneri çağrısıdır.
 - Modele ad deseni veya net sınıfıyla işaretli gelmeyen, en az iki dizili parçaya bağlı net'lerin profili gider: ad, net sınıfı, bağlantı sayısı, bağlı entegre pinleri (datasheet pin adlarıyla, en fazla 10), diğer parçaların tür sayıları. Gruplar hâlinde (100 net) sorulur.

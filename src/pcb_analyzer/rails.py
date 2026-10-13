@@ -6,6 +6,8 @@ Tespit kaynakları (``detected_by``):
   - ``datasheet_pin``: bağlı bir entegrenin datasheet pin adı besleme/ground
   - ``pintype``: netlist ``pintype: power_in`` (dönüştürücü çıkarımı, zayıf kanıt)
   - ``ic_count``: eşikten fazla entegreye gidiyor
+  - ``supply_pins_only``: datasheet'i olan en az iki entegre bağlı ve hepsinin bu net'teki pini aynı
+    türde besleme/ground pini (ferritten sonraki "N$77" gibi adsız yerel besleme) -> işaretli
   - ``user``: kullanıcı elle ekledi
   - ``model``: kullanıcı isteğiyle yapay zekâ önerdi (``rail_inference.py``, varsayılan işaretsiz)
 
@@ -36,6 +38,7 @@ GROUND_KIND_LABELS = {None: "-", "analog": "Analog", "digital": "Dijital", "chas
 SOURCE_LABELS = {
     "name_regex": "ad", "net_class": "net sınıfı", "datasheet_pin": "datasheet pini",
     "pintype": "pintype", "ic_count": "entegre sayısı", "user": "kullanıcı", "model": "yapay zekâ",
+    "supply_pins_only": "tüm IC pinleri besleme",
 }
 
 MAIN = "main"
@@ -66,6 +69,7 @@ class RailMatcher:
     ground: list[re.Pattern]
     ambiguous: list[re.Pattern]
     pin_names: dict[str, list[re.Pattern]]
+    exclude: list[re.Pattern] = field(default_factory=list)   # VCC_EN, VDD_PG: ray değil
 
     @classmethod
     def from_patterns(cls, patterns: Patterns) -> "RailMatcher":
@@ -80,10 +84,12 @@ class RailMatcher:
             GROUND: comp(patterns.ground, "") + comp(_EXTRA_PIN_NAMES[GROUND], ""),
         }
         return cls(comp(patterns.positive_supply), comp(patterns.negative_supply),
-                   comp(patterns.ground), comp(patterns.ambiguous), pin_names)
+                   comp(patterns.ground), comp(patterns.ambiguous), pin_names, comp(patterns.signal_exclude, ""))
 
     def net_kind(self, net_name: str) -> tuple[str | None, bool]:
         name = strip_hierarchy(net_name)
+        if any(p.match(name) for p in self.exclude):
+            return None, False
         # Sıra önemli: "0V" hem ground hem pozitif desene uyar.
         for kind, pats in ((GROUND, self.ground), (NEGATIVE, self.negative), (POSITIVE, self.positive)):
             if any(p.match(name) for p in pats):
@@ -96,6 +102,8 @@ class RailMatcher:
         if not pin_name:
             return None
         name = pin_name.strip()
+        if any(p.match(name) for p in self.exclude):
+            return None
         for kind in (GROUND, NEGATIVE, POSITIVE):
             if any(p.match(name) for p in self.pin_names[kind]):
                 return kind
@@ -173,6 +181,8 @@ def detect_rails(board: LoadedBoard, patterns: Patterns, ic_threshold: int) -> l
         ic_pins: list[str] = []
         ic_refs: set[str] = set()
         pin_evidence: dict[str, list[str]] = {}
+        ds_pin_count = 0          # datasheet'te karşılığı olan entegre pini sayısı
+        ds_ics: set[str] = set()
         power_in = 0
         for refdes, pin_no in net.members:
             comp = netlist.components[refdes]
@@ -187,6 +197,8 @@ def detect_rails(board: LoadedBoard, patterns: Patterns, ic_threshold: int) -> l
             if ds is not None:
                 ds_pin = next((p for p in ds.pins if p.number == pin_no), None)
                 if ds_pin is not None:
+                    ds_pin_count += 1
+                    ds_ics.add(refdes)
                     kind = matcher.pin_kind(ds_pin.name)
                     if kind:
                         pin_evidence.setdefault(kind, []).append(f"{refdes}.{pin_no} ({ds_pin.name})")
@@ -207,6 +219,10 @@ def detect_rails(board: LoadedBoard, patterns: Patterns, ic_threshold: int) -> l
         over_threshold = len(ic_refs) > ic_threshold
         if over_threshold:
             detected_by.append("ic_count")
+        supply_only = (len(ds_ics) >= 2 and len(pin_evidence) == 1
+                       and len(next(iter(pin_evidence.values()))) == ds_pin_count)
+        if supply_only:
+            detected_by.append("supply_pins_only")
         if not detected_by:
             continue
 
@@ -223,7 +239,7 @@ def detect_rails(board: LoadedBoard, patterns: Patterns, ic_threshold: int) -> l
         else:
             kind = NOT_RAIL
 
-        if (name_kind and not possible) or class_kind:
+        if (name_kind and not possible) or class_kind or (supply_only and not name_kind and not possible):
             section, checked = MAIN, True
         elif possible or over_threshold:
             section, checked = MAIN, False

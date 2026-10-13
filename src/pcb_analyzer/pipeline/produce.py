@@ -28,7 +28,7 @@ from ..llm.prompts import (
     summary_messages,
 )
 from ..loading import LoadedBoard
-from ..netlist.classify import CONNECTOR, IC, PASSIVE, TEST_POINT
+from ..netlist.classify import CONNECTOR, DISCRETE, IC, PASSIVE, TEST_POINT
 from ..payload import assign_dnp, block_payload, dnp_entry
 from ..tokens import TokenCalibrator, estimate_tokens
 from .block_schema import (
@@ -195,7 +195,7 @@ class ProductionRun:
     def plan_components(self, block, max_output_tokens: int) -> tuple[list[str], list[str], list[list[str]]]:
         """(zorunlu, isteğe bağlı, ayrı gruplarda istenecek pasifler)."""
         cat = self.board.category
-        main = [r for r in block.components if cat(r) in (IC, CONNECTOR)]
+        main = [r for r in block.components if cat(r) in (IC, DISCRETE, CONNECTOR)]
         passives = [r for r in block.components if cat(r) == PASSIVE]
         optional = [r for r in block.components if cat(r) == TEST_POINT]
         n_disc = len(self.disc_by_block.get(block.block_id, []))

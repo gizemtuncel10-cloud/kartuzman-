@@ -98,5 +98,6 @@ class DatasheetMatcher:
 
     @staticmethod
     def _result(items: list[Datasheet], method: str) -> MatchResult:
-        unique = list(dict.fromkeys(items))
+        # Aynı MPN'e birden fazla dosya: pin listesi en dolu olan seçilir (pinsiz kopya seçilmesin).
+        unique = sorted(dict.fromkeys(items), key=lambda d: (-len(d.pins), d.path.name))
         return MatchResult("found", unique[0], method, unique)

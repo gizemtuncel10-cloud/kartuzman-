@@ -57,11 +57,37 @@ def test_default_ground_patterns(name):
     assert _matches(p.ground, name, p.rail_suffix)
 
 
-@pytest.mark.parametrize("name", ["TIA_GAIN_SELECT_IN", "N$13935", "VINX", "VCC_EN"])
+@pytest.mark.parametrize("name,kind", [
+    ("P3V3", "positive_supply"), ("VCC_3V3_IO", "positive_supply"), ("+1V8_PLL", "positive_supply"),
+    ("VDDIO", "positive_supply"), ("VCC5", "positive_supply"), ("5V0", "positive_supply"),
+    ("+3V3_A", "positive_supply"), ("VDD_CORE", "positive_supply"), ("V_BAT", "positive_supply"),
+    ("VCCINT", "positive_supply"), ("24V_IN", "positive_supply"), ("VIN_RAW", "positive_supply"),
+    ("VBUS_USB", "positive_supply"), ("-15V", "negative_supply"), ("N5V", "negative_supply"),
+    ("GND_ISO", "ground"), ("GNDA", "ground"), ("AGND1", "ground"), ("DGND_2", "ground"),
+    ("GND_CHASSIS", "ground"), ("VSSA", "ground"), ("0V_ISO", "ground"), ("PE", "ground"), ("SHIELD", "ground"),
+])
+def test_real_world_rail_names(name, kind):
+    from pcb_analyzer.rails import RailMatcher
+    assert RailMatcher.from_patterns(Patterns()).net_kind(name) == (kind, False)
+
+
+@pytest.mark.parametrize("name", ["TIA_GAIN_SELECT_IN", "N$13935", "VINX", "VCC_EN", "VDD_PG", "VIN_SENSE",
+                                  "+5V_EN", "VINP", "ADC_VIN", "GND_SENSE", "PE_DET", "VIN_SW", "SW_OUT", "VREF"])
 def test_signal_names_are_not_rails(name):
-    p = Patterns()
-    for group in (p.positive_supply, p.negative_supply, p.ground):
-        assert not _matches(group, name, p.rail_suffix)
+    from pcb_analyzer.rails import RailMatcher
+    assert RailMatcher.from_patterns(Patterns()).net_kind(name)[0] is None
+
+
+def test_saved_old_default_patterns_are_upgraded_but_edited_ones_kept(tmp_path):
+    from pcb_analyzer.config import _LEGACY_PATTERN_DEFAULTS
+    old = {name: lists[0] for name, lists in _LEGACY_PATTERN_DEFAULTS.items()}
+    edited = old["ground"] + ["MY_GND"]
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"patterns": {**old, "ground": edited}}), encoding="utf-8")
+    cfg = load_config(path)
+    assert cfg.patterns.positive_supply == Patterns().positive_supply      # eski varsayılan -> yeni
+    assert cfg.patterns.ground == edited                                   # kullanıcının listesi korunur
+    assert cfg.patterns.discrete_prefixes == Patterns().discrete_prefixes  # yeni alan varsayılanla gelir
 
 
 def test_validate_patterns_reports_bad_regex():

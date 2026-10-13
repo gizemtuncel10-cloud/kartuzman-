@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..text import fold
+from ..text import fold, norm_token
 
 NOT_IN_DATASHEET = "datasheet'te bulunmuyor"
 
@@ -125,17 +125,41 @@ def scan_datasheets(folder: str | Path) -> DatasheetIndex:
         return index
     for path in sorted(folder.rglob("*.json")):
         try:
-            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            data = _read_json(path, index)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             index.issues.append(DatasheetIssue("unreadable", f"Okunamadı: {exc.__class__.__name__}", path.name))
             continue
-        if not isinstance(data, dict):
-            index.issues.append(DatasheetIssue("bad_format", "Kök bir nesne değil.", path.name))
+        # Tek nesnelik liste ([{...}]) veya nesne listesi: her nesne ayrı datasheet.
+        items = data if isinstance(data, list) else [data]
+        if not items or not all(isinstance(d, dict) for d in items):
+            index.issues.append(DatasheetIssue("bad_format", "Kök bir nesne (veya nesne listesi) değil.", path.name))
             continue
-        ds = parse_datasheet(data, path)
-        if ds.mpn is None:
-            index.issues.append(DatasheetIssue("missing_mpn", "MPN alanı yok, dosya adı kullanıldı.", path.name))
-        if not ds.pins:
-            index.issues.append(DatasheetIssue("no_pins", "Pin listesi yok veya boş.", path.name))
-        index.datasheets.append(ds)
+        for data in items:
+            ds = parse_datasheet(data, path)
+            if ds.mpn is None:
+                index.issues.append(DatasheetIssue("missing_mpn", "MPN alanı yok, dosya adı kullanıldı.", path.name))
+            if not ds.pins:
+                index.issues.append(DatasheetIssue("no_pins", "Pin listesi yok veya boş.", path.name))
+            index.datasheets.append(ds)
+    by_mpn: dict[str, list[Datasheet]] = {}
+    for ds in index.datasheets:
+        by_mpn.setdefault(norm_token(ds.key_mpn), []).append(ds)
+    for items in by_mpn.values():
+        if len(items) > 1:
+            names = ", ".join(sorted({d.path.name for d in items}))
+            index.issues.append(DatasheetIssue(
+                "duplicate_mpn", f"{items[0].key_mpn} için {len(items)} datasheet var ({names}); "
+                "pin listesi en dolu olan kullanılır.", items[0].path.name))
     return index
+
+
+def _read_json(path: Path, index: DatasheetIndex):
+    """UTF-8 (BOM'lu da olur); olmazsa Windows Türkçe kodlaması (cp1254) denenir."""
+    raw = path.read_bytes()
+    try:
+        return json.loads(raw.decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        data = json.loads(raw.decode("cp1254"))
+        index.issues.append(DatasheetIssue("encoding", "UTF-8 değil, Windows Türkçe (cp1254) olarak okundu.",
+                                           path.name))
+        return data

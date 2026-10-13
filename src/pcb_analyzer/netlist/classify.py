@@ -3,8 +3,10 @@
 Gerçek netlist'te entegrelerin ``type`` alanı yok (SPEC 4.1); bu yüzden sıra:
   1. ``type`` alanı (TestPoint, Connector, pasif türleri, diğer türler -> entegre)
   2. refdes öneki (TP, J/P/CN, R/C/L/FB/D ...)
-  3. datasheet'i bulunan parça -> entegre
-  4. hiçbiri değilse -> entegre (pasif listesinde olmayan her şey)
+  3. ayrık parça (transistör, kristal, sigorta, röle, LED, direnç dizisi…: tür veya önek) ve hiç
+     bağlantısı olmayan parça (fiducial, montaj deliği) -> "ayrık", entegre sayılmaz
+  4. datasheet'i bulunan parça -> entegre
+  5. hiçbiri değilse -> entegre (pasif listesinde olmayan her şey)
 """
 from __future__ import annotations
 
@@ -16,10 +18,12 @@ from .loader import Component
 
 IC = "ic"
 PASSIVE = "passive"
+DISCRETE = "discrete"
 CONNECTOR = "connector"
 TEST_POINT = "test_point"
 
-CATEGORY_LABELS = {IC: "Entegre", PASSIVE: "Pasif", CONNECTOR: "Konnektör", TEST_POINT: "Test noktası"}
+CATEGORY_LABELS = {IC: "Entegre", PASSIVE: "Pasif", DISCRETE: "Ayrık parça", CONNECTOR: "Konnektör",
+                   TEST_POINT: "Test noktası"}
 
 _TEST_POINT_TYPES = {"testpoint", "tp"}
 _CONNECTOR_TYPES = {"connector", "header", "socket"}
@@ -38,6 +42,8 @@ def classify_component(comp: Component, patterns: Patterns, has_datasheet: bool)
     tp_prefixes = {p.upper() for p in patterns.test_point_prefixes}
     conn_prefixes = {p.upper() for p in patterns.connector_prefixes}
     passive_prefixes = {p.upper() for p in patterns.passive_prefixes}
+    discrete_types = {norm_token(t) for t in patterns.discrete_types}
+    discrete_prefixes = {p.upper() for p in patterns.discrete_prefixes}
 
     if type_token:
         if type_token in _TEST_POINT_TYPES:
@@ -50,6 +56,12 @@ def classify_component(comp: Component, patterns: Patterns, has_datasheet: bool)
         return Classification(TEST_POINT, f"refdes öneki: {prefix}")
     if prefix in conn_prefixes:
         return Classification(CONNECTOR, f"refdes öneki: {prefix}")
+    if type_token and type_token in discrete_types:
+        return Classification(DISCRETE, f"tür: {comp.type}")
+    if not type_token and prefix in discrete_prefixes:
+        return Classification(DISCRETE, f"refdes öneki: {prefix}")
+    if not any(p.net for p in comp.pins):
+        return Classification(DISCRETE, "bağlantısı yok (fiducial, montaj deliği…)")
     if has_datasheet:
         return Classification(IC, "datasheet'i var")
     if type_token:

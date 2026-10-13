@@ -4,9 +4,9 @@ import json
 import pytest
 
 from pcb_analyzer.config import Patterns
-from pcb_analyzer.netlist.classify import CONNECTOR, IC, PASSIVE, TEST_POINT, classify_component
+from pcb_analyzer.netlist.classify import CONNECTOR, DISCRETE, IC, PASSIVE, TEST_POINT, classify_component
 from pcb_analyzer.netlist.graph import build_graph, component_clusters
-from pcb_analyzer.netlist.loader import Component, NetlistFormatError, load_netlist, parse_netlist
+from pcb_analyzer.netlist.loader import Component, NetlistFormatError, Pin, load_netlist, parse_netlist
 from synthetic import small_board
 
 
@@ -89,6 +89,10 @@ def test_load_netlist_hash(tmp_path, data):
     assert nl.source_file == "board.json"
 
 
+def _part(refdes, **kw):
+    return Component(refdes, pins=[Pin("1", "N1")], **kw)
+
+
 @pytest.mark.parametrize("comp,has_ds,expected", [
     (Component("C134", type="Capacitor"), False, PASSIVE),
     (Component("FB3", type="FerriteBead"), False, PASSIVE),
@@ -97,10 +101,19 @@ def test_load_netlist_hash(tmp_path, data):
     (Component("TP9", type="TestPoint"), False, TEST_POINT),
     (Component("X5", type="TestPoint"), False, TEST_POINT),
     (Component("J3"), False, CONNECTOR),
-    (Component("U7"), True, IC),
-    (Component("U8"), False, IC),
-    (Component("R315"), False, PASSIVE),
-    (Component("U9", type="Op-Amp"), False, IC),
+    (_part("U7"), True, IC),
+    (_part("U8"), False, IC),
+    (_part("R315"), False, PASSIVE),
+    (_part("U9", type="Op-Amp"), False, IC),
+    # Ayrık parçalar entegre sayılmaz (datasheet'i olsa bile).
+    (_part("Q4"), True, DISCRETE),
+    (_part("Y1"), False, DISCRETE),
+    (_part("LED2"), False, DISCRETE),
+    (_part("RN1"), False, DISCRETE),
+    (_part("U5", type="Transistor"), False, DISCRETE),
+    (_part("Q7", type="Op-Amp"), False, IC),          # tür önekten önce gelir
+    (Component("FID1"), False, DISCRETE),              # hiç bağlantısı yok
+    (Component("MH1", pins=[Pin("1", None)]), False, DISCRETE),
 ])
 def test_classification(comp, has_ds, expected):
     assert classify_component(comp, Patterns(), has_ds).category == expected

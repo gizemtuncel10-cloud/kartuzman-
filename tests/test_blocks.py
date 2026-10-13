@@ -119,7 +119,7 @@ def test_hub_ic_gets_own_block_and_peripherals_stay_with_their_circuits(fpga):
     assert hub.name == "U1 merkez entegre ve çevresi"
     # Yalnız merkeze hizmet edenler merkez bloğunda: osilatör, konfigürasyon flash'ı, LED'ler, GPIO dirençleri.
     assert {"Y1", "U60", "D1", "D16", "J1"} <= set(hub.components)
-    assert set(hub.ics) == {"U1", "U60", "Y1"}
+    assert set(hub.ics) == {"U1", "U60"}                        # Y1 (osilatör) ayrık parça, entegre sayılmaz
     # Çevre birimleri kendi devreleriyle: ADC ön katı ADC'den, PHY trafosundan kopmaz; SDRAM ayrı.
     assert block["U10"] is block["U11"] is block["U12"] and block["U10"] is not hub
     assert block["U40"] is block["T1"] is block["J4"] and block["U40"] is not hub

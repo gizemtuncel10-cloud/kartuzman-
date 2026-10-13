@@ -34,8 +34,11 @@ PATTERN_LABELS = {
     "negative_supply": "Negatif besleme",
     "ground": "Ground",
     "ambiguous": "Olası (belirsiz, ör. VREF)",
+    "signal_exclude": "Ray sayılmayacak adlar (ör. VCC_EN, VDD_PG)",
     "passive_types": "Pasif parça türleri (netlist 'type')",
     "passive_prefixes": "Pasif refdes önekleri",
+    "discrete_types": "Ayrık parça türleri (entegre sayılmaz)",
+    "discrete_prefixes": "Ayrık parça refdes önekleri",
     "connector_prefixes": "Konnektör refdes önekleri",
     "test_point_prefixes": "Test noktası refdes önekleri",
 }

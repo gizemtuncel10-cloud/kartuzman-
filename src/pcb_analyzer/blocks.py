@@ -154,7 +154,8 @@ class _Splitter:
                 functional.extend(self._split_large(cluster, graph))
         for h in self.hubs:
             self.notes.append(f"{h} merkez entegre ({len(self.signal_nets[h])} sinyal net'i): çevre birimleri kendi "
-                              f"bloklarına ayrıldı, yalnız {h}'e bağlı {len(hub_groups[h]) - 1} parça {h} bloğuna alındı.")
+                              f"bloklarına ayrıldı; yalnız merkeze bağlı {len(hub_groups[h]) - 1} parça merkezin "
+                              "bloğuna alındı.")
 
         functional = self._merge_small(functional)
         groups = [(POWER, sorted(power, key=natural_key))] if power else []

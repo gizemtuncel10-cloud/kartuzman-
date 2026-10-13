@@ -122,6 +122,7 @@ Hiçbir model çağrılmadan önce besleme ve ground net'leri onaylanır. Liste 
 Sütunlar: onay kutusu, net adı, entegre sayısı, bağlı IC pinleri, tür, gerilim, tespit kaynağı, uyarı.
 - **Tür** ve **gerilim** hücreleri düzenlenebilir. Ground satırında analog / dijital / şasi seçilebilir.
 - ⚠ simgesi, adla pin bilgisinin çeliştiğini gösterir. Örnek: adı `-5V` olan bir net, bir entegrenin `V+` pinine bağlıysa. Böyle satırları mutlaka kontrol edin.
+- Ferritten sonraki adsız yerel besleme (ör. `N$77`) gibi, adı desene uymayan ama bağlı bütün entegre pinleri (datasheet'e göre) aynı türde besleme/ground pini olan net'ler de işaretli gelir. Tespit kaynağında "tüm IC pinleri besleme" yazar.
 - **Listede olmayan net ekle…** ile elle ray eklenir. **Yeniden tespit et** düğmesi listeyi baştan kurar.
 - **Yapay zekâya sor** (isteğe bağlı): Ad deseni ve net sınıfının kaçırdığı besleme/ground net'lerini seçili modele sorar.
   - Modele yalnız henüz işaretli olmayan net'ler gider. Her net için ad, net sınıfı, bağlı entegre pinleri (datasheet pin adlarıyla) ve pasif sayıları gönderilir.

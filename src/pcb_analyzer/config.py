@@ -74,20 +74,28 @@ class Patterns:
     """
 
     positive_supply: list[str] = field(default_factory=lambda: [
-        "VCC", "VDD", "AVDD", "DVDD", "VBAT", "VBUS", "VIN",
-        r"\+?\d+(\.\d+)?V",   # +5V, 5V, +3.3V, 12V
-        r"\d+V\d+",           # 3V3, 1V8
+        r"V(CC|DD)\w*",                  # VCC, VDD, VCCIO, VDDIO, VCCINT, VCC_3V3_IO, VDD_CORE
+        r"(AVDD|DVDD|AVCC|DVCC)\w*",
+        r"V_?BAT\w*", r"VBUS\w*", r"VIN(_\w+)?", "VPP",
+        r"\+?\d+(\.\d+)?V(\d+)?(_\w+)?",  # +5V, 5V, 3.3V, 3V3, 5V0, +1V8_PLL, 24V_IN
+        r"P\d+V\d*(_\w+)?",               # P3V3, P5V
         r"V\+",
     ])
     negative_supply: list[str] = field(default_factory=lambda: [
-        r"-\d+(\.\d+)?V",     # -5V, -12V
-        "VEE", "VNEG", r"V-",
+        r"-\d+(\.\d+)?V(\d+)?(_\w+)?",    # -5V, -12V, -15V_A
+        r"N\d+V\d*(_\w+)?",               # N5V, N12V
+        r"VEE\w*", r"VNEG\w*", r"V-",
     ])
     ground: list[str] = field(default_factory=lambda: [
-        "GND", "GROUND", "AGND", "DGND", "PGND", "SGND",
-        "VSS", "AVSS", "CHASSIS", "EARTH", "0V",
+        r"\w*GND\w*",                    # GND, AGND, DGND, PGND, GNDA, GND_ISO, AGND1, GND_CHASSIS
+        r"GROUND\w*", r"A?VSS\w*", r"CHASSIS\w*", r"EARTH\w*", r"0V(_\w+)?", "PE", r"SHIELD\w*", "SHLD",
     ])
     ambiguous: list[str] = field(default_factory=lambda: [r"VREF\w*"])
+    # Bu eklerle biten adlar besleme/ground desenine uysa da ray sayılmaz (VCC_EN, VDD_PG, VIN_SENSE).
+    signal_exclude: list[str] = field(default_factory=lambda: [
+        r".*_(EN|ENA|ENABLE|PG|PGOOD|POK|OK|ON|OFF|SENSE|SNS|FB|CTRL|SEL|DET|MON|MEAS|ADC|FAULT|FLT|ALERT|"
+        r"INT|RST|RESET|SW|LX|BOOT|BST|SS|COMP)\d*",
+    ])
     rail_suffix: str = r"(_A|_D|_FILT)?"
     passive_types: list[str] = field(default_factory=lambda: [
         # Karşılaştırma büyük/küçük harf ve tire/boşluk farkı gözetmeden yapılır
@@ -97,6 +105,14 @@ class Patterns:
     ])
     passive_prefixes: list[str] = field(default_factory=lambda: [
         "R", "C", "L", "FB", "D", "TP", "J",
+    ])
+    # Entegre sayılmayan ayrık parçalar (transistör, kristal, sigorta, röle, LED, direnç dizisi…).
+    discrete_types: list[str] = field(default_factory=lambda: [
+        "Transistor", "MOSFET", "BJT", "Crystal", "Fuse", "PTC", "Relay", "LED", "ResistorArray",
+        "ResistorNetwork", "Switch", "Jumper", "Battery", "MountingHole", "Fiducial", "Varistor", "TVS",
+    ])
+    discrete_prefixes: list[str] = field(default_factory=lambda: [
+        "Q", "Y", "F", "K", "LED", "RN", "RA", "SW", "S", "JP", "BT", "MH", "H", "FID", "RV",
     ])
     connector_prefixes: list[str] = field(default_factory=lambda: ["J", "P", "CN"])
     test_point_prefixes: list[str] = field(default_factory=lambda: ["TP"])
@@ -135,10 +151,28 @@ class AppConfig:
         cfg.thresholds = _dataclass_from(Thresholds, data.get("thresholds", {}), Thresholds())
         cfg.weights = _dataclass_from(ScoreWeights, data.get("weights", {}), ScoreWeights())
         cfg.patterns = _dataclass_from(Patterns, data.get("patterns", {}), Patterns())
+        _upgrade_default_patterns(cfg.patterns)
         for name in ("last_netlist_path", "last_datasheet_dir", "output_dir"):
             if isinstance(data.get(name), str):
                 setattr(cfg, name, data[name])
         return cfg
+
+
+# Önceki sürümlerin varsayılan desenleri. Kayıtlı ayardaki liste bunlarla aynıysa kullanıcı
+# değiştirmemiş demektir; yeni varsayılan kullanılır (değiştirilmiş listelere dokunulmaz).
+_LEGACY_PATTERN_DEFAULTS = {
+    "positive_supply": [["VCC", "VDD", "AVDD", "DVDD", "VBAT", "VBUS", "VIN",
+                         r"\+?\d+(\.\d+)?V", r"\d+V\d+", r"V\+"]],
+    "negative_supply": [[r"-\d+(\.\d+)?V", "VEE", "VNEG", r"V-"]],
+    "ground": [["GND", "GROUND", "AGND", "DGND", "PGND", "SGND", "VSS", "AVSS", "CHASSIS", "EARTH", "0V"]],
+}
+
+
+def _upgrade_default_patterns(patterns: "Patterns") -> None:
+    fresh = Patterns()
+    for name, olds in _LEGACY_PATTERN_DEFAULTS.items():
+        if getattr(patterns, name) in olds:
+            setattr(patterns, name, getattr(fresh, name))
 
 
 def _dataclass_from(cls, data: dict, default):
@@ -219,6 +253,7 @@ def validate_patterns(patterns: Patterns) -> list[str]:
         "Negatif besleme": patterns.negative_supply,
         "Ground": patterns.ground,
         "Olası (belirsiz)": patterns.ambiguous,
+        "Ray sayılmayacak ad": patterns.signal_exclude,
     }
     for label, items in groups.items():
         for item in items:

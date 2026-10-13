@@ -68,13 +68,35 @@ def test_small_board_rails():
     gnd = cands["GND"]
     assert (gnd.kind, gnd.nominal_voltage, gnd.ic_count) == (GROUND, 0.0, 5)
     assert "ic_count" in gnd.detected_by
-    # Ad desenine uymayan ama net sınıfı power olan net işaretli gelir (kullanıcı kararı).
-    vin = cands["+12V_IN"]
-    assert vin.checked and vin.detected_by[0] == "net_class" and vin.nominal_voltage == 12.0
+    vin = cands["+12V_IN"]   # "+12V_IN": 12V + _IN eki, ad desenine uyar
+    assert vin.checked and vin.detected_by[:2] == ["name_regex", "net_class"] and vin.nominal_voltage == 12.0
     # VREF "olası": listede ama işaretsiz.
     assert cands["VREF"].possible and not cands["VREF"].checked and cands["VREF"].section == MAIN
     # Sinyal net'leri listede değil.
     assert "TIA_OUT" not in cands and "CTRL_B" not in cands
+
+
+def test_class_only_power_net_is_checked():
+    # Ad desenine uymayan ama net sınıfı power olan net işaretli gelir (kullanıcı kararı).
+    cand = by_net(detect_rails(make_board(lambda d: _rename_net(d, "+12V_IN", "RAIL_IN")), Patterns(), 3))["RAIL_IN"]
+    assert cand.checked and cand.detected_by[0] == "net_class" and cand.kind == POSITIVE
+
+
+def test_unnamed_filtered_supply_detected_from_pins():
+    """Ferritten sonraki adsız yerel besleme: bağlı tüm entegre pinleri V+ ise işaretli ray adayı."""
+    def mutate(d):
+        _rename_net(d, "+5V_A", "N$77")
+        u4 = next(c for c in d["components"] if c["refdes"] == "U4")
+        next(p for p in u4["pins"] if p["pin"] == "7")["net"] = "+5V"    # U4'ün V- pini artık bu net'te değil
+        next(p for p in u4["pins"] if p["pin"] == "4")["net"] = "N$77"   # U4 V+ -> N$77
+        for n in d["nets"]:
+            if n["name"] == "N$77":
+                n["class"] = "signal"
+    cand = by_net(detect_rails(make_board(mutate), Patterns(), 3))["N$77"]
+    assert cand.checked and cand.kind == POSITIVE and "supply_pins_only" in cand.detected_by
+    # Sinyal pini de olan net otomatik işaretlenmez.
+    cands = by_net(detect_rails(make_board(), Patterns(), 3))
+    assert "supply_pins_only" not in cands["VREF"].detected_by and not cands["VREF"].checked
 
 
 def test_reversed_supply_is_warned():

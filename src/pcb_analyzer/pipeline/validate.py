@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 
 from ..loading import LoadedBoard
-from ..netlist.classify import CONNECTOR, IC
+from ..netlist.classify import CONNECTOR, DISCRETE, IC
 from .block_schema import BLOCK_RESPONSE_SCHEMA, schema_errors
 
 WEIGHTS = {"refs_valid": 0.40, "connections_valid": 0.20, "claims_with_refs": 0.10,
@@ -79,7 +79,7 @@ def code_validation_score(board: LoadedBoard, block, block_discrepancy_ids: list
             else:
                 problems.append(f"bağlantı iddiası tutmuyor: {pins[0].group(0)} - {nets[0]}")
 
-    required = {r for r in block.components if board.category(r) in (IC, CONNECTOR)}
+    required = {r for r in block.components if board.category(r) in (IC, DISCRETE, CONNECTOR)}
     described = {c.get("refdes") for c in response.get("components") or []}
     missing = sorted(required - described)
     if missing:
