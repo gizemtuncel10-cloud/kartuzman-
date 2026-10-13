@@ -10,7 +10,7 @@ from pcb_analyzer import cli
 from pcb_analyzer.config import AppConfig, save_config
 from pcb_analyzer.pipeline.assemble import validate_board_info
 from pcb_analyzer.pipeline.export import clear_run_cache, export_outputs, split_by_block
-from synthetic import large_board, small_board
+from synthetic import fpga_board, large_board, small_board
 
 ALL_FILES = {"model1.json", "model2.json", "model3.json", "merged_best.json", "scoring_log.md", "scoring_log.json"}
 
@@ -117,3 +117,18 @@ def test_medium_board_end_to_end_with_bias_correction(tmp_path):
     merged = result["final"]["merged"]
     assert merged["meta"]["complete"] and result["final"]["schema_errors"] == []
     assert len(merged["components"]) == len(json.loads(nl.read_text(encoding="utf-8"))["components"])
+
+
+def test_hub_board_end_to_end(tmp_path):
+    """FPGA'lı kart: merkez bloğu ve çevre blokları üretimden birleştirmeye ve soru-cevaba kadar çalışır."""
+    from pcb_analyzer.chat import BoardKnowledge
+    nl, ds = write_board(tmp_path / "in", fpga_board)
+    with MockLLMServer(responder=responder) as srv:
+        result = cli.run_all(nl, ds, tmp_path / "out", config_for(srv.url, ("good", "good", "good")),
+                             ["model1", "model2"], log=lambda *_: None)
+    merged = result["final"]["merged"]
+    assert merged["meta"]["complete"] and result["final"]["schema_errors"] == []
+    hub = next(b for b in merged["blocks"] if "U1" in b["components"])
+    assert hub["name"] and "U30" not in hub["components"]
+    u1 = BoardKnowledge(merged, result["board"]).component_context("U1", with_datasheet=True)
+    assert len(u1["datasheet"]["pins"]) < 484 and "omitted_pins" in u1["datasheet"]

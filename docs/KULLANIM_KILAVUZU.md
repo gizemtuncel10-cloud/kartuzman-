@@ -69,6 +69,7 @@ Hiçbir model hakem olarak işaretlenmezse tüm modeller hakemlik yapar.
 Diğer sekmeler:
 - **Eşikler ve skor:**
   - entegre eşiği (varsayılan 3) ve blok sınırları (en fazla 6 entegre, en az 3 parça)
+  - merkez entegre eşikleri (en az 24 sinyal net'i ve en az 3 bağlı entegre; bkz. Blok önizleme)
   - girdi bütçesi oranı, düzeltme turu sayısı (3)
   - skor ağırlıkları, hakem/kod oranı (%70 / %30) ve tartışmalı blok eşiği (3 puan)
   - hakem sapması düzeltmesi ve hata ayıklama modu
@@ -137,9 +138,15 @@ Bloklar kodla ayrılır. Modeller blok sınırlarını belirlemez. Bu ekranda ş
 
 ![Uyumsuzluklar](screenshots/4_uyumsuzluklar.png)
 
+**FPGA / işlemci gibi merkez entegreler:** Çok sayıda sinyal net'i olan ve birçok entegreye bağlanan entegre "merkez" sayılır (varsayılan: en az 24 sinyal net'i ve en az 3 bağlı entegre). Merkez entegre her şeye bağlı olduğu için kümelemede raylar gibi dışarıda tutulur:
+- Çevre birimleri kendi devreleriyle ayrı bloklara ayrılır: ADC ve önündeki analog kat, SDRAM, Ethernet PHY ve trafosu, RS-232 ve konnektörü gibi.
+- Yalnız merkeze hizmet eden parçalar merkezin bloğuna girer: LED'ler, seri dirençler, GPIO konnektörü, osilatör, konfigürasyon belleği (merkezle en fazla 8 net paylaşan küçük entegreler).
+- Merkezle çevre birimleri arasındaki net'ler blok arayüzü olur. Ayırma notlarında hangi entegrenin merkez sayıldığı yazar.
+- 64'ten fazla pinli datasheet'lerden (FPGA, işlemci) modele yalnız kartta bağlı pinler gönderilir.
+
 Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hesaplanır: pencere × girdi oranı − 3.000. Ayarları değiştirdiyseniz **Yeniden hesapla** düğmesine basın.
 
-İlk gerçek kartta blok sınırlarını bir mühendis gözüyle kontrol etmeniz önerilir. Uymayanlar için blok sınırlarını (entegre sayısı, en küçük blok) Ayarlar'dan değiştirebilirsiniz.
+İlk gerçek kartta blok sınırlarını bir mühendis gözüyle kontrol etmeniz önerilir. Uymayanlar için blok sınırlarını (entegre sayısı, en küçük blok, merkez entegre eşikleri) Ayarlar'dan değiştirebilirsiniz.
 
 ---
 

@@ -231,6 +231,137 @@ def large_board(channels: int = 300, seed: int = 0) -> tuple[dict, dict[str, dic
     return netlist, sheets
 
 
+FPGA_POWER_NETS = {"VCCINT", "VCCAUX", "3V3", "+5V", "+12V", "-5V"}
+
+
+def fpga_board() -> tuple[dict, dict[str, dict]]:
+    """Merkez entegreli kart (177 parça): 484 pinli FPGA (U1) ADC/DAC analog zincirine, SDRAM'e (U30),
+    Ethernet PHY'ye (U40), RS-232'ye (U50), konfigürasyon flash'ına (U60), osilatöre (Y1), 16 LED'e ve
+    40 pinli GPIO konnektörüne (J1) bağlı. Merkez entegre ayrımı (blok ayırma 2b) testleri için."""
+    comps: list[dict] = []
+    fpga_pins: dict[str, str] = {}
+    io_numbers = iter(range(1, 400))
+    count = {"R": 0, "C": 0}
+
+    def add(refdes, typ, mpn, pins, value=None, desc=None):
+        comp = {"refdes": refdes, "manufacturer_pn": mpn, "populated": True,
+                "pins": [{"pin": str(n), "net": net} for n, net in pins.items()]}
+        for key, val in (("type", typ), ("value", value), ("description", desc)):
+            if val:
+                comp[key] = val
+        comps.append(comp)
+
+    def passive(prefix, typ, mpn, a, b, value):
+        count[prefix] += 1
+        add(f"{prefix}{count[prefix]}", typ, mpn, {1: a, 2: b}, value)
+
+    def res(a, b, value="33R"):
+        passive("R", "Resistor", "SYNRES", a, b, value)
+
+    def cap(a, b="GND", value="100nF"):
+        passive("C", "Capacitor", "SYNCAP", a, b, value)
+
+    def fpga_io(net):
+        fpga_pins[f"IO{next(io_numbers)}"] = net
+
+    def via_resistor(signals):
+        """FPGA pini -> 33R seri direnç -> çevre birimi."""
+        for sig in signals:
+            res(sig, sig + "_F")
+            fpga_io(sig + "_F")
+
+    # FPGA besleme pinleri ve dekuplaj
+    for name, net, n in (("VCCINT", "VCCINT", 20), ("VCCAUX", "VCCAUX", 10), ("VCCO", "3V3", 16), ("GND", "GND", 40)):
+        for i in range(n):
+            fpga_pins[f"{name}{i}"] = net
+    for i in range(60):
+        cap(("VCCINT", "VCCAUX", "3V3")[i % 3])
+    # Regülatörler
+    add("U90", None, "SYNBUCK1V0", {1: "+12V", 2: "GND", 3: "VCCINT", 4: "SW1"})
+    add("L1", "Inductor", "SYNL", {1: "SW1", 2: "VCCINT"})
+    add("U91", None, "SYNLDO1V8", {1: "3V3", 2: "GND", 3: "VCCAUX"})
+    add("U92", None, "SYNBUCK3V3", {1: "+12V", 2: "GND", 3: "3V3", 4: "SW2"})
+    add("L2", "Inductor", "SYNL", {1: "SW2", 2: "3V3"})
+    # ADC ve analog ön kat
+    via_resistor(("ADC_SCLK", "ADC_MISO", "ADC_CS", "ADC_DRDY"))
+    add("U10", None, "SYNADC24", {1: "ADC_SCLK", 2: "ADC_MISO", 3: "ADC_CS", 4: "ADC_DRDY", 5: "AIN_P",
+                                  6: "AIN_N", 7: "+5V", 8: "GND", 9: "VREF"})
+    add("U11", "Op-Amp", "SYNOPA", {1: "AIN_P", 2: "AFE_INV", 3: "AFE_IN", 4: "-5V", 8: "+5V"})
+    res("AFE_INV", "AIN_P", "10k")
+    res("AFE_IN", "ANALOG_IN", "1k")
+    cap("AIN_P", "AIN_N", "1nF")
+    cap("VREF")
+    add("U12", None, "SYNREF25", {1: "+5V", 2: "GND", 3: "VREF"})
+    # DAC ve çıkış yükselteci
+    via_resistor(("DAC_SCLK", "DAC_MOSI", "DAC_CS"))
+    add("U20", None, "SYNDAC16", {1: "DAC_SCLK", 2: "DAC_MOSI", 3: "DAC_CS", 4: "DAC_OUT", 5: "+5V", 6: "GND",
+                                  7: "VREF"})
+    add("U21", "Op-Amp", "SYNOPA", {1: "AOUT", 2: "DAC_FB", 3: "DAC_OUT", 4: "-5V", 8: "+5V"})
+    res("AOUT", "DAC_FB", "10k")
+    res("AOUT", "ANALOG_OUT", "49R9")
+    # 16 bit SDRAM: 39 hat doğrudan FPGA'ya
+    sdram = {"VDD": "3V3", "VSS": "GND"}
+    for pin in [f"DQ{i}" for i in range(16)] + [f"A{i}" for i in range(13)] + [
+            "CLK", "CKE", "CS", "RAS", "CAS", "WE", "BA0", "BA1", "DQML", "DQMH"]:
+        sdram[pin] = f"SD_{pin}"
+        fpga_io(f"SD_{pin}")
+    add("U30", None, "SYNSDRAM256", sdram)
+    # Ethernet PHY (RMII), trafo, RJ45
+    phy = {"TXP": "TXP", "TXN": "TXN", "RXP": "RXP", "RXN": "RXN", "VDD": "3V3", "GND": "GND"}
+    for pin in ("TXD0", "TXD1", "TX_EN", "RXD0", "RXD1", "CRS_DV", "MDC", "MDIO", "REFCLK", "RST"):
+        phy[pin] = f"ETH_{pin}"
+        fpga_io(f"ETH_{pin}")
+    add("U40", None, "SYNPHY", phy)
+    add("T1", "Transformer", "SYNMAG", {1: "TXP", 2: "TXN", 3: "RXP", 4: "RXN", 5: "J_TXP", 6: "J_TXN",
+                                        7: "J_RXP", 8: "J_RXN"})
+    add("J4", None, "SYNRJ45", {1: "J_TXP", 2: "J_TXN", 3: "J_RXP", 6: "J_RXN"})
+    for sig in ("TXP", "TXN", "RXP", "RXN"):
+        res(sig, "3V3", "49R9")
+    # Konfigürasyon flash'ı, RS-232, osilatör
+    for net in ("FL_CLK", "FL_MOSI", "FL_MISO", "FL_CS", "UART_TX", "UART_RX", "CLK50"):
+        fpga_io(net)
+    add("U60", None, "SYNFLASH", {1: "FL_CS", 2: "FL_MISO", 5: "FL_MOSI", 6: "FL_CLK", 8: "3V3", 4: "GND"})
+    add("U50", None, "SYNRS232", {1: "UART_TX", 2: "UART_RX", 3: "RS_TX", 4: "RS_RX", 5: "3V3", 6: "GND"})
+    add("J5", None, "SYNDB9", {2: "RS_RX", 3: "RS_TX", 5: "GND"})
+    add("Y1", None, "SYNOSC50", {1: "3V3", 2: "GND", 3: "CLK50"})
+    # LED'ler
+    for i in range(16):
+        fpga_io(f"LED{i}")
+        res(f"LED{i}", f"LED{i}_K", "330R")
+        add(f"D{i + 1}", "Diode", "SYNLED", {1: "3V3", 2: f"LED{i}_K"})
+    # 40 pinli GPIO konnektörü, seri dirençlerle
+    via_resistor([f"GPIO{i}" for i in range(40)])
+    header = {i + 1: f"GPIO{i}" for i in range(40)}
+    header[41] = "GND"
+    add("J1", None, "SYNHDR40", header)
+    add("J2", None, "SYNPWR", {1: "+12V", 2: "GND", 3: "+5V", 4: "-5V", 5: "ANALOG_IN", 6: "ANALOG_OUT"})
+    add("U1", None, "SYNFPGA484", fpga_pins, desc="FPGA 484BGA")
+    for i, net in enumerate(("ADC_MISO", "AIN_P", "DAC_OUT", "AOUT", "CLK50", "SD_CLK", "ETH_REFCLK"), start=1):
+        add(f"TP{i}", "TestPoint", None, {1: net})
+
+    members: dict[str, list[dict]] = {}
+    for comp in comps:
+        for p in comp["pins"]:
+            members.setdefault(p["net"], []).append({"refdes": comp["refdes"], "pin": p["pin"]})
+
+    def net_class(net):
+        return "ground" if net == "GND" else "power" if net in FPGA_POWER_NETS else "signal"
+
+    nets = [{"name": n, "class": net_class(n), "connections": v} for n, v in members.items()]
+    netlist = {"board": {"name": "SYN-FPGA"}, "components": comps, "nets": nets, "warnings": []}
+    # FPGA datasheet'i 484 pin; kartta bağlı olmayan G/Ç pinleri de listede.
+    names = list(fpga_pins) + [f"IO{k}" for k in range(400, 400 + 484 - len(fpga_pins))]
+    sheets = {"SYNFPGA484.json": _ds("SYNFPGA484", "FPGA", "Programlanabilir lojik.",
+                                     {"Çekirdek": "1.0V", "G/Ç": "3.3V"},
+                                     [(n, n, "Genel amaçlı G/Ç" if n.startswith("IO") else "Besleme/toprak")
+                                      for n in names])}
+    for mpn, kind in (("SYNADC24", "ADC"), ("SYNOPA", "Op-amp"), ("SYNDAC16", "DAC"), ("SYNSDRAM256", "SDRAM"),
+                      ("SYNPHY", "Ethernet PHY"), ("SYNFLASH", "SPI Flash"), ("SYNRS232", "RS-232"),
+                      ("SYNREF25", "Referans")):
+        sheets[f"{mpn}.json"] = _ds(mpn, kind, kind, {"Besleme": "3.3V"}, [("1", "P1", "x")])
+    return netlist, sheets
+
+
 def write_fixtures(target: Path = FIXTURE_DIR) -> None:
     netlist, datasheets = small_board()
     ds_dir = target / "datasheets"

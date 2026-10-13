@@ -201,8 +201,8 @@ class BoardKnowledge:
         if with_datasheet and self.board is not None:
             ds = self.board.datasheet_for(refdes)
             if ds is not None:
-                from .payload import compact_datasheet
-                out["datasheet"] = compact_datasheet(ds)
+                from .payload import compact_datasheet, connected_pins
+                out["datasheet"] = compact_datasheet(ds, connected_pins(self.board, [refdes], ds))
         return out
 
     def net_context(self, net: str) -> dict:

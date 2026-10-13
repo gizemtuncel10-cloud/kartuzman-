@@ -41,7 +41,7 @@ def run_all(netlist: Path, datasheets: Path | None, out_dir: Path, config: AppCo
     found = find_discrepancies(board, rails, config.patterns)
     t = config.thresholds
     blocks = split_blocks(board, rails, budget, t.chars_per_token, t.block_max_ics, t.block_min_components,
-                          discrepancies=found)
+                          discrepancies=found, hub_min_nets=t.hub_min_nets, hub_min_ics=t.hub_min_ics)
     log(f"{len(blocks.blocks)} blok, {len(found)} uyumsuzluk.")
     factory = client_factory or (lambda m: make_client(m, config))
     run = ProductionRun(board, rails, blocks, found, config, model_ids, out_dir, factory)

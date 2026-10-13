@@ -30,16 +30,36 @@ def _prune(obj):
     return obj
 
 
-def compact_datasheet(ds: Datasheet) -> dict:
+# Bundan çok pinli datasheet'lerde (FPGA, işlemci) yalnız kartta bağlı pinler gönderilir.
+LARGE_PIN_COUNT = 64
+
+
+def connected_pins(board: LoadedBoard, refs, ds: Datasheet) -> set[str] | None:
+    """Büyük datasheet için ``refs`` içindeki bu datasheet'li parçaların net'e bağlı pin numaraları;
+    küçük datasheet'te ``None`` (hepsi gönderilir)."""
+    if len(ds.pins) <= LARGE_PIN_COUNT:
+        return None
+    out = set()
+    for r in refs:
+        if board.datasheet_for(r) is ds:
+            out |= {p.pin for p in board.netlist.components[r].pins if p.net}
+    return out
+
+
+def compact_datasheet(ds: Datasheet, only_pins: set[str] | None = None) -> dict:
+    selected = [p for p in ds.pins if only_pins is None or p.number in only_pins]
     pins = [_prune({"pin": p.number, "name": p.name, "function": p.function, "electrical": p.electrical,
-                    "connection": p.connection, "details": p.details}) for p in ds.pins]
-    return _prune({
+                    "connection": p.connection, "details": p.details}) for p in selected]
+    out = _prune({
         "mpn": ds.key_mpn,
         "basic": ds.basic,
         "purpose": ds.purpose,
         "specs": ds.specs,
         "pins": pins,
     })
+    if len(selected) < len(ds.pins):
+        out["omitted_pins"] = f"{len(ds.pins) - len(selected)} pin kartta bağlı olmadığı için gönderilmedi"
+    return out
 
 
 def component_entry(board: LoadedBoard, refdes: str, rail_nets: set[str]) -> dict:
@@ -66,7 +86,7 @@ def block_payload(board: LoadedBoard, block, rail_nets: set[str], discrepancies:
     for refdes in block.components:
         ds = board.datasheet_for(refdes)
         if ds is not None and ds.key_mpn not in datasheets:
-            datasheets[ds.key_mpn] = compact_datasheet(ds)
+            datasheets[ds.key_mpn] = compact_datasheet(ds, connected_pins(board, block.components, ds))
     payload = {
         "block_id": block.block_id,
         "kind": block.kind,

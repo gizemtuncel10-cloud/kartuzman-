@@ -188,6 +188,7 @@ Bloklar kodla çıkarılır, modeller blok sınırlarını belirlemez. Böylece 
 Uygulama notları (Aşama 4):
 - Hiç sinyal net'i olmayan parçalar (regülatör, dekuplaj) ve dışarıya sinyal bağı olmayıp en az iki farklı beslemeye bağlı entegre kümeleri (şarj pompası, DC/DC) "Güç" bloğuna gider.
 - Bölme sınırları ayarlardan gelir: blokta en fazla entegre (varsayılan 6), entegresiz en küçük blok (varsayılan 3 parça) ve token bütçesi.
+- **Merkez entegre (kullanıcı isteği, 2026-10-13):** FPGA/işlemci gibi en az `hub_min_nets` (24) sinyal net'i olan ve doğrudan ya da tek bir pasif üzerinden en az `hub_min_ics` (3) başka entegreye bağlanan entegre, raylar gibi kümelemeden çıkarılır (yoksa çevre birimlerini tek tek kendi bloğuna çeker, analog zincirleri böler). Merkezsiz kümeleme sonrası entegresiz kümeler ve kendi konnektörü olmayan, merkezle en fazla 8 net paylaşan ≤ `block_min_components` parçalık entegre kümeleri (osilatör, konfigürasyon belleği) en çok net paylaştığı merkezin bloğuna gider; diğerleri (ADC zinciri, SDRAM, PHY) kendi bloklarıdır. Merkez–çevre net'leri blok arayüzüdür. 64'ten fazla pinli datasheet'lerden yalnız kartta bağlı pinler gönderilir (`omitted_pins` notuyla).
 - Arayüz yönü yalnızca datasheet pin adından (OUT/IN...) ve net adından (CTRL, EN, SEL, SCL...) çıkarılır. Kanıt yoksa net `unknown` listesine girer; `kind` (analog/dijital) kodla belirlenemediği için `null` kalır.
 - Bütçe = en küçük model penceresi × girdi oranı − istem payı (3.000 token).
 

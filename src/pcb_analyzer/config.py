@@ -54,6 +54,8 @@ class Thresholds:
     rail_ic_count: int = 3                 # regex dışı net için entegre eşiği
     block_max_ics: int = 6                 # bir blokta en fazla entegre (aşılırsa bölünür)
     block_min_components: int = 3          # entegresiz ve bundan küçük küme komşuya katılır
+    hub_min_nets: int = 24                 # merkez entegre (FPGA/işlemci): en az bu kadar sinyal net'i…
+    hub_min_ics: int = 3                   # …ve en az bu kadar başka entegreye bağlantı
     dispute_score_diff: float = 3.0        # iki hakem farkı bu eşiği aşarsa tartışmalı
     judge_bias_correction: bool = True     # hakemin genel sertliği/cömertliği düzeltilsin (yalnız 3 model)
     bias_min_blocks: int = 4               # bundan az blokta düzeltme uygulanmaz (ortalama kararsız)

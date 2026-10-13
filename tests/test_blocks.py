@@ -11,7 +11,7 @@ from pcb_analyzer.netlist.loader import parse_netlist
 from pcb_analyzer.payload import block_payload, compact_datasheet
 from pcb_analyzer.rails import detect_rails, verified_rails
 from pcb_analyzer.tokens import PROMPT_RESERVE_TOKENS, TokenCalibrator, block_budget, estimate_tokens
-from synthetic import large_board, small_board
+from synthetic import fpga_board, large_board, small_board
 
 
 def board_and_rails(builder, *args):
@@ -102,6 +102,55 @@ def test_large_board_interfaces(large):
     assert {net for net, _ in outs} & ins
     ctrl = next(i for b in result.blocks for i in b.interfaces["control"])
     assert ctrl["net"].startswith("CTRL_BUS") and ctrl["kind"] is None
+
+
+@pytest.fixture(scope="module")
+def fpga():
+    return board_and_rails(fpga_board)
+
+
+def test_hub_ic_gets_own_block_and_peripherals_stay_with_their_circuits(fpga):
+    board, rails = fpga
+    result = split_blocks(board, rails, 60_000)
+    assert_partition(board, result)
+    assert result.hubs == ["U1"]
+    block = {r: b for b in result.blocks for r in b.components}
+    hub = block["U1"]
+    assert hub.name == "U1 merkez entegre ve çevresi"
+    # Yalnız merkeze hizmet edenler merkez bloğunda: osilatör, konfigürasyon flash'ı, LED'ler, GPIO dirençleri.
+    assert {"Y1", "U60", "D1", "D16", "J1"} <= set(hub.components)
+    assert set(hub.ics) == {"U1", "U60", "Y1"}
+    # Çevre birimleri kendi devreleriyle: ADC ön katı ADC'den, PHY trafosundan kopmaz; SDRAM ayrı.
+    assert block["U10"] is block["U11"] is block["U12"] and block["U10"] is not hub
+    assert block["U40"] is block["T1"] is block["J4"] and block["U40"] is not hub
+    assert block["U30"] is not hub and block["U30"] is not block["U40"]
+    assert block["U50"] is block["J5"] and block["U50"] is not hub
+    # Merkez ile çevre arasındaki net'ler arayüz: seri direncin FPGA tarafı ADC bloğunda değil arayüzde.
+    hub_iface = {i["net"] for kind in hub.interfaces.values() for i in kind}
+    assert {"ADC_SCLK_F", "SD_DQ0", "ETH_TXD0"} <= hub_iface
+    assert block["R1"] is block["U10"]                       # ADC_SCLK seri direnci ADC tarafında
+    assert any("U1 merkez entegre" in n for n in result.notes)
+
+
+def test_hub_detection_thresholds(fpga, small, large):
+    board, rails = fpga
+    assert split_blocks(board, rails, 60_000, hub_min_nets=500).hubs == []
+    assert split_blocks(board, rails, 60_000, hub_min_ics=50).hubs == []
+    for b, r in (small, large):                              # merkezsiz kartlar etkilenmez
+        assert split_blocks(b, r, 60_000).hubs == []
+
+
+def test_large_datasheet_sends_only_connected_pins(fpga):
+    board, rails = fpga
+    result = split_blocks(board, rails, 60_000)
+    hub = next(b for b in result.blocks if "U1" in b.components)
+    payload = block_payload(board, hub, {r["net"] for r in rails})
+    ds = next(d for d in payload["datasheets"] if d["mpn"] == "SYNFPGA484")
+    connected = {p.pin for p in board.netlist.components["U1"].pins if p.net}
+    assert {p["pin"] for p in ds["pins"]} == connected and len(connected) < 484
+    assert ds["omitted_pins"].startswith(f"{484 - len(connected)} pin")
+    # Küçük datasheet'ler tam gider.
+    assert "omitted_pins" not in compact_datasheet(board.datasheet_for("U10"))
 
 
 def test_tiny_budget_warns(small):

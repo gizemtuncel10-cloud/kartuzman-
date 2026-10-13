@@ -6,6 +6,11 @@ Algoritma:
      Hiç sinyal net'i olmayan parçalar (regülatör, dekuplaj kondansatörü) ve dışarıyla sinyal
      bağı olmayıp en az iki farklı beslemeye bağlı entegre kümeleri (şarj pompası gibi)
      "Güç" bloğuna gider.
+  2b. "Merkez" entegreler (FPGA, işlemci: çok sinyal net'i olan ve birçok entegreye bağlanan)
+     raylar gibi kümelemeden çıkarılır; böylece çevre birimleri (ADC zinciri, bellek, PHY…)
+     kendi devreleriyle gruplanır. Yalnız merkeze bağlı parçalar (LED, seri direnç, osilatör,
+     konfigürasyon belleği) merkezin bloğuna gider; merkezle çevre arasındaki net'ler blok
+     arayüzü olur.
   3. Entegre sayısı veya token bütçesi aşan kümeler entegre merkezlerine göre bölünür
      (her pasif en yakın entegreye), sonra sınırlar içinde en çok net paylaşan gruplar
      yeniden birleştirilir.
@@ -26,7 +31,7 @@ import networkx as nx
 
 from .loading import LoadedBoard
 from .netlist.classify import CONNECTOR, IC, TEST_POINT
-from .payload import block_payload, compact_datasheet, component_entry
+from .payload import block_payload, compact_datasheet, component_entry, connected_pins
 from .rails import GROUND
 from .text import natural_key
 from .tokens import estimate_tokens
@@ -35,6 +40,7 @@ POWER = "power"
 FUNCTIONAL = "functional"
 INTERFACE = "interface"
 KIND_LABELS = {POWER: "Güç", FUNCTIONAL: "Fonksiyonel", INTERFACE: "Arayüz"}
+HUB_HELPER_MAX_NETS = 8   # merkezle bundan çok net paylaşan entegre (bellek, PHY) kendi bloğunda kalır
 
 _OUTPUT_PIN = re.compile(r"^(V?OUT|OUT[A-Z0-9_+-]*|[A-Z]?OUT\d*|Q\d*|TX[D]?|SDO|DOUT)$", re.IGNORECASE)
 _INPUT_PIN = re.compile(r"^([+-]?IN[A-Z0-9_+-]*|IN\d*[+-]?|[+-]IN[A-Z]?|RX[D]?|SDI|DIN|S\d*)$", re.IGNORECASE)
@@ -62,6 +68,7 @@ class BlockResult:
     block_of: dict[str, str]
     budget: int
     notes: list[str] = field(default_factory=list)
+    hubs: list[str] = field(default_factory=list)
 
     def over_budget(self) -> list[Block]:
         return [b for b in self.blocks if b.est_tokens > self.budget]
@@ -69,7 +76,8 @@ class BlockResult:
 
 class _Splitter:
     def __init__(self, board: LoadedBoard, rail_types: dict[str, str], budget: int,
-                 chars_per_token: float, max_ics: int, min_components: int) -> None:
+                 chars_per_token: float, max_ics: int, min_components: int,
+                 hub_min_nets: int = 24, hub_min_ics: int = 3) -> None:
         self.board = board
         self.rail_types = rail_types
         self.rail_nets = set(rail_types)
@@ -77,6 +85,9 @@ class _Splitter:
         self.cpt = chars_per_token
         self.max_ics = max(1, max_ics)
         self.min_components = min_components
+        self.hub_min_nets = hub_min_nets
+        self.hub_min_ics = hub_min_ics
+        self.hubs: list[str] = []
         self.notes: list[str] = []
         nl = board.netlist
         self.populated = [c.refdes for c in nl.components.values() if c.populated]
@@ -104,7 +115,9 @@ class _Splitter:
             if ds is not None and ds.key_mpn not in seen:
                 seen.add(ds.key_mpn)
                 if ds.key_mpn not in self._ds_cost:
-                    self._ds_cost[ds.key_mpn] = estimate_tokens(compact_datasheet(ds), self.cpt)
+                    users = [u for u in self.populated if self.board.datasheet_for(u) is ds]
+                    pins = connected_pins(self.board, users, ds)
+                    self._ds_cost[ds.key_mpn] = estimate_tokens(compact_datasheet(ds, pins), self.cpt)
                 total += self._ds_cost[ds.key_mpn]
         return total + 200  # blok başlığı, raylar, arayüz için pay
 
@@ -115,9 +128,12 @@ class _Splitter:
     def run(self) -> list[tuple[str, list[str]]]:
         core = [r for r in self.populated if self.cat[r] not in (CONNECTOR, TEST_POINT)]
         power = [r for r in core if not self.signal_nets[r]]
+        self.hubs = self._find_hubs(core)
+        hub_set = set(self.hubs)
+        hub_groups: dict[str, set[str]] = {h: {h} for h in self.hubs}
         graph = nx.Graph()
         for r in core:
-            if self.signal_nets[r]:
+            if self.signal_nets[r] and r not in hub_set:
                 graph.add_node(r)
         for members in self.net_members.values():
             inner = sorted(m for m in members if m in graph)
@@ -127,18 +143,63 @@ class _Splitter:
 
         functional: list[set[str]] = []
         for cluster in clusters:
+            hub = self._private_hub(cluster) if hub_set else None
             if self._is_converter(cluster):
                 power.extend(cluster)
                 self.notes.append(f"{', '.join(sorted(self.ics(cluster), key=natural_key))}: dışa sinyali olmayan, "
                                   "birden fazla beslemeye bağlı küme güç bloğuna alındı.")
+            elif hub:
+                hub_groups[hub] |= cluster
             else:
                 functional.extend(self._split_large(cluster, graph))
+        for h in self.hubs:
+            self.notes.append(f"{h} merkez entegre ({len(self.signal_nets[h])} sinyal net'i): çevre birimleri kendi "
+                              f"bloklarına ayrıldı, yalnız {h}'e bağlı {len(hub_groups[h]) - 1} parça {h} bloğuna alındı.")
 
         functional = self._merge_small(functional)
         groups = [(POWER, sorted(power, key=natural_key))] if power else []
+        groups += [(FUNCTIONAL, sorted(g, key=natural_key)) for g in hub_groups.values()]
         groups += [(FUNCTIONAL, sorted(g, key=natural_key)) for g in functional]
         groups.sort(key=lambda g: (g[0] != POWER, natural_key(g[1][0])))
         return self._attach_edges(groups)
+
+    def _find_hubs(self, core: list[str]) -> list[str]:
+        """FPGA/işlemci gibi merkez entegreler: en az ``hub_min_nets`` sinyal net'i ve doğrudan veya tek bir
+        pasif (seri direnç gibi) üzerinden en az ``hub_min_ics`` başka entegreye bağlantı."""
+        hubs = []
+        for r in core:
+            if self.cat[r] != IC or len(self.signal_nets[r]) < self.hub_min_nets:
+                continue
+            reached: set[str] = set()
+            for n in self.signal_nets[r]:
+                for m in self.net_members[n] - {r}:
+                    if self.cat[m] == IC:
+                        reached.add(m)
+                    elif self.cat[m] not in (CONNECTOR, TEST_POINT) and len(self.signal_nets[m]) <= 4:
+                        for n2 in self.signal_nets[m]:
+                            reached |= {m2 for m2 in self.net_members[n2] if m2 != r and self.cat[m2] == IC}
+            if len(reached) >= self.hub_min_ics:
+                hubs.append(r)
+        return sorted(hubs, key=natural_key)
+
+    def _private_hub(self, cluster: set[str]) -> str | None:
+        """Küme yalnız merkez entegreye hizmet ediyorsa o merkezi döndürür: entegresiz kümeler (LED,
+        seri direnç) ile kendi konnektörü olmayan, merkezle az net paylaşan küçük entegre kümeleri
+        (osilatör, konfigürasyon belleği). Bellek veya PHY gibi geniş arayüzlü birimler ayrı kalır."""
+        hubs = set(self.hubs)
+        shared: dict[str, set[str]] = defaultdict(set)
+        for r in cluster:
+            for n in self.signal_nets[r]:
+                for h in self.net_members[n] & hubs:
+                    shared[h].add(n)
+        if not shared:
+            return None
+        if self.ics(cluster):
+            nets = set().union(*shared.values())
+            if (len(cluster) > self.min_components or self._connectors_of(cluster)
+                    or len(nets) > HUB_HELPER_MAX_NETS):
+                return None
+        return max(sorted(shared, key=natural_key), key=lambda h: len(shared[h]))
 
     def _is_converter(self, cluster: set[str]) -> bool:
         ics = self.ics(cluster)
@@ -258,11 +319,14 @@ class _Splitter:
         return groups
 
 
-def _name(kind: str, refs: list[str], ic_refs: list[str]) -> str:
+def _name(kind: str, refs: list[str], ic_refs: list[str], hubs: list[str] = ()) -> str:
     if kind == POWER:
         return "Güç kaynağı ve dekuplaj"
     if kind == INTERFACE:
         return "Konnektör ve test arayüzü"
+    hub = next((h for h in hubs if h in refs), None)
+    if hub:
+        return f"{hub} merkez entegre ve çevresi"
     if ic_refs:
         shown = ", ".join(ic_refs[:4]) + (f" … (+{len(ic_refs) - 4})" if len(ic_refs) > 4 else "")
         return f"{shown} çevresi"
@@ -282,11 +346,13 @@ def _pack(splitter: _Splitter, refs: list[str]) -> list[list[str]]:
 
 
 def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, chars_per_token: float = 3.0,
-                 max_ics: int = 6, min_components: int = 3, discrepancies: list | None = None) -> BlockResult:
+                 max_ics: int = 6, min_components: int = 3, discrepancies: list | None = None,
+                 hub_min_nets: int = 24, hub_min_ics: int = 3) -> BlockResult:
     """``discrepancies`` (Aşama 5) verilirse her kaydın ``block_id`` alanı doldurulur ve
     bloğun token tahmini kendi uyumsuzluklarını da içerir."""
     rail_types = {r["net"]: r["type"] for r in verified_rails}
-    splitter = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components)
+    splitter = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components,
+                         hub_min_nets, hub_min_ics)
     groups = splitter.run()
 
     # 7. Bütçeyi aşan grupları paketleyerek böl.
@@ -304,7 +370,7 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
     for i, (kind, refs, part) in enumerate(final, start=1):
         block_id = f"B{i:02d}"
         ic_refs = splitter.ics(refs)
-        block = Block(block_id, _name(kind, refs, ic_refs) + part, kind, refs, ics=ic_refs)
+        block = Block(block_id, _name(kind, refs, ic_refs, splitter.hubs) + part, kind, refs, ics=ic_refs)
         rails = sorted({n for r in refs for n in splitter.rails_of[r]}, key=natural_key)
         block.supply_rails = [n for n in rails if rail_types[n] != GROUND]
         block.ground = [n for n in rails if rail_types[n] == GROUND]
@@ -322,7 +388,7 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
                                        chars_per_token)
         if b.est_tokens > budget:
             b.warnings.append(f"Tahmini {b.est_tokens} token, bütçe {budget}. Tek parça/datasheet bütçeyi aşıyor.")
-    return BlockResult(blocks, block_of, budget, splitter.notes)
+    return BlockResult(blocks, block_of, budget, splitter.notes, hubs=splitter.hubs)
 
 
 def _interfaces(board: LoadedBoard, blocks: list[Block], block_of: dict[str, str], sp: _Splitter) -> None:
