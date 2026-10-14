@@ -502,6 +502,50 @@
                     "string",
                     "null"
                   ]
+                },
+                "datasheet_electrical": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "datasheet_connection": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "datasheet_details": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "board_connection": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "expected_connection": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "check_note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "check_status": {
+                  "enum": [
+                    "ok",
+                    "mismatch",
+                    "unclear",
+                    null
+                  ]
                 }
               },
               "additionalProperties": true
@@ -527,6 +571,163 @@
               "high",
               null
             ]
+          },
+          "operating_limits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "parameter",
+                "min",
+                "max",
+                "unit",
+                "source"
+              ],
+              "properties": {
+                "parameter": {
+                  "type": "string"
+                },
+                "pins": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "min": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "typ": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "max": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "board_value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "within_limits": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "source": {
+                  "enum": [
+                    "datasheet",
+                    "inferred"
+                  ]
+                }
+              }
+            }
+          },
+          "circuit_analysis": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "pins",
+                "configuration",
+                "gain",
+                "basis"
+              ],
+              "properties": {
+                "channel": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pins": {
+                  "type": "object"
+                },
+                "nets": {
+                  "type": "object"
+                },
+                "configuration": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "gain": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "gain_db": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "gain_unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "gain_expression": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "feedback_corner_hz": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "elements": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "notes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "basis": {
+                  "const": "netlist"
+                },
+                "confidence": {
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high"
+                  ]
+                }
+              }
+            }
+          },
+          "datasheet_purpose": {},
+          "datasheet_specs": {
+            "type": "object"
           }
         },
         "additionalProperties": true

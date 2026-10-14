@@ -16,6 +16,24 @@ def _user(messages):
     return {}
 
 
+def component_answer(refdes: str, block: dict) -> dict:
+    """Datasheet'li entegrede pin değerlendirmesi ve çalışma sınırı da yazar; kazancı code_analysis'ten alır."""
+    entry = {"refdes": refdes, "role": "rol", "key_specs": {}, "expected_operation": "çalışır", "confidence": "medium"}
+    comp = next(c for c in block["components"] if c["refdes"] == refdes)
+    ds = next((d for d in block.get("datasheets", []) if d["mpn"] == comp.get("datasheet")), None)
+    if comp["category"] == "ic" and ds:
+        board_pins = {p[0] for p in comp["pins"]}
+        entry["pin_checks"] = [{"pin": p["pin"], "expected": f"{p.get('name')}: {p.get('function', 'datasheet')}",
+                                "status": "ok", "note": None} for p in ds.get("pins", []) if p["pin"] in board_pins]
+        supply = [f"{refdes}.{p['pin']}" for p in ds.get("pins", []) if p.get("name") == "V+" and p["pin"] in board_pins]
+        entry["operating_limits"] = [{"parameter": "Besleme gerilimi", "pins": supply, "min": None, "typ": None,
+                                      "max": None, "unit": "V", "condition": None, "board_value": None,
+                                      "within_limits": None, "source": "datasheet"}]
+    for ch in block.get("code_analysis", {}).get(refdes, {}).get("opamp_channels", []):
+        entry["key_specs"][f"kazanç {ch['channel'] or ''}".strip()] = ch["gain"]
+    return entry
+
+
 def block_answer(task: dict) -> dict:
     block = task["block"]
     discs = block.get("discrepancies", [])
@@ -37,8 +55,7 @@ def block_answer(task: dict) -> dict:
         "summary": "Sentetik özet", "signal_flow": "Girişten çıkışa",
         "claims": [{"text": f"{first['refdes']} blokta", "basis": "netlist", "refs": [first["refdes"]],
                     "confidence": "high"}],
-        "components": [{"refdes": r, "role": "rol", "key_specs": {}, "expected_operation": "çalışır",
-                        "confidence": "medium"} for r in task["required_components"]],
+        "components": [component_answer(r, block) for r in task["required_components"]],
         "pin_functions": [{"refdes": p.split(".")[0], "pin": p.split(".")[1], "effective_function": "gerçek işlev",
                            "discrepancy_id": d["id"]} for d in discs for p in d["pins"]],
         "discrepancy_decisions": [{"id": d["id"], "model_decision": "netlist_trusted", "reasoning": "netlist esas",

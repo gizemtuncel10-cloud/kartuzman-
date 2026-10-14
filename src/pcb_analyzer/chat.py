@@ -173,7 +173,8 @@ class BoardKnowledge:
         pins = []
         for p in c["pins"]:
             entry = {"pin": p["pin"], "net": p["net"]}
-            for key in ("datasheet_name", "effective_function", "discrepancy_id"):
+            for key in ("datasheet_name", "effective_function", "discrepancy_id", "datasheet_electrical",
+                        "datasheet_connection", "expected_connection", "check_status", "check_note"):
                 if p.get(key):
                     entry[key] = p[key]
             if p["net"] in self.rails:
@@ -191,7 +192,8 @@ class BoardKnowledge:
             pins.append(entry)
         out = {k: c.get(k) for k in ("refdes", "block_id", "category", "type", "mpn", "manufacturer",
                                      "description", "value", "value_source", "populated", "dnp_note",
-                                     "datasheet_status", "role", "expected_operation", "key_specs", "confidence")}
+                                     "datasheet_status", "role", "expected_operation", "key_specs", "confidence",
+                                     "circuit_analysis", "operating_limits", "datasheet_specs")}
         out = {k: v for k, v in out.items() if v not in (None, "", {}, [])}
         out["block_name"] = block.get("name") if block else None
         out["pins"] = pins

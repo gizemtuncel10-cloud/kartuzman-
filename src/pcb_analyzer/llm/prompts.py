@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "2"   # 2: pin değerlendirmesi, çalışma sınırları, kodla devre çözümlemesi
 
 SYSTEM_PRODUCER = """You are an expert in electrical/electronic board TEST DESIGN. You analyse one functional block \
 of a circuit board at a time and write knowledge that a test engineer will use for fault analysis and new test design.
@@ -21,8 +21,11 @@ numbers, pins, nets, values or connections. If something is unknown, say so expl
 "no connection"). For every discrepancy record decide netlist_trusted / datasheet_trusted / unresolved and explain why.
 6. "user_verified_rails" were confirmed by a human engineer; treat them as facts.
 7. fault_hints are always inferred; keep them practical (symptom -> causes -> what to measure first).
-8. Write ALL free-text values in TURKISH. Keep JSON keys exactly as given in English.
-9. Output ONLY one JSON object that follows the response template. No markdown, no commentary."""
+8. Be DETAILED for ICs: use the datasheet thoroughly (specs, every pin's electrical characteristics and required \
+connection). "block.code_analysis" holds values computed by code from the netlist (e.g. op-amp configuration and \
+gain from the feedback resistors); use them, do not recompute differently, and point out if they look wrong.
+9. Write ALL free-text values in TURKISH. Keep JSON keys exactly as given in English.
+10. Output ONLY one JSON object that follows the response template. No markdown, no commentary."""
 
 SYSTEM_SUMMARY = """You are an expert in electrical/electronic board TEST DESIGN. You write a board-level summary \
 from block-level analyses that were already produced. Use only the given data; do not invent parts, nets or values. \
@@ -37,9 +40,21 @@ BLOCK_TEMPLATE = {
     "claims": [{"text": "<one checkable statement>", "basis": "netlist|datasheet|inferred",
                 "refs": ["U4", "U4.6", "CTRL_B"], "confidence": "low|medium|high"}],
     "components": [{"refdes": "<refdes>", "role": "<role in this block>",
-                    "key_specs": {"<spec>": "<value from datasheet/value field>"},
-                    "expected_operation": "<how it should behave when the board works>",
-                    "confidence": "low|medium|high"}],
+                    "key_specs": {"<spec>": "<value from datasheet/value field, e.g. kazanç, GBW, slew rate, "
+                                            "offset, besleme aralığı, çıkış akımı>"},
+                    "expected_operation": "<how it should behave when the board works; for amplifiers state the "
+                                          "configuration and gain>",
+                    "confidence": "low|medium|high",
+                    "pin_checks": [{"pin": "<pin number>",
+                                    "expected": "<how the datasheet says this pin must be connected/driven>",
+                                    "status": "ok|mismatch|unclear",
+                                    "note": "<what is on the board vs. expected; null if ok>"}],
+                    "operating_limits": [{"parameter": "<e.g. Giriş gerilim aralığı, Besleme gerilimi, "
+                                                        "Lojik HIGH eşiği, Mutlak maksimum giriş>",
+                                          "pins": ["U3.2", "U3.3"], "min": -5.0, "typ": None, "max": 3.5,
+                                          "unit": "V", "condition": "<e.g. VS = ±5 V or null>",
+                                          "board_value": "<value present on this board, e.g. '+IN = VREF ≈ 2.5 V'>",
+                                          "within_limits": True, "source": "datasheet|inferred"}]}],
     "pin_functions": [{"refdes": "<refdes>", "pin": "<pin>", "effective_function": "<real function on this board>",
                        "discrepancy_id": "<Dxxx or null>"}],
     "discrepancy_decisions": [{"id": "<Dxxx>", "model_decision": "netlist_trusted|datasheet_trusted|unresolved",
@@ -68,6 +83,17 @@ def block_messages(block_payload: dict, verified_rails: list[dict], dnp_neighbor
         "task": "Analyse this block and fill the response template.",
         "instructions": [
             "components: write an entry for EVERY refdes in required_components; optional_components may be added.",
+            "For every IC that has a datasheet: pin_checks for each of its pins (for ICs with more than 32 pins, "
+            "the 32 most important: supplies, references, analog inputs/outputs, control/enable/select). "
+            "'expected' comes from the datasheet (Görevi / Bağlantı şekli / Elektriksel karakteristiği); compare "
+            "with the actual board connection and set status ok / mismatch / unclear.",
+            "For every IC that has a datasheet: operating_limits with min/typ/max numbers in base units (V, A, Hz) "
+            "for at least supply range and input voltage range of each input pin group (e.g. input common-mode "
+            "range, logic input thresholds, absolute maximum input). Use null for values the datasheet does not "
+            "give; never invent numbers. within_limits compares with the board (user_verified_rails voltages), "
+            "null if unknown.",
+            "For amplifiers use block.code_analysis (configuration, gain, corner frequency) in key_specs and "
+            "expected_operation.",
             "pin_functions: give effective_function for every pin referenced by a discrepancy record, plus any "
             "control/enable/select input pin whose function matters for testing.",
             "discrepancy_decisions: exactly one decision per discrepancy id in this block (none if there are none).",

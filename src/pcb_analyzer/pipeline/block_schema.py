@@ -25,6 +25,31 @@ CLAIM = {
         "confidence": CONFIDENCE,
     },
 }
+NUMBER_OR_NULL = {"type": ["number", "null"]}
+PIN_CHECK = {
+    "type": "object",
+    "required": ["pin", "expected", "status"],
+    "properties": {
+        "pin": TEXT,
+        "expected": TEXT,                       # datasheet'e göre nasıl bağlanmalı
+        "status": {"type": "string", "enum": ["ok", "mismatch", "unclear"]},
+        "note": OPT_TEXT,
+    },
+}
+OPERATING_LIMIT = {
+    "type": "object",
+    "required": ["parameter", "min", "max", "unit", "source"],
+    "properties": {
+        "parameter": TEXT,                      # ör. "Giriş ortak mod gerilimi"
+        "pins": {"type": "array", "items": {"type": "string"}},
+        "min": NUMBER_OR_NULL, "typ": NUMBER_OR_NULL, "max": NUMBER_OR_NULL,
+        "unit": TEXT,
+        "condition": OPT_TEXT,
+        "board_value": OPT_TEXT,                # kartta beklenen değer (ray gerilimi, sinyal seviyesi)
+        "within_limits": {"type": ["boolean", "null"]},
+        "source": {"type": "string", "enum": ["datasheet", "inferred"]},
+    },
+}
 COMPONENT = {
     "type": "object",
     "required": ["refdes", "role", "expected_operation", "confidence"],
@@ -34,6 +59,8 @@ COMPONENT = {
         "key_specs": {"type": "object"},
         "expected_operation": TEXT,
         "confidence": CONFIDENCE,
+        "pin_checks": {"type": "array", "items": PIN_CHECK},
+        "operating_limits": {"type": "array", "items": OPERATING_LIMIT},
     },
 }
 PIN_FUNCTION = {
@@ -126,6 +153,7 @@ class BlockContext:
     discrepancies: dict[str, list[str]]       # id -> ["U4.6", ...]
     dnp_refs: set[str]                        # modele verilen DNP komşuları
     board_refdes: set[str] = field(default_factory=set)
+    datasheet_ics: set[str] = field(default_factory=set)   # pin değerlendirmesi beklenen entegreler
     board_nets: set[str] = field(default_factory=set)
 
 
@@ -151,6 +179,7 @@ def check_block_response(resp: dict, ctx: BlockContext) -> list[str]:
         if c["refdes"] not in ctx.components:
             errors.append(f"components: '{c['refdes']}' is not a populated part of block {ctx.block_id}")
         seen_comp.add(c["refdes"])
+        errors += _component_detail_errors(c, ctx)
     missing = sorted(ctx.required_components - seen_comp)
     if missing:
         errors.append(f"components: missing entries for {', '.join(missing)}")
@@ -196,12 +225,35 @@ def check_block_response(resp: dict, ctx: BlockContext) -> list[str]:
     return errors
 
 
+def _component_detail_errors(c: dict, ctx: BlockContext) -> list[str]:
+    """pin_checks / operating_limits: pinler parçada var mı, min <= max mı, datasheet'li entegrede pin değerlendirmesi var mı."""
+    ref = c["refdes"]
+    pins = ctx.pins.get(ref, set())
+    errors = []
+    for chk in c.get("pin_checks", []):
+        if str(chk["pin"]) not in pins:
+            errors.append(f"components/{ref}/pin_checks: {ref} has no pin '{chk['pin']}'")
+    for lim in c.get("operating_limits", []):
+        for p in lim.get("pins", []):
+            m = _REF_SPLIT.match(p)
+            if not m or m.group(1) not in ctx.board_refdes or (m.group(1) == ref and m.group(2) not in pins):
+                errors.append(f"components/{ref}/operating_limits: pin '{p}' must be REFDES.PIN of an existing pin")
+        lo, hi = lim.get("min"), lim.get("max")
+        if isinstance(lo, (int, float)) and isinstance(hi, (int, float)) and lo > hi:
+            errors.append(f"components/{ref}/operating_limits: '{lim['parameter']}' has min > max")
+    if ref in ctx.datasheet_ics and ref in ctx.required_components and not c.get("pin_checks"):
+        errors.append(f"components/{ref}: pin_checks missing (compare each datasheet pin with its board connection)")
+    return errors
+
+
 def check_component_batch(resp: dict, ctx: BlockContext) -> list[str]:
     errors = schema_errors(resp, COMPONENT_BATCH_SCHEMA)
     if errors:
         return errors
     seen = {c["refdes"] for c in resp["components"]}
     errors += [f"components: '{r}' was not requested" for r in sorted(seen - ctx.required_components)]
+    for c in resp["components"]:
+        errors += _component_detail_errors(c, ctx)
     missing = sorted(ctx.required_components - seen)
     if missing:
         errors.append(f"components: missing entries for {', '.join(missing)}")

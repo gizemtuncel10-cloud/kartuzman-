@@ -96,9 +96,25 @@ def block_payload(board: LoadedBoard, block, rail_nets: set[str], discrepancies:
         "components": [component_entry(board, r, rail_nets) for r in block.components],
         "datasheets": list(datasheets.values()),
     }
+    analysis = code_analysis(board, block.components, rail_nets)
+    if analysis:
+        payload["code_analysis"] = analysis
     if discrepancies:
         payload["discrepancies"] = discrepancies
     return payload
+
+
+def code_analysis(board: LoadedBoard, refs, rail_nets: set[str]) -> dict:
+    """Kodla devre çözümlemesi (şimdilik op-amp yapısı ve kazancı): refdes -> {"opamp_channels": [...]}."""
+    from .circuit import analyse_opamp
+    rails = {n: {} for n in rail_nets}
+    out = {}
+    for refdes in refs:
+        if board.category(refdes) == "ic":
+            channels = analyse_opamp(board, refdes, rails)
+            if channels:
+                out[refdes] = {"opamp_channels": channels}
+    return out
 
 
 def dnp_entry(board: LoadedBoard, refdes: str) -> dict:

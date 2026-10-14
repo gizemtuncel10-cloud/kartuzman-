@@ -14,6 +14,8 @@ from importlib import resources
 from jsonschema import Draft7Validator
 
 from ..blocks import BlockResult
+from ..circuit import board_connection
+from ..payload import _prune, code_analysis
 from ..discrepancy import Discrepancy
 from ..loading import LoadedBoard
 from ..netlist.classify import IC, TEST_POINT
@@ -105,16 +107,20 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
         tk["dnp_impact"].extend(t.get("dnp_impact", []))
 
     disc_by_pin = {pin: d.id for d in discrepancies for pin in d.pins}
+    rail_map = {r["net"]: r for r in rails}
+    analysis = code_analysis(board, [r for r in nl.components if nl.components[r].populated], set(rail_map))
     components = []
     for refdes in sorted(nl.components, key=natural_key):
         comp = nl.components[refdes]
         ds = board.datasheet_for(refdes)
         ds_pins = {p.number: p for p in ds.pins} if ds else {}
         model = comp_resp.get(refdes, {})
+        checks = {str(c["pin"]): c for c in model.get("pin_checks", [])}
         pins = []
         for p in comp.pins:
             dsp = ds_pins.get(p.pin)
             mp = pin_resp.get((refdes, p.pin))
+            chk = checks.get(p.pin)
             pins.append({
                 "pin": p.pin, "net": p.net, "pintype": p.pintype,
                 "datasheet_name": dsp.name if dsp else None,
@@ -122,6 +128,15 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
                 "effective_function": mp["effective_function"] if mp else (dsp.function if dsp else None),
                 "function_source": "model_decision" if mp else ("datasheet" if dsp and dsp.function else None),
                 "discrepancy_id": (mp or {}).get("discrepancy_id") or disc_by_pin.get(f"{refdes}.{p.pin}"),
+                # Kod: datasheet'in pin için söyledikleri ve kartta pine gerçekte bağlı olanlar.
+                "datasheet_electrical": dsp.electrical if dsp else None,
+                "datasheet_connection": dsp.connection if dsp else None,
+                "datasheet_details": dsp.details if dsp else None,
+                "board_connection": board_connection(board, refdes, p.pin, rail_map) if comp.populated else None,
+                # Model: datasheet'e göre nasıl bağlanmalı, kartta uygun mu.
+                "expected_connection": chk["expected"] if chk else None,
+                "check_status": chk["status"] if chk else None,
+                "check_note": chk.get("note") if chk else None,
             })
         components.append({
             "refdes": refdes, "block_id": block_of.get(refdes),
@@ -134,6 +149,10 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
             "key_specs": model.get("key_specs") or {},
             "expected_operation": model.get("expected_operation"),
             "confidence": model.get("confidence"),
+            "operating_limits": model.get("operating_limits", []),
+            "circuit_analysis": analysis.get(refdes, {}).get("opamp_channels", []),
+            "datasheet_purpose": ds.purpose if ds else None,
+            "datasheet_specs": _prune(ds.specs) if ds else {},
         })
 
     out_disc = []

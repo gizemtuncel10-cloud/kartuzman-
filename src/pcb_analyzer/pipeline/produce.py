@@ -39,6 +39,9 @@ MAX_CONTINUATIONS = 2
 TOKENS_PER_COMPONENT = 120          # bir bileşen yorumunun tahmini çıktı boyu
 BASE_OUTPUT_TOKENS = 1_500          # blok alanları + test bilgisi
 TOKENS_PER_DISCREPANCY = 200
+TOKENS_PER_PIN_CHECK = 45           # datasheet'li entegrede pin başına değerlendirme
+TOKENS_PER_IC_LIMITS = 250          # çalışma sınırları (giriş/besleme aralıkları)
+MAX_PIN_CHECKS = 32                 # büyük entegrelerde değerlendirilen en fazla pin
 OUTPUT_SAFETY = 0.7                 # çıktı limitinin bu oranı aşılmasın
 
 Event = Callable[[dict], None]
@@ -200,11 +203,27 @@ class ProductionRun:
         optional = [r for r in block.components if cat(r) == TEST_POINT]
         n_disc = len(self.disc_by_block.get(block.block_id, []))
         budget = int(max_output_tokens * OUTPUT_SAFETY)
-        estimate = BASE_OUTPUT_TOKENS + TOKENS_PER_COMPONENT * (len(main) + len(passives)) + TOKENS_PER_DISCREPANCY * n_disc
+        estimate = (BASE_OUTPUT_TOKENS + sum(self._component_output_tokens(r) for r in main + passives)
+                    + TOKENS_PER_DISCREPANCY * n_disc)
         if estimate <= budget:
             return main + passives, optional, []
         size = max(5, int(budget * 0.85 / TOKENS_PER_COMPONENT))
         return main, optional, [passives[i:i + size] for i in range(0, len(passives), size)]
+
+    def _component_output_tokens(self, refdes: str) -> int:
+        """Datasheet'li entegrede pin değerlendirmesi ve çalışma sınırları da yazılır."""
+        if self.board.category(refdes) != IC or self.board.datasheet_for(refdes) is None:
+            return TOKENS_PER_COMPONENT
+        pins = sum(1 for p in self.board.netlist.components[refdes].pins if p.net)
+        return TOKENS_PER_COMPONENT + TOKENS_PER_IC_LIMITS + TOKENS_PER_PIN_CHECK * min(pins, MAX_PIN_CHECKS)
+
+    def _pin_checks_possible(self, refdes: str) -> bool:
+        """Datasheet'li entegre ve datasheet ile kart en az bir pin numarasında örtüşüyor (yoksa model
+        pinleri karşılaştıramaz; pin değerlendirmesi istenmez)."""
+        ds = self.board.datasheet_for(refdes)
+        if self.board.category(refdes) != IC or ds is None:
+            return False
+        return bool({p.number for p in ds.pins} & {p.pin for p in self.board.netlist.components[refdes].pins})
 
     def context(self, block, required: list[str]) -> BlockContext:
         comps = self.board.netlist.components
@@ -217,6 +236,7 @@ class ProductionRun:
             dnp_refs=set(self.dnp_by_block.get(block.block_id, [])),
             board_refdes=self._board_refdes,
             board_nets=self._board_nets,
+            datasheet_ics={r for r in block.components if self._pin_checks_possible(r)},
         )
 
     def run(self, on_event: Event | None = None, token=None) -> dict[str, dict]:

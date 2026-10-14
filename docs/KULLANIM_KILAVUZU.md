@@ -198,6 +198,20 @@ Düğmeler:
 | `merged_best.json` | Blok bazında en iyi versiyonlar + birleştirilmiş kart özeti. Her blokta `source_model`, `block_score`, `disputed`, `low_confidence` alanları bulunur |
 | `scoring_log.md` / `scoring_log.json` | Skorlama ve karar logu (okunur / makine okunur) |
 
+**Entegre ayrıntıları** (`components[]` içinde):
+
+| Alan | Kim yazar | İçerik |
+|---|---|---|
+| `datasheet_specs`, `datasheet_purpose` | kod | Datasheet'in teknik özellikleri ve "Ne işe yarar" bölümü ("Datasheet'te bulunmuyor" alanları atılır) |
+| `pins[].datasheet_electrical` / `datasheet_connection` / `datasheet_details` | kod | Datasheet'in o pin için yazdığı elektriksel karakteristik, bağlantı şekli ve ayrıntılar |
+| `pins[].board_connection` | kod | Pinin kartta gerçekte neye bağlı olduğu: `ray: +5V_A (5 V)` veya `TIA_INV: C7.2 (10pF), R1.2 (100k), R2.2 (10k)` |
+| `circuit_analysis` | kod | Op-amp'lar için kanal kanal yapı ve kazanç: evirici / evirmeyen / tampon / transempedans / geri beslemesiz; kazanç (V/V ve dB), formül (`-R1/R2 = -100k/10k`), geri besleme kondansatörüyle köşe frekansı, hesabı etkileyen notlar (değeri MPN'den gelen, okunamayan veya dizilmeyen parça) |
+| `pins[].expected_connection`, `check_status`, `check_note` | model | Datasheet'e göre pin nasıl bağlanmalı; kartta uygun mu (`ok` / `mismatch` / `unclear`) ve neden |
+| `operating_limits` | model | Besleme aralığı, giriş gerilim aralığı (ortak mod, lojik eşikler, mutlak maksimum) gibi sınırlar: min/typ/max, birim, ilgili pinler, kartta görülen değer ve sınırlar içinde mi. Datasheet'te olmayan değer `null` kalır |
+| `key_specs`, `expected_operation` | model | Kazanç, GBW, slew rate, offset gibi test için önemli özellikler; çalışma beklentisi |
+
+Kodun hesapladığı kazanç modele de verilir, model bunu kullanır ve şüpheliyse belirtir. Model, datasheet'i olan bir entegre için pin değerlendirmesi yazmazsa düzeltme istenir; pinin parçada olmaması veya min > max gibi hatalar da kodla yakalanır.
+
 Bağlantı verisini (pin-net) her zaman kod yazar. Bilinmeyen alanlar `null` olur ve `uncertainties` listesine girer. `fault_hints` kayıtları her zaman `basis: "inferred"` etiketlidir, yani çıkarımdır.
 
 ---
