@@ -81,7 +81,9 @@ def component_entry(board: LoadedBoard, refdes: str, rail_nets: set[str]) -> dic
     return {k: v for k, v in entry.items() if v is not None}
 
 
-def block_payload(board: LoadedBoard, block, rail_nets: set[str], discrepancies: list[dict] | None = None) -> dict:
+def block_payload(board: LoadedBoard, block, rails, discrepancies: list[dict] | None = None) -> dict:
+    """``rails``: net -> onaylı ray kaydı (gerilimler DC çözümünde kullanılır) veya yalnız net adları."""
+    rail_nets = set(rails)
     datasheets: dict[str, dict] = {}
     for refdes in block.components:
         ds = board.datasheet_for(refdes)
@@ -96,24 +98,41 @@ def block_payload(board: LoadedBoard, block, rail_nets: set[str], discrepancies:
         "components": [component_entry(board, r, rail_nets) for r in block.components],
         "datasheets": list(datasheets.values()),
     }
-    analysis = code_analysis(board, block.components, rail_nets)
+    analysis = code_analysis(board, block.components, rails)
     if analysis:
         payload["code_analysis"] = analysis
+    from .dc_analysis import analysis_for
+    dc = analysis_for(board, rails).for_block(block.components).get("dc_voltages")
+    if dc:
+        payload["dc_voltages"] = dc
     if discrepancies:
         payload["discrepancies"] = discrepancies
     return payload
 
 
-def code_analysis(board: LoadedBoard, refs, rail_nets: set[str]) -> dict:
-    """Kodla devre çözümlemesi (şimdilik op-amp yapısı ve kazancı): refdes -> {"opamp_channels": [...]}."""
+def code_analysis(board: LoadedBoard, refs, rails) -> dict:
+    """Kodla devre çözümlemesi: refdes -> {"opamp_channels": [...], "regulator": {...}, "control_pins": [...]}.
+
+    ``rails``: net -> onaylı ray kaydı (veya net adları kümesi; o zaman gerilimler bilinmez)."""
     from .circuit import analyse_opamp
-    rails = {n: {} for n in rail_nets}
+    from .dc_analysis import analysis_for
+    if not isinstance(rails, dict):
+        rails = {n: {} for n in rails}
+    dc = analysis_for(board, rails)
     out = {}
     for refdes in refs:
-        if board.category(refdes) == "ic":
-            channels = analyse_opamp(board, refdes, rails)
-            if channels:
-                out[refdes] = {"opamp_channels": channels}
+        if board.category(refdes) != "ic":
+            continue
+        entry = {}
+        channels = analyse_opamp(board, refdes, rails)
+        if channels:
+            entry["opamp_channels"] = channels
+        if refdes in dc.regulators:
+            entry["regulator"] = dc.regulators[refdes]
+        if dc.controls.get(refdes):
+            entry["control_pins"] = dc.controls[refdes]
+        if entry:
+            out[refdes] = entry
     return out
 
 

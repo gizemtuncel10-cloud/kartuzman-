@@ -268,6 +268,8 @@ class RunPage(QWidget):
                       + (f" (ŞEMA HATASI: {final['schema_errors'][0]})" if final["schema_errors"] else ""))
             if final["issues"]:
                 self._log(f"Tutarlılık kontrolü: {len(final['issues'])} sorun (skor logunda).")
+            plan = final["merged"]["test_knowledge"].get("test_plan", [])
+            self._log(f"Test planı yazıldı: {len(plan)} satır ({', '.join(p.name for p in final['test_plan_paths'])})")
             rec = final["summary_record"]
             self._log(f"Kart özeti ({final['writer']}): " + ("yazıldı" if rec["status"] == "ok" else f"yazılamadı – {rec['error']}"))
         if paths:

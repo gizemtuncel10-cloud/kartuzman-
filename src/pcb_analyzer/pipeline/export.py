@@ -11,7 +11,7 @@ import shutil
 from pathlib import Path
 
 OUTPUT_FILES = ["model1.json", "model2.json", "model3.json", "merged_best.json",
-                "scoring_log.md", "scoring_log.json"]
+                "scoring_log.md", "scoring_log.json", "test_plan.xlsx", "test_plan.csv"]
 
 
 def split_by_block(doc: dict) -> dict[str, dict]:
@@ -49,6 +49,13 @@ def split_by_block(doc: dict) -> dict[str, dict]:
                 "expected_measurements": [t for t in tk["expected_measurements"] if mine(t)],
                 "fault_hints": [t for t in tk["fault_hints"] if mine(t)],
                 "dnp_impact": [d for d in tk["dnp_impact"] if d["refdes"] in dnp_refs],
+                "power_tree_code": [p for p in tk.get("power_tree_code", [])
+                                    if bid in p.get("feeds_blocks", []) or p.get("source") in refs],
+                "dc_operating_points": [d for d in tk.get("dc_operating_points", []) if bid in d.get("block_ids", [])],
+                "test_access": {
+                    "block": next((b for b in tk.get("test_access", {}).get("blocks", []) if b["block_id"] == bid), None),
+                    "nets": [n for n in tk.get("test_access", {}).get("nets", []) if bid in n.get("blocks", [])]},
+                "test_plan": [t for t in tk.get("test_plan", []) if mine(t)],
             },
             "uncertainties": [u for u in doc["uncertainties"] if bid in u["refs"] or refs & set(u["refs"])],
         }

@@ -352,6 +352,7 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
     """``discrepancies`` (Aşama 5) verilirse her kaydın ``block_id`` alanı doldurulur ve
     bloğun token tahmini kendi uyumsuzluklarını da içerir."""
     rail_types = {r["net"]: r["type"] for r in verified_rails}
+    rail_map = {r["net"]: r for r in verified_rails}
     splitter = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components,
                          hub_min_nets, hub_min_ics)
     groups = splitter.run()
@@ -385,7 +386,7 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
         if d.block_id:
             by_block[d.block_id].append(d.to_dict())
     for b in blocks:
-        b.est_tokens = estimate_tokens(block_payload(board, b, splitter.rail_nets, by_block.get(b.block_id)),
+        b.est_tokens = estimate_tokens(block_payload(board, b, rail_map, by_block.get(b.block_id)),
                                        chars_per_token)
         if b.est_tokens > budget:
             b.warnings.append(f"Tahmini {b.est_tokens} token, bütçe {budget}. Tek parça/datasheet bütçeyi aşıyor.")

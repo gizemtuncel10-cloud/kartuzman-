@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 
-PROMPT_VERSION = "2"   # 2: pin değerlendirmesi, çalışma sınırları, kodla devre çözümlemesi
+PROMPT_VERSION = "3"   # 2: pin değerlendirmesi, çalışma sınırları; 3: DC gerilimler, regülatör, kontrol pinleri
 
 SYSTEM_PRODUCER = """You are an expert in electrical/electronic board TEST DESIGN. You analyse one functional block \
 of a circuit board at a time and write knowledge that a test engineer will use for fault analysis and new test design.
@@ -22,8 +22,10 @@ numbers, pins, nets, values or connections. If something is unknown, say so expl
 6. "user_verified_rails" were confirmed by a human engineer; treat them as facts.
 7. fault_hints are always inferred; keep them practical (symptom -> causes -> what to measure first).
 8. Be DETAILED for ICs: use the datasheet thoroughly (specs, every pin's electrical characteristics and required \
-connection). "block.code_analysis" holds values computed by code from the netlist (e.g. op-amp configuration and \
-gain from the feedback resistors); use them, do not recompute differently, and point out if they look wrong.
+connection). "block.code_analysis" holds values computed by code from the netlist (op-amp configuration and \
+gain, regulator output from the feedback divider, default level of control pins) and "block.dc_voltages" holds \
+DC voltages solved from resistor dividers / pull resistors; use them, do not recompute differently, and point out \
+if they look wrong.
 9. Write ALL free-text values in TURKISH. Keep JSON keys exactly as given in English.
 10. Output ONLY one JSON object that follows the response template. No markdown, no commentary."""
 
@@ -45,6 +47,8 @@ BLOCK_TEMPLATE = {
                     "expected_operation": "<how it should behave when the board works; for amplifiers state the "
                                           "configuration and gain>",
                     "confidence": "low|medium|high",
+                    "default_state": "<only for ICs with code_analysis control_pins: resulting default mode, "
+                                     "e.g. 'IN = LOW -> S-D anahtarı kapalı (datasheet doğruluk tablosu)'; else null>",
                     "pin_checks": [{"pin": "<pin number>",
                                     "expected": "<how the datasheet says this pin must be connected/driven>",
                                     "status": "ok|mismatch|unclear",
@@ -94,6 +98,10 @@ def block_messages(block_payload: dict, verified_rails: list[dict], dnp_neighbor
             "null if unknown.",
             "For amplifiers use block.code_analysis (configuration, gain, corner frequency) in key_specs and "
             "expected_operation.",
+            "For regulators use block.code_analysis regulator (expected_output, match with the verified rail).",
+            "For ICs with block.code_analysis control_pins: combine the default levels with the datasheet "
+            "(truth table, enable polarity) and write default_state. Use block.dc_voltages for board_value in "
+            "operating_limits and for expected_measurements.",
             "pin_functions: give effective_function for every pin referenced by a discrepancy record, plus any "
             "control/enable/select input pin whose function matters for testing.",
             "discrepancy_decisions: exactly one decision per discrepancy id in this block (none if there are none).",

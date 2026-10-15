@@ -728,6 +728,221 @@
           "datasheet_purpose": {},
           "datasheet_specs": {
             "type": "object"
+          },
+          "regulator_analysis": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "refdes",
+              "input_net",
+              "output_net",
+              "expected_output",
+              "basis",
+              "match"
+            ],
+            "properties": {
+              "refdes": {
+                "type": "string"
+              },
+              "input_pin": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "input_net": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "input_voltage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "output_pin": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output_net": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rail_voltage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "feedback_pin": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "feedback_voltage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "expected_output": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "basis": {
+                "enum": [
+                  "feedback_divider",
+                  "datasheet_fixed",
+                  null
+                ]
+              },
+              "expression": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "elements": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "match": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "deviation_percent": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "confidence": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              }
+            },
+            "additionalProperties": true
+          },
+          "control_pins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "pin",
+                "net",
+                "state",
+                "voltage",
+                "basis"
+              ],
+              "properties": {
+                "pin": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "function": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "net": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "state": {
+                  "enum": [
+                    "HIGH",
+                    "LOW",
+                    "ara seviye",
+                    "yüzer",
+                    "sürülüyor",
+                    "belirsiz"
+                  ]
+                },
+                "voltage": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "basis": {
+                  "enum": [
+                    "rail",
+                    "pull",
+                    "divider",
+                    "short",
+                    "driven",
+                    "floating",
+                    null
+                  ]
+                },
+                "via": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "drivers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "dnp": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "condition": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "thresholds": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "default_state": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "additionalProperties": true
@@ -886,6 +1101,24 @@
               },
               "accessible": {
                 "type": "boolean"
+              },
+              "expected_voltage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "voltage_basis": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "condition": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "additionalProperties": true
@@ -909,6 +1142,12 @@
               },
               "block_id": {
                 "type": "string"
+              },
+              "source": {
+                "enum": [
+                  "model",
+                  "code"
+                ]
               }
             },
             "additionalProperties": true
@@ -995,6 +1234,369 @@
               },
               "effect": {
                 "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "power_tree_code": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "rail",
+              "source",
+              "source_kind",
+              "input_rail",
+              "expected_voltage",
+              "rail_voltage"
+            ],
+            "properties": {
+              "rail": {
+                "type": "string"
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source_kind": {
+                "type": "string"
+              },
+              "input_rail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expected_voltage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "rail_voltage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "voltage_basis": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expression": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "match": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "feeds_blocks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "basis": {
+                "const": "netlist"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "dc_operating_points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "net",
+              "voltage",
+              "basis",
+              "elements",
+              "conditions",
+              "confidence"
+            ],
+            "properties": {
+              "net": {
+                "type": "string"
+              },
+              "voltage": {
+                "type": "number"
+              },
+              "basis": {
+                "enum": [
+                  "divider",
+                  "pull",
+                  "short"
+                ]
+              },
+              "elements": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "fixed_by": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "expression": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confidence": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              "block_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "test_access": {
+          "type": "object",
+          "required": [
+            "summary",
+            "blocks",
+            "nets"
+          ],
+          "properties": {
+            "summary": {
+              "type": "object"
+            },
+            "blocks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "block_id",
+                  "nets",
+                  "coverage_percent"
+                ],
+                "properties": {
+                  "block_id": {
+                    "type": "string"
+                  },
+                  "nets": {
+                    "type": "integer"
+                  },
+                  "coverage_percent": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "nets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "net",
+                  "access",
+                  "points",
+                  "critical"
+                ],
+                "properties": {
+                  "net": {
+                    "type": "string"
+                  },
+                  "rail": {
+                    "type": "boolean"
+                  },
+                  "ic_pins": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "access": {
+                    "enum": [
+                      "direct",
+                      "via_short",
+                      "via_resistor",
+                      "none"
+                    ]
+                  },
+                  "points": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "note": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "critical": {
+                    "type": "boolean"
+                  },
+                  "critical_reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "blocks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          },
+          "additionalProperties": true
+        },
+        "test_plan": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "category",
+              "net",
+              "point",
+              "access",
+              "expected",
+              "expected_text",
+              "unit",
+              "min",
+              "max",
+              "condition",
+              "source"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^T\\d{3,}$"
+              },
+              "category": {
+                "enum": [
+                  "besleme",
+                  "kontrol",
+                  "dc_nokta",
+                  "model"
+                ]
+              },
+              "block_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "net": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "point": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "access": {
+                "enum": [
+                  "direct",
+                  "via_short",
+                  "via_resistor",
+                  "none"
+                ]
+              },
+              "measurement": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expected": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "expected_text": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "unit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "min": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "max": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "tolerance": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "condition": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "type": "string"
+              },
+              "refs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "additionalProperties": true

@@ -193,7 +193,8 @@ class BoardKnowledge:
         out = {k: c.get(k) for k in ("refdes", "block_id", "category", "type", "mpn", "manufacturer",
                                      "description", "value", "value_source", "populated", "dnp_note",
                                      "datasheet_status", "role", "expected_operation", "key_specs", "confidence",
-                                     "circuit_analysis", "operating_limits", "datasheet_specs")}
+                                     "circuit_analysis", "operating_limits", "datasheet_specs",
+                                     "regulator_analysis", "control_pins", "default_state")}
         out = {k: v for k, v in out.items() if v not in (None, "", {}, [])}
         out["block_name"] = block.get("name") if block else None
         out["pins"] = pins
@@ -216,8 +217,15 @@ class BoardKnowledge:
             out["rail"] = self.rails[net]
         if len(members) > MAX_NET_CONNECTIONS:
             out["more_connections"] = len(members) - MAX_NET_CONNECTIONS
-        tps = [t["refdes"] for t in self.doc.get("test_knowledge", {}).get("test_points", []) if t["net"] == net]
+        tk = self.doc.get("test_knowledge", {})
+        tps = [t["refdes"] for t in tk.get("test_points", []) if t["net"] == net]
         out["test_points"] = tps
+        dc = next((d for d in tk.get("dc_operating_points", []) if d["net"] == net), None)
+        if dc:
+            out["dc_voltage"] = dc
+        access = next((a for a in tk.get("test_access", {}).get("nets", []) if a["net"] == net), None)
+        if access:
+            out["test_access"] = {k: access.get(k) for k in ("access", "points", "note", "critical", "critical_reason")}
         return out
 
     def block_context(self, block_id: str) -> dict:
@@ -241,6 +249,7 @@ class BoardKnowledge:
 
         if topic == "power":
             return {"verified_rails": self.doc["verified_rails"], "power_tree": tk.get("power_tree", []),
+                    "power_tree_code": tk.get("power_tree_code", []),
                     "power_architecture": summary.get("power_architecture"),
                     "power_blocks": [b["block_id"] for b in self.doc["blocks"] if b.get("kind") == "power"]}
         if topic == "general":
@@ -250,6 +259,9 @@ class BoardKnowledge:
             return {"test_points": scoped(tk.get("test_points"))[:120],
                     "expected_measurements": tk.get("expected_measurements", [])[:60],
                     "inaccessible_critical_nets": scoped(tk.get("inaccessible_critical_nets")),
+                    "test_plan": scoped(tk.get("test_plan"))[:80],
+                    "test_access_summary": tk.get("test_access", {}).get("summary"),
+                    "test_access_blocks": scoped(tk.get("test_access", {}).get("blocks")),
                     "test_considerations": summary.get("test_considerations")}
         if topic == "fault":
             return {"fault_hints": scoped(tk.get("fault_hints"))[:40], "risks": summary.get("risks")}

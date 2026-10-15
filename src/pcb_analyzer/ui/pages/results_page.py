@@ -21,8 +21,10 @@ SUMMARY_TITLES = [("executive", "Yönetici özeti"), ("technical", "Teknik açı
 
 OUTPUT_FILES = [
     "model1.json", "model2.json", "model3.json", "merged_best.json",
-    "scoring_log.md", "scoring_log.json",
+    "scoring_log.md", "scoring_log.json", "test_plan.xlsx", "test_plan.csv",
 ]
+PLAN_COLUMNS = ["id", "category", "block_id", "net", "point", "access", "expected_text", "min", "max",
+                "condition", "source", "note"]
 
 
 class ResultsPage(QWidget):
@@ -78,6 +80,12 @@ class ResultsPage(QWidget):
         self.summary_browser = QTextBrowser()
         st.addWidget(self.summary_browser, 1)
         tabs.addTab(summary_tab, "Kart özeti")
+        self.plan_table = QTableWidget(0, 0)
+        self.plan_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.plan_table.verticalHeader().setVisible(False)
+        self.plan_table.setToolTip("Birleştirilmiş JSON'daki test_knowledge.test_plan. Aynısı çıktı klasöründe "
+                                   "test_plan.xlsx ve test_plan.csv olarak yazılır.")
+        tabs.addTab(self.plan_table, "Test planı")
         self._task = None
         self.tabs = tabs
         layout.addWidget(tabs, 1)
@@ -116,6 +124,7 @@ class ResultsPage(QWidget):
             self.disputed_list.clear()
             self.log_browser.clear()
             self.summary_browser.clear()
+            self.plan_table.setRowCount(0)
             self.writer_combo.clear()
             self.rewrite_button.setEnabled(False)
             return
@@ -163,6 +172,24 @@ class ResultsPage(QWidget):
         if paths:
             self.log_browser.setMarkdown(paths[1].read_text(encoding="utf-8"))
         self._show_summary(prod)
+        self._show_plan(((prod.get("final") or {}).get("merged") or {}).get("test_knowledge", {}).get("test_plan", []))
+
+    def _show_plan(self, rows: list[dict]) -> None:
+        from ...pipeline.test_plan import COLUMNS, _cell_text
+        labels = dict(COLUMNS)
+        self.plan_table.setColumnCount(len(PLAN_COLUMNS))
+        self.plan_table.setHorizontalHeaderLabels([labels[k] for k in PLAN_COLUMNS])
+        self.plan_table.setRowCount(len(rows))
+        for r, row in enumerate(rows):
+            for c, key in enumerate(PLAN_COLUMNS):
+                item = QTableWidgetItem(_cell_text(row, key, False))
+                if key == "access" and row.get("access") == "none":
+                    item.setForeground(Qt.darkRed)
+                self.plan_table.setItem(r, c, item)
+        self.plan_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.plan_table.horizontalHeader().setStretchLastSection(True)
+        idx = self.tabs.indexOf(self.plan_table)
+        self.tabs.setTabText(idx, f"Test planı ({len(rows)})")
 
     def _show_summary(self, prod: dict) -> None:
         final = prod.get("final")

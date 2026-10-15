@@ -193,7 +193,7 @@ class ProductionRun:
     # Bir bloğun girdisi: üç model için birebir aynı.
     def block_input(self, block) -> dict:
         discs = [d.to_dict() for d in self.disc_by_block.get(block.block_id, [])]
-        return block_payload(self.board, block, self.rail_nets, discs)
+        return block_payload(self.board, block, {r["net"]: r for r in self.rails}, discs)
 
     def plan_components(self, block, max_output_tokens: int) -> tuple[list[str], list[str], list[list[str]]]:
         """(zorunlu, isteğe bağlı, ayrı gruplarda istenecek pasifler)."""

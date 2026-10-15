@@ -184,6 +184,7 @@ Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hes
 - **Skor logu:** `scoring_log.md` dosyası. Kim kimi nasıl puanladı, kanıtlar, modellerin ayrıştığı uyumsuzluk kararları, ray değişiklikleriniz ve karar gerekçesi.
 - **Kart özeti:** yönetici özeti, teknik ayrıntı, güç mimarisi, sinyal zinciri, arayüzler, test değerlendirmesi, riskler ve kod doğrulama sonucu.
   - Özeti yazan modeli **Özeti yazan model** listesinden değiştirip **Özeti yeniden yaz** düğmesine basabilirsiniz. Yalnız özet yeniden üretilir.
+- **Test planı:** birleştirilmiş JSON'daki `test_knowledge.test_plan` tablosu (aşağıya bakın). Erişimi olmayan satırlar kırmızıdır.
 
 Düğmeler:
 - **Çıktı klasörünü aç**
@@ -197,6 +198,7 @@ Düğmeler:
 | `model1.json`, `model2.json`, `model3.json` | Her modelin kendi tam çıktısı (sonradan değiştirilmez) |
 | `merged_best.json` | Blok bazında en iyi versiyonlar + birleştirilmiş kart özeti. Her blokta `source_model`, `block_score`, `disputed`, `low_confidence` alanları bulunur |
 | `scoring_log.md` / `scoring_log.json` | Skorlama ve karar logu (okunur / makine okunur) |
+| `test_plan.xlsx` / `test_plan.csv` | `merged_best.json` içindeki test planının Excel ve CSV hâli (CSV: `;` ayırıcı, ondalık virgül, Excel'de doğrudan açılır) |
 
 **Entegre ayrıntıları** (`components[]` içinde):
 
@@ -209,6 +211,29 @@ Düğmeler:
 | `pins[].expected_connection`, `check_status`, `check_note` | model | Datasheet'e göre pin nasıl bağlanmalı; kartta uygun mu (`ok` / `mismatch` / `unclear`) ve neden |
 | `operating_limits` | model | Besleme aralığı, giriş gerilim aralığı (ortak mod, lojik eşikler, mutlak maksimum) gibi sınırlar: min/typ/max, birim, ilgili pinler, kartta görülen değer ve sınırlar içinde mi. Datasheet'te olmayan değer `null` kalır |
 | `key_specs`, `expected_operation` | model | Kazanç, GBW, slew rate, offset gibi test için önemli özellikler; çalışma beklentisi |
+| `operating_limits[].code_board_value`, `code_within_limits` | kod | Sınırın pinlerinde koddan bilinen gerilimler (ray veya çözülmüş DC net) ve sınır içinde mi. Besleme aralıklarında pin başına karşılaştırma yanıltıcı olduğu için `code_within_limits` boş kalır |
+| `regulator_analysis` | kod | Regülatör girişi/çıkışı (datasheet pin adlarından), çıkış gerilimi: FB/ADJ bölücüsünden `Vfb · (1 + Rüst/Ralt)` veya datasheet'teki sabit değer; onaylı rayla uyuşuyor mu, sapma yüzdesi |
+| `control_pins` | kod | EN/SEL/RESET/IN… pinlerinin varsayılan durumu: `HIGH` / `LOW` / `ara seviye` / `yüzer` / `sürülüyor`; gerilim, çekme direnci, sürücüler, dizilmeyen parçalar, datasheet eşikleri |
+| `default_state` | model | Kontrol pinlerinin varsayılan seviyesine göre çalışma modu (ör. analog anahtarın doğruluk tablosuyla hangi yolun açık olduğu) |
+
+**Kodla hesaplanan ölçüm bilgisi** (`test_knowledge` içinde, model kullanılmaz):
+
+| Alan | İçerik |
+|---|---|
+| `dc_operating_points` | Direnç bölücü ve pull-up/pull-down ile çözülen net gerilimleri (ör. `VREF = 2.5 V`, `R3 10k → +5V_A, R4 10k → GND`), koşullar (ör. "J1.5 konnektörü boşta") ve güven. Net'te bir entegre çıkışı, datasheet'i olmayan entegre, ayrık parça veya değeri okunamayan direnç varsa net **çözülmez**, tahmin yapılmaz |
+| `test_points[].expected_voltage` | Test noktasında beklenen DC gerilim (onaylı ray veya çözülmüş net) |
+| `power_tree_code` | Kod güç ağacı: giriş konnektörü → regülatör → ferrit/0 Ω ile ayrılan raylar; her rayın kaynağı, giriş rayı, hesaplanan ve onaylı gerilim, uyuşma. Modelin yazdığı `power_tree` ayrıca durur |
+| `test_access` | Entegre pini olan her net'e erişim: `direct` (test noktası/konnektör), `via_short` (ferrit/0 Ω üzerinden), `via_resistor` (seri direnç üzerinden; dirençten akım akıyorsa değer farklıdır), `none`. Blok başına kapsam yüzdesi ve kritik (ray, kontrol, çıkış, referans, uyumsuzluk pini) olup erişilemeyen net sayısı |
+| `inaccessible_critical_nets` | Modelin yazdıkları (`source: "model"`) ve koddan bulunan erişilemeyen kritik net'ler (`source: "code"`) |
+| `test_plan` | Ölçüm sırasıyla test planı (aşağıda) |
+
+**Test planı** (`test_knowledge.test_plan`, Excel/CSV'si de yazılır). Satırlar açılış sırasıdır:
+1. **Besleme:** onaylı raylar güç ağacı sırasıyla (girişten çıkışa). Beklenen = onaylı gerilim, varsayılan ±%5. Regülatör hesabı rayı tutmuyorsa notta yazar.
+2. **Kontrol pini:** varsayılan seviyesi bilinen EN/SEL/IN pinleri. Datasheet eşiği varsa sınır odur (ör. LOW ≤ 0.8 V).
+3. **DC çalışma noktası:** bölücü/pull ile çözülen net'ler, ±%5 (direnç toleransı bilinmediği için).
+4. **Model önerisi:** modellerin yazdığı beklenen ölçümler (metin; tek bir gerilim yazılmışsa sayı olarak da).
+
+Her satırda ölçüm noktası (önce test noktası, sonra konnektör pini, sonra ferrit/direnç üzerinden; hiçbiri yoksa "U3.3 pini (prob)"), erişim türü, beklenen değer, min/maks, koşul, kaynak ve ilgili parçalar bulunur.
 
 Kodun hesapladığı kazanç modele de verilir, model bunu kullanır ve şüpheliyse belirtir. Model, datasheet'i olan bir entegre için pin değerlendirmesi yazmazsa düzeltme istenir; pinin parçada olmaması veya min > max gibi hatalar da kodla yakalanır.
 

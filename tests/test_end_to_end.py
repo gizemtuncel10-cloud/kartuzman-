@@ -12,7 +12,8 @@ from pcb_analyzer.pipeline.assemble import validate_board_info
 from pcb_analyzer.pipeline.export import clear_run_cache, export_outputs, split_by_block
 from synthetic import fpga_board, large_board, small_board
 
-ALL_FILES = {"model1.json", "model2.json", "model3.json", "merged_best.json", "scoring_log.md", "scoring_log.json"}
+ALL_FILES = {"model1.json", "model2.json", "model3.json", "merged_best.json", "scoring_log.md", "scoring_log.json",
+             "test_plan.xlsx", "test_plan.csv"}
 
 
 def write_board(folder: Path, builder, *args) -> tuple[Path, Path]:

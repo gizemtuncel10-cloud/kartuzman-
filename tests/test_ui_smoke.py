@@ -311,6 +311,8 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert "Karar" in results.log_browser.toPlainText()
     assert (tmp_path / "merged_best.json").exists()
     assert "Yönetici özeti" in results.summary_browser.toPlainText()
+    assert results.plan_table.rowCount() > 5 and results.plan_table.item(0, 1).text() == "Besleme"
+    assert (tmp_path / "test_plan.xlsx").exists() and (tmp_path / "test_plan.csv").exists()
     assert "Tamamlandı" in page.stage_label.text()
     # Özeti başka modele yeniden yazdır.
     with MockLLMServer(responder=responder) as srv2:

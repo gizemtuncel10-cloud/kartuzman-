@@ -61,6 +61,7 @@ COMPONENT = {
         "confidence": CONFIDENCE,
         "pin_checks": {"type": "array", "items": PIN_CHECK},
         "operating_limits": {"type": "array", "items": OPERATING_LIMIT},
+        "default_state": OPT_TEXT,              # kontrol pinlerinin varsayılan seviyesine göre çalışma modu
     },
 }
 PIN_FUNCTION = {

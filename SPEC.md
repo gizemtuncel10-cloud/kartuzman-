@@ -225,6 +225,7 @@ Uygulama notları (Aşama 5) — `kind` değerleri:
 - `supply_out_of_range` (besleme/giriş gerilimi aralığı, ± aralıklar dahil), `output_voltage_mismatch`
 - `logic_level`: yalnızca giriş, tek bir dirençle bir raya çekiliyorsa (sürücü belli olduğunda)
 - VSS adlı pinler hem ground hem negatif raya bağlanabilir kabul edilir.
+- `regulator_output_mismatch` (2026-10-15): FB/ADJ bölücüsünden hesaplanan çıkış (`dc_analysis.py`) onaylı ray geriliminden %5'ten fazla farklı.
 - Her kayda `block_id` yazılır ve kayıt o bloğun model girdisine eklenir. Arayüzde 4. ekranda "Uyumsuzluklar" sekmesinde listelenir.
 
 ### Adım 4. Üretim (3 model, her biri ayrı JSON)
@@ -411,6 +412,15 @@ Uygulama notları (Aşama 6):
 - Kod: `datasheet_specs` (budanmış "3. TEKNİK ÖZELLİKLER"), `datasheet_purpose`; her pinde `datasheet_electrical`, `datasheet_connection`, `datasheet_details` ve `board_connection` (raysa `ray: NET (V)`, değilse net'teki diğer parçalar değerleriyle, en fazla 8); `circuit_analysis` (`circuit.py`): op-amp kanalları datasheet pin adlarından (OUT/-IN/+IN, A/B/1/2 kanal ekleri) bulunur; tampon, evirici (−Rf/Rin), evirmeyen (1+Rf/Rg), transempedans (Rf, V/A), geri beslemesiz; geri beslemedeki kondansatörle köşe frekansı; DNP, MPN'den gelen veya okunamayan değerler notlanır, belirsizse kazanç `null`. Aynı çözümleme blok girdisine `code_analysis` olarak eklenir.
 - Model (`PROMPT_VERSION` 2): datasheet'i olan ve datasheet pin numaraları kartla örtüşen her entegre için `pin_checks` (pin, datasheet'e göre beklenen bağlantı, `ok|mismatch|unclear`, not; 32'den çok pinde en önemli 32) ve `operating_limits` (parametre, pinler, min/typ/max, birim, koşul, karttaki değer, sınırlar içinde mi, kaynak). `pin_checks` pinlere `expected_connection`/`check_status`/`check_note` olarak işlenir. Kod kontrolü: pin parçada olmalı, `operating_limits.pins` geçerli `REFDES.PIN`, min ≤ max, beklenen entegrede `pin_checks` boş olamaz (düzeltme turu). Çıktı tahmini entegre başına pin sayısıyla büyür.
 
+**Kodla ölçüm bilgisi ve test planı (kullanıcı isteği, 2026-10-15)** (`dc_analysis.py`, `pipeline/test_plan.py`, model kullanılmaz):
+- DC çözümü: onaylı ray gerilimlerinden direnç ağları düğüm analiziyle çözülür; 0 Ω, ferrit ve bobin kısa devre, kondansatör açık devre, test noktası ve boştaki konnektör (koşul olarak yazılır) akım çekmez, diyot iletimde değil varsayılır (koşul). Datasheet'e göre giriş/NC/FB olan entegre pinleri akım çekmez. Entegre çıkışı veya yönü bilinmeyen pin (datasheet'siz entegre), ayrık parça, okunamayan direnç değeri, gerilimi onaylanmamış ray veya raya direnç yolu olmayan ağ çözülmez (tahmin yok). Sonuç `test_knowledge.dc_operating_points`, `test_points[].expected_voltage`, blok girdisinde `dc_voltages`.
+- Regülatör: datasheet tip/amaç metninden tanınır; giriş (IN/VIN…, yoksa V+/VCC/VDD), çıkış (OUT/VOUT…, yoksa SW/LX'ten bobin üzerinden), FB/ADJ pin adlarından. Çıkış = Vfb·(1+Rüst/Ralt) (paralel dirençler birleştirilir; Vfb datasheet "geri besleme/referans gerilimi" alanından, aralıksa ortası) ya da datasheet sabit çıkış değeri. Onaylı rayla ±%5 karşılaştırılır. Bileşende `regulator_analysis`, blok girdisinde `code_analysis.<refdes>.regulator`.
+- Kod güç ağacı `test_knowledge.power_tree_code`: giriş konnektörü → regülatör → raylar arası ferrit/0 Ω/bobin; girişten çıkışa sıralı. Modelin `power_tree`'si ayrı kalır.
+- Kontrol pinleri `control_pins`: EN/SEL/RESET/IN/CS/WP… adlı veya görevi kontrol/lojik olan datasheet pinleri (op-amp girişleri, regülatör girişi, besleme ve NC hariç). Durum: rayda → HIGH/LOW; çözülmüş gerilim → datasheet VIH/VIL eşiğiyle, yoksa entegrenin pozitif beslemesinin %70/%30'u; entegre/ayrık sürücü → `sürülüyor`; yalnız konnektör veya hiçbir şey → `yüzer`; DNP çekme direnci notlanır. Model (`PROMPT_VERSION` 3) doğruluk tablosuyla birleştirip isteğe bağlı `default_state` yazar.
+- `operating_limits` kayıtlarına kod `code_board_value` (pinlerin bilinen gerilimleri) ve `code_within_limits` ekler; besleme sınırlarında `null` (aralık genelde iki ray arasındaki farktır).
+- Test erişimi `test_knowledge.test_access`: entegre pini olan her (ground dışı) net için `direct` / `via_short` / `via_resistor` / `none`, ölçüm noktaları, kritiklik (ray, kontrol pini, regülatör çıkış/FB, uyumsuzluk pini, OUT/CLK/REF/FB/RST/EN/SEL… pin veya net adı); blok başına kapsam yüzdesi. Erişilemeyen kritik net'ler `inaccessible_critical_nets`'e `source: "code"` ile eklenir.
+- Test planı `test_knowledge.test_plan` (satır: id, kategori, blok, net, ölçüm noktası, erişim, ölçüm, beklenen, birim, min, maks, tolerans, koşul, kaynak, refs, not). Sıra: besleme (güç ağacı sırası, ±%5) → kontrol pinleri (datasheet eşikleri) → DC çalışma noktaları (±%5) → modelin beklenen ölçümleri. `finalize` birleştirilmiş belgeden `test_plan.xlsx` (ek kütüphanesiz) ve `test_plan.csv` (UTF-8 BOM, `;`, ondalık virgül) yazar; sonuç ekranında "Test planı" sekmesi. Dışa aktarma ve blok bölme bu bilgileri de taşır.
+
 Kurallar:
 - `fault_hints` ilk sürümde üretilir ama her zaman `basis: "inferred"` etiketlidir.
 - `uncertainties` tek yerde toplar: datasheet'i olmayan parçalar, çözülmemiş uyumsuzluklar, tartışmalı bloklar, düşük güvenli seçimler.
@@ -419,7 +429,7 @@ Kurallar:
 
 Skor logu şeması (`scoring_log.json`): `mode`, `rounds[]` (block_id, candidate, judge, scores, code_validation_score, comment, evidence, low_confidence), `block_results[]` (block_id, winner, avg_score, disputed), `overall_winner`, `merged_vs_best_single`, `user_rail_edits`, `decision_comment`.
 
-Çıktı dosyaları: `model1.json`, `model2.json`, `model3.json`, `merged_best.json`, `scoring_log.md`, `scoring_log.json`.
+Çıktı dosyaları: `model1.json`, `model2.json`, `model3.json`, `merged_best.json`, `scoring_log.md`, `scoring_log.json`, `test_plan.xlsx`, `test_plan.csv`.
 
 ---
 

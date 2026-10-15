@@ -10,6 +10,7 @@ from .merge import build_merged
 from .produce import ProductionRun
 from .scoring_log import build_scoring_log, write_scoring_log
 from .summary import attach_summary, compare_summaries, write_board_summary
+from .test_plan import write_test_plan
 
 
 def finalize(run: ProductionRun, results: dict[str, dict], score: ScoringResult, rail_edits: list,
@@ -25,6 +26,7 @@ def finalize(run: ProductionRun, results: dict[str, dict], score: ScoringResult,
     out_dir.mkdir(parents=True, exist_ok=True)
     merged_path = out_dir / "merged_best.json"
     merged_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+    plan_paths = write_test_plan(doc, out_dir)
 
     own = {}
     for m in run.model_ids:
@@ -38,4 +40,5 @@ def finalize(run: ProductionRun, results: dict[str, dict], score: ScoringResult,
                       "comparison": compare_summaries(record.get("response"), own, doc)}
     paths = write_scoring_log(out_dir, log)
     return {"merged": doc, "merged_path": merged_path, "schema_errors": schema_errors, "issues": issues,
-            "summary_record": record, "log": log, "log_paths": paths, "writer": writer}
+            "summary_record": record, "log": log, "log_paths": paths, "writer": writer,
+            "test_plan_paths": plan_paths}

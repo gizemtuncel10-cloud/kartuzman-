@@ -15,11 +15,13 @@ from jsonschema import Draft7Validator
 
 from ..blocks import BlockResult
 from ..circuit import board_connection
+from ..dc_analysis import analysis_for
 from ..payload import _prune, code_analysis
 from ..discrepancy import Discrepancy
 from ..loading import LoadedBoard
 from ..netlist.classify import IC, TEST_POINT
-from ..text import natural_key, refdes_prefix
+from ..text import fold, natural_key, refdes_prefix
+from .test_plan import build_test_plan
 
 SCHEMA_VERSION = "1.0"
 _REFDES_TOKEN = re.compile(r"\b([A-Z]{1,4}\d{1,5})\b")
@@ -99,7 +101,7 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
         for item in t.get("power_tree", []):
             tk["power_tree"].append({**item, "feeds_blocks": _rail_consumers(item.get("rail"), blocks)})
         for item in t.get("inaccessible_critical_nets", []):
-            tk["inaccessible_critical_nets"].append({**item, "block_id": bid})
+            tk["inaccessible_critical_nets"].append({**item, "block_id": bid, "source": "model"})
         for item in t.get("expected_measurements", []):
             tk["expected_measurements"].append({**item, "block_id": bid})
         for item in t.get("fault_hints", []):
@@ -108,7 +110,8 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
 
     disc_by_pin = {pin: d.id for d in discrepancies for pin in d.pins}
     rail_map = {r["net"]: r for r in rails}
-    analysis = code_analysis(board, [r for r in nl.components if nl.components[r].populated], set(rail_map))
+    analysis = code_analysis(board, [r for r in nl.components if nl.components[r].populated], rail_map)
+    dc = analysis_for(board, rail_map)
     components = []
     for refdes in sorted(nl.components, key=natural_key):
         comp = nl.components[refdes]
@@ -149,8 +152,11 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
             "key_specs": model.get("key_specs") or {},
             "expected_operation": model.get("expected_operation"),
             "confidence": model.get("confidence"),
-            "operating_limits": model.get("operating_limits", []),
+            "operating_limits": _code_limits(model.get("operating_limits", []), dc),
             "circuit_analysis": analysis.get(refdes, {}).get("opamp_channels", []),
+            "regulator_analysis": dc.regulators.get(refdes),
+            "control_pins": dc.controls.get(refdes, []),
+            "default_state": model.get("default_state"),
             "datasheet_purpose": ds.purpose if ds else None,
             "datasheet_specs": _prune(ds.specs) if ds else {},
         })
@@ -171,9 +177,29 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
         comp = nl.components[refdes]
         if board.category(refdes) == TEST_POINT and comp.populated:
             for p in comp.pins:
+                res = dc.dc.get(p.net)
+                volt = dc.rail_voltage(p.net) if p.net in rail_map else (res.voltage if res else None)
                 test_points.append({"refdes": refdes, "net": p.net, "block_id": block_of.get(refdes),
-                                    "accessible": True})
+                                    "accessible": True, "expected_voltage": volt,
+                                    "voltage_basis": "verified_rail" if p.net in rail_map else (res.basis if res else None),
+                                    "condition": "; ".join(res.conditions) if res and res.conditions else None})
     tk["test_points"] = test_points
+
+    # Kod: güç ağacı, DC çalışma noktaları, test erişimi ve test planı (model kullanılmaz).
+    tk["power_tree_code"] = [{**item, "feeds_blocks": _rail_consumers(item["rail"], blocks)} for item in dc.power_tree()]
+    tk["dc_operating_points"] = [{**dc.dc[n].to_dict(),
+                                  "block_ids": sorted({block_of[r] for r, _ in dc.populated_members(n) if r in block_of})}
+                                 for n in sorted(dc.dc, key=natural_key) if n not in rail_map]
+    disc_pins = {pin for d in discrepancies for pin in d.pins}
+    access = dc.test_access(block_of, disc_pins)
+    tk["test_access"] = access
+    for item in access["nets"]:
+        if item["critical"] and item["access"] == "none":
+            tk["inaccessible_critical_nets"].append({
+                "net": item["net"], "block_id": (item["blocks"] or [""])[0], "source": "code",
+                "reason": f"Test noktası/konnektör yok; kritik: {item['critical_reason']} "
+                          f"(bağlı: {', '.join(item['ic_pins'])})"})
+    tk["test_plan"] = build_test_plan(dc, tk["power_tree_code"], block_of, tk["expected_measurements"])
 
     summary_rec = result.get("summary") or {}
     summary = summary_rec.get("response") if summary_rec.get("status") == "ok" else None
@@ -205,6 +231,34 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
         "test_knowledge": tk,
         "uncertainties": build_uncertainties(board, out_blocks, components, out_disc),
     }
+
+
+def _code_limits(limits: list[dict], dc) -> list[dict]:
+    """Modelin çalışma sınırlarına koddan bilinen pin gerilimlerini ekler (ray veya çözülmüş DC net).
+
+    ``code_within_limits`` yalnız gerilim birimli ve besleme dışı sınırlarda hesaplanır: besleme aralığı
+    çoğu datasheet'te iki ray arasındaki farktır, pin başına karşılaştırma yanıltır."""
+    out = []
+    for lim in limits:
+        lim = dict(lim)
+        values = []
+        for tag in lim.get("pins", []):
+            refdes, _, pin = str(tag).partition(".")
+            net = dc.net_of.get((refdes, pin))
+            v = dc.known_voltage(net) if net else None
+            if v is not None:
+                values.append({"pin": tag, "net": net, "voltage": v})
+        lim["code_board_value"] = values
+        within = None
+        unit = fold(str(lim.get("unit") or "")).strip()
+        param = fold(str(lim.get("parameter") or ""))
+        if values and unit == "v" and not any(w in param for w in ("besleme", "supply")) \
+                and (lim.get("min") is not None or lim.get("max") is not None):
+            within = all((lim.get("min") is None or v["voltage"] >= lim["min"]) and
+                         (lim.get("max") is None or v["voltage"] <= lim["max"]) for v in values)
+        lim["code_within_limits"] = within
+        out.append(lim)
+    return out
 
 
 def _rail_consumers(rail: str | None, blocks: BlockResult) -> list[str]:

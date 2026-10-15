@@ -14,6 +14,7 @@ Kontroller:
   - floating_pin: entegre pini başka hiçbir dizili parçaya bağlı değil (DNP sonrası dahil)
   - supply_out_of_range / output_voltage_mismatch: ray gerilimi datasheet aralığı/değeri dışında
   - logic_level: yalnız bir dirençle raya çekilen lojik girişte seviye eşiği karşılamıyor
+  - regulator_output_mismatch: FB/ADJ bölücüsünden hesaplanan çıkış gerilimi onaylı ray geriliminden %5'ten fazla farklı
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ KIND_LABELS = {
     "supply_out_of_range": "Besleme aralık dışı",
     "output_voltage_mismatch": "Çıkış gerilimi farklı",
     "logic_level": "Lojik seviye",
+    "regulator_output_mismatch": "Regülatör bölücüsü rayla uyuşmuyor",
 }
 
 _NC_NAMES = {"nc", "n.c.", "n/c", "dnc", "nic"}
@@ -315,6 +317,20 @@ def _check_logic(ctx, refdes, ds, dsp, tag, net) -> None:
                 f"{tag} yalnız {r} ile {ctx.rail_desc(far)} rayına çekilmiş")
 
 
+def _check_regulator(ctx: _Ctx, refdes: str) -> None:
+    """Geri besleme bölücüsüyle hesaplanan çıkış gerilimi onaylı rayı tutuyor mu? (Sabit çıkışlı
+    regülatörün datasheet değeri ``output_voltage_mismatch`` ile ayrıca kontrol edilir.)"""
+    from .dc_analysis import analysis_for
+    reg = analysis_for(ctx.board, ctx.rails).regulators.get(refdes)
+    if not reg or reg["basis"] != "feedback_divider" or reg["match"] is not False:
+        return
+    pins = [p for p in (reg["output_pin"], reg["feedback_pin"]) if p]
+    ctx.add(refdes, "regulator_output_mismatch", pins,
+            f"Geri besleme gerilimi {reg['feedback_voltage']:g} V; bölücüye göre çıkış {reg['expected_output']:g} V "
+            f"({reg['expression']})",
+            f"{reg['output_pin']} -> {ctx.rail_desc(reg['output_net'])}, fark %{reg['deviation_percent']:g}")
+
+
 def find_discrepancies(board: LoadedBoard, verified_rails: list[dict], patterns: Patterns,
                        block_of: dict[str, str] | None = None) -> list[Discrepancy]:
     ctx = _Ctx(board, {r["net"]: r for r in verified_rails}, RailMatcher.from_patterns(patterns))
@@ -327,6 +343,7 @@ def find_discrepancies(board: LoadedBoard, verified_rails: list[dict], patterns:
         ds = board.datasheet_for(comp.refdes)
         if ds is not None:
             _check_part(ctx, comp.refdes, ds)
+            _check_regulator(ctx, comp.refdes)
         else:
             # Datasheet yoksa yalnız bağlantısı olmayan pinler bildirilir.
             for pin in comp.pins:
