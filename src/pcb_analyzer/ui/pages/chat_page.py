@@ -100,9 +100,12 @@ class ChatPage(QWidget):
     def load_from_production(self) -> None:
         prod = self.state.production or {}
         merged = (prod.get("final") or {}).get("merged")
+        out = prod.get("out_dir")
         if merged:
-            out = prod.get("out_dir")
             self.load_document(merged, f"Bu oturumun analizi ({Path(out) / 'merged_best.json' if out else 'merged'})")
+        elif prod.get("single_doc"):
+            name = f"{prod['single']}.json"
+            self.load_document(prod["single_doc"], f"Bu oturumun analizi (tek model: {Path(out) / name if out else name})")
 
     def open_file(self, path: str | None = None) -> bool:
         if path is None:

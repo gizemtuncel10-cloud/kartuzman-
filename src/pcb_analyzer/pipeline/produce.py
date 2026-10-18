@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import threading
 import time
@@ -32,7 +33,8 @@ from ..netlist.classify import CONNECTOR, DISCRETE, IC, PASSIVE, TEST_POINT
 from ..payload import assign_dnp, block_payload, dnp_entry
 from ..tokens import TokenCalibrator, estimate_tokens
 from .block_schema import (
-    SUMMARY_SCHEMA, BlockContext, check_block_response, check_component_batch, schema_errors,
+    SUMMARY_SCHEMA, BlockContext, check_block_response, check_component_batch, repair_block_response,
+    repair_component_batch, schema_errors,
 )
 
 MAX_CONTINUATIONS = 2
@@ -45,6 +47,17 @@ MAX_PIN_CHECKS = 32                 # büyük entegrelerde değerlendirilen en f
 OUTPUT_SAFETY = 0.7                 # çıktı limitinin bu oranı aşılmasın
 
 Event = Callable[[dict], None]
+
+
+class _Either:
+    """İptal veya "bitenlerle bitir" isteklerinden biri gelince durur."""
+
+    def __init__(self, *tokens) -> None:
+        self.tokens = [t for t in tokens if t is not None]
+
+    @property
+    def cancelled(self) -> bool:
+        return any(t.cancelled for t in self.tokens)
 
 
 class CallFailed(RuntimeError):
@@ -118,11 +131,16 @@ class RunStore:
 
 def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], max_corrections: int,
              calibrator: TokenCalibrator | None = None, max_tokens: int | None = None,
-             on_call: Callable[[dict], None] | None = None, token=None) -> tuple[dict, dict]:
-    """Geçerli JSON gelene kadar devam/düzeltme turları yapar. (nesne, kayıt) döndürür."""
+             on_call: Callable[[dict], None] | None = None, token=None,
+             repair: Callable[[dict], tuple[dict, list[str]]] | None = None) -> tuple[dict, dict]:
+    """Geçerli JSON gelene kadar devam/düzeltme turları yapar. (nesne, kayıt) döndürür.
+
+    ``repair`` verilirse ve turlar bittiğinde ayrıştırılabilmiş bir cevap varsa, blok düşürülmez:
+    geçersiz kısımlar atılarak kabul edilir ve ``record["repaired"]`` notları yazılır."""
     record = {"attempts": 0, "continuations": 0, "corrections": 0, "raw": [], "errors": [],
               "prompt_tokens": 0, "completion_tokens": 0}
     convo = list(messages)
+    last_obj = None
     for _round in range(max_corrections + 1):
         if token is not None and token.cancelled:
             raise CallFailed("İptal edildi.", record)
@@ -138,7 +156,7 @@ def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], m
             if on_call:
                 on_call({"prompt_tokens": result.prompt_tokens, "completion_tokens": result.completion_tokens,
                          "estimated": estimate_tokens(call_convo, calibrator.chars_per_token if calibrator else 3.0)})
-            text += result.content
+            text = _join_continuation(text, result.content) if cont else result.content
             record["raw"].append(result.content)
             if not result.truncated:
                 break
@@ -146,16 +164,32 @@ def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], m
             call_convo = call_convo + [{"role": "assistant", "content": text}, continuation_message()]
         try:
             obj = parse_json_response(text)
+            last_obj = obj
             errors = check(obj)
         except JSONParseError as exc:
             obj, errors = None, [f"invalid JSON: {exc}"]
+        except Exception as exc:  # noqa: BLE001 - beklenmedik yapı (ör. liste yerine metin) düzeltme turuna gider
+            errors = [f"unexpected structure: {exc.__class__.__name__}: {exc}"]
         if not errors:
             return obj, record
         record["errors"].append(errors)
         record["corrections"] += 1
         convo = convo + [{"role": "assistant", "content": text}, correction_message(errors)]
+    if repair is not None and last_obj is not None:
+        fixed, notes = repair(last_obj)
+        record["repaired"] = notes + [f"son kod kontrolü: {e}" for e in record["errors"][-1][:5]]
+        return fixed, record
     raise CallFailed(f"{max_corrections} düzeltme turundan sonra geçerli cevap alınamadı: {record['errors'][-1][0]}",
                      record)
+
+
+def _join_continuation(text: str, part: str) -> str:
+    """Devam turundaki parçayı ekler: kod çitini ve önceki metnin tekrarlanan sonunu atar."""
+    part = re.sub(r"^\s*```(?:json)?\s*", "", part)
+    for k in range(min(len(text), len(part), 400), 15, -1):
+        if text.endswith(part[:k]):
+            return text + part[k:]
+    return text + part
 
 
 # --- çalışma -----------------------------------------------------------------------------------
@@ -239,7 +273,15 @@ class ProductionRun:
             datasheet_ics={r for r in block.components if self._pin_checks_possible(r)},
         )
 
-    def run(self, on_event: Event | None = None, token=None) -> dict[str, dict]:
+    def restrict_models(self, model_ids: list[str]) -> None:
+        """Bitenlerle bitir: skorlama ve birleştirme yalnız bu modellerle yapılır (kayıt klasörü aynı kalır)."""
+        if len(model_ids) < 2:
+            raise ValueError("Skorlama için en az 2 model gerekir.")
+        self.model_ids = [m for m in self.model_ids if m in model_ids]
+        self.models = [m for m in self.models if m.model_id in model_ids]
+
+    def run(self, on_event: Event | None = None, token=None, stop=None) -> dict[str, dict]:
+        """``token``: iptal (her şey durur). ``stop``: bitmemiş modelleri durdur, bitenlerle devam edilecek."""
         emit = on_event or (lambda e: None)
         for stale in self.store.stale_runs():
             emit({"type": "log", "message": f"Girdi değiştiği için eski ilerleme kullanılmıyor: {stale.name}"})
@@ -247,7 +289,7 @@ class ProductionRun:
             emit({"type": "log", "message": "Kayıtlı ilerleme bulundu, eksik bloklardan devam ediliyor."})
         results: dict[str, dict] = {}
         with ThreadPoolExecutor(max_workers=len(self.models)) as pool:
-            futures = {m.model_id: pool.submit(self._run_model, m, emit, token) for m in self.models}
+            futures = {m.model_id: pool.submit(self._run_model, m, emit, _Either(token, stop)) for m in self.models}
             for model_id, fut in futures.items():
                 results[model_id] = fut.result()
         return results
@@ -269,7 +311,7 @@ class ProductionRun:
 
         for i, block in enumerate(self.blocks.blocks):
             if token is not None and token.cancelled:
-                emit({"type": "log", "model": model.model_id, "message": "İptal edildi."})
+                emit({"type": "log", "model": model.model_id, "message": "Durduruldu."})
                 break
             saved = self.store.load(model.model_id, block.block_id)
             if saved and saved.get("status") == "ok":
@@ -290,6 +332,8 @@ class ProductionRun:
                 msg += f", {record['corrections']} düzeltme" if record["corrections"] else ""
                 msg += f", {record['continuations']} devam" if record["continuations"] else ""
                 msg += ")"
+                if record.get("repaired"):
+                    msg += f"; geçersiz kısımlar ayıklandı ({len(record['repaired'])} not, ayrıntı belirsizliklerde)"
             else:
                 stats.blocks_failed += 1
                 msg = f"{block.block_id}: BAŞARISIZ – {record['error']}"
@@ -342,18 +386,22 @@ class ProductionRun:
                 record[key] += rec[key]
             record["raw"].extend(rec["raw"])
             record["errors"].extend(rec["errors"])
+            if rec.get("repaired"):
+                record.setdefault("repaired", []).extend(rec["repaired"])
 
         try:
             ctx = self.context(block, required)
             messages = block_messages(payload, self.rails, dnp, required, optional)
             response, rec = ask_json(client, messages, lambda o: check_block_response(o, ctx), max_corr,
-                                     calibrator, None, on_call, token)
+                                     calibrator, None, on_call, token,
+                                     repair=lambda o: repair_block_response(o, ctx))
             merge(rec)
             for refs in batches:
                 bctx = self.context(block, refs)
                 msgs = component_batch_messages(payload, self.rails, refs)
                 part, rec = ask_json(client, msgs, lambda o, c=bctx: check_component_batch(o, c), max_corr,
-                                     calibrator, None, on_call, token)
+                                     calibrator, None, on_call, token,
+                                     repair=lambda o, c=bctx: repair_component_batch(o, c))
                 merge(rec)
                 response["components"].extend(part["components"])
             record["response"] = response

@@ -129,8 +129,12 @@ def test_correction_rounds_and_failed_blocks(tmp_path):
     flaky = results["model1"]["blocks"]
     assert flaky["B02"]["status"] == "ok" and flaky["B02"]["corrections"] == 1
     assert "missing decisions" in flaky["B02"]["errors"][0][0]
-    assert all(r["status"] == "failed" for r in results["model2"]["blocks"].values())
-    assert "U999" in results["model2"]["blocks"]["B01"]["errors"][0][0]
+    # Uydurulan parça düzeltme turlarında da kalırsa blok düşürülmez: uydurma atılır, not düşülür.
+    hall = results["model2"]["blocks"]["B01"]
+    assert all(r["status"] == "ok" for r in results["model2"]["blocks"].values())
+    assert "U999" in hall["errors"][0][0] and hall["corrections"] == 3
+    assert any("U999" in n for n in hall["repaired"])
+    assert "U999" not in {c["refdes"] for c in hall["response"]["components"]}
     assert results["model3"]["blocks"]["B02"]["status"] == "failed"
     assert results["model3"]["blocks"]["B03"]["status"] == "ok"           # başarısız blok diğerlerini durdurmaz
     doc3 = json.loads(outputs["model3"]["path"].read_text(encoding="utf-8"))
@@ -231,3 +235,52 @@ def test_timed_out_block_is_retried_with_smaller_answers(tmp_path):
     assert first["status"] == "ok" and first["split_retry"] is True
     assert "zaman aşımı" in first["errors"][0][0]
     assert all(r["status"] == "ok" for r in results["model1"]["blocks"].values())
+
+
+def test_raw_newlines_and_underscore_refdes_do_not_fail(tmp_path):
+    """Gerçek kartta görülen hatalar: JSON dizgisinde ham satır sonu ve 'CHASSIS_R1' gibi alt çizgili refdes."""
+    from pcb_analyzer.pipeline.block_schema import BlockContext, check_block_response
+    from pcb_analyzer.llm.client import parse_json_response
+    obj = parse_json_response('{"a": "satır 1\nsatır 2\tsekme"}')
+    assert obj["a"] == "satır 1\nsatır 2\tsekme"
+    ctx = BlockContext(block_id="B01", components={"CHASSIS_R1"}, required_components={"CHASSIS_R1"},
+                       pins={"CHASSIS_R1": {"1", "2"}}, discrepancies={}, dnp_refs=set(),
+                       board_refdes={"CHASSIS_R1"}, board_nets={"CHASSIS"})
+    resp = {"block_id": "B01", "name": "x", "function": "x", "summary": "x", "signal_flow": "",
+            "claims": [{"text": "t", "basis": "netlist", "refs": ["CHASSIS_R1.1", "CHASSIS"], "confidence": "high"}],
+            "components": [{"refdes": "CHASSIS_R1", "role": "r", "expected_operation": "e", "confidence": "high",
+                            "operating_limits": [{"parameter": "Güç", "pins": ["CHASSIS_R1.1"], "min": None,
+                                                  "max": 0.1, "unit": "W", "source": "datasheet"}]}],
+            "pin_functions": [], "discrepancy_decisions": [], "test_knowledge": {}}
+    assert check_block_response(resp, ctx) == []
+
+
+def test_finish_with_completed_models(tmp_path):
+    """Bitenlerle bitir: iki model bitince üçüncüsü durdurulur, skorlama ve birleştirme bitenlerle yapılır."""
+    from pcb_analyzer.pipeline.finalize import finalize
+    from pcb_analyzer.pipeline.judge import ScoringRun
+    from pcb_analyzer.ui.workers import CancelToken
+    with MockLLMServer(responder=responder, slow_seconds=0.4) as srv:
+        cfg = config_for(srv.url, names=("good", "good", "slow"))
+        cfg.models[2].timeout_s = 10
+        run = make_run(tmp_path, cfg)
+        stop = CancelToken()
+        done = []
+
+        def on_event(e):
+            if e["type"] == "model_done" and not e["cancelled"]:
+                done.append(e["model"])
+                if len(done) == 2:
+                    stop.cancel()
+
+        results = run.run(on_event, None, stop)
+        assert set(done) == {"model1", "model2"}
+        assert results["model1"]["complete"] and results["model2"]["complete"]
+        assert not results["model3"]["complete"]
+        run.restrict_models(["model1", "model2"])
+        results = {m: results[m] for m in run.model_ids}
+        score = ScoringRun(run, results).run()
+        final = finalize(run, results, score, [])
+    assert score.mode == "2_models" and final["merged"]["meta"]["scoring_mode"] == "2_models"
+    with pytest.raises(ValueError):
+        run.restrict_models(["model1"])

@@ -99,12 +99,22 @@ class RunPage(QWidget):
         self.start_button = theme.mark(QPushButton("Başlat / devam et"))
         self.restart_button = QPushButton("Baştan başlat")
         self.cancel_button = QPushButton("İptal")
+        self.finish_button = QPushButton("Bitenlerle bitir")
+        self.finish_button.setToolTip("Tüm bloklarını bitiren modellerle sonuçlandırır, diğerlerini durdurur. "
+                                      "En az 2 model bittiyse skorlama ve birleştirme yapılır; 1 model bittiyse "
+                                      "o modelin JSON'u ve test planı yazılır. Durdurulan modeller kaldığı yerden "
+                                      "'Başlat / devam et' ile sürdürülebilir.")
+        self.finish_button.setEnabled(False)
+        self.finish_button.clicked.connect(lambda: self.finish_early())
+        self._finished_models: list[str] = []
+        self._stop = None
         self.start_button.clicked.connect(lambda: self.start(restart=False))
         self.restart_button.clicked.connect(self._confirm_restart)
         self.cancel_button.clicked.connect(self.cancel)
         self.cancel_button.setEnabled(False)
         buttons.addStretch(1)
         buttons.addWidget(self.cancel_button)
+        buttons.addWidget(self.finish_button)
         buttons.addWidget(self.restart_button)
         buttons.addWidget(self.start_button)
         layout.addLayout(buttons)
@@ -194,11 +204,26 @@ class RunPage(QWidget):
         self.stage_label.setText("Bloklar analiz ediliyor…")
 
         rail_edits = list(self.state.rail_edits)
+        from ..workers import CancelToken
+        stop = self._stop = CancelToken()
+        self._finished_models = []
+        self._single = None
 
         def work(_report, token):
-            results = run.run(task.signals.event.emit, token)
+            results = run.run(task.signals.event.emit, token, stop)
             if token.cancelled:
                 return results, None, None
+            if stop.cancelled:
+                finished = [m for m in run.model_ids if results.get(m, {}).get("complete")]
+                write_outputs(run, results)            # durdurulanların yarım JSON'ları da yazılsın
+                if len(finished) < 2:
+                    self._single = finished[0] if finished else None
+                    return {m: results[m] for m in finished}, None, None
+                stopped = [m for m in run.model_ids if m not in finished]
+                task.signals.event.emit({"type": "phase", "message": f"Bitenlerle devam: {', '.join(finished)} "
+                                                                    f"(durdurulan: {', '.join(stopped)})."})
+                run.restrict_models(finished)
+                results = {m: results[m] for m in finished}
             task.signals.event.emit({"type": "phase", "message": "Çapraz skorlama başladı."})
             score = ScoringRun(run, results).run(task.signals.event.emit, token)
             if token.cancelled:
@@ -218,6 +243,23 @@ class RunPage(QWidget):
         for box in self.model_checks.values():
             box.setEnabled(False)
         self._update_mode()
+        return True
+
+    def finish_early(self, confirm: bool = True) -> bool:
+        if self._task is None or self._stop is None or not self._finished_models:
+            return False
+        done = ", ".join(self._finished_models)
+        if len(self._finished_models) >= 2:
+            text = f"{done} tamamlandı. Diğer modeller durdurulup skorlama ve birleştirme bu modellerle yapılsın mı?"
+        else:
+            text = (f"Yalnız {done} tamamlandı. Tek modelle çapraz skorlama ve birleştirme yapılamaz; {done}.json ve "
+                    "test planı yazılır. Diğer modeller durdurulsun mu?")
+        if confirm and QMessageBox.question(self, "Bitenlerle bitir", text) != QMessageBox.Yes:
+            return False
+        self._stop.cancel()
+        self.finish_button.setEnabled(False)
+        self.stage_label.setText("Bitmeyen modeller durduruluyor (süren çağrı bitince)…")
+        self._log("Bitenlerle bitir istendi: " + done)
         return True
 
     def cancel(self) -> None:
@@ -242,12 +284,19 @@ class RunPage(QWidget):
             self._log(event["message"])
         elif kind == "usage":
             self._fill_tokens()
+        elif kind == "model_done" and not event.get("cancelled"):
+            if model not in self._finished_models:
+                self._finished_models.append(model)
+                self._log(f"[{model}] tüm bloklar bitti.")
+            running = self._run is not None and len(self._finished_models) < len(self._run.model_ids)
+            self.finish_button.setEnabled(self._task is not None and running and not self._stop.cancelled)
         elif kind in ("log", "model_done") and event.get("message"):
             self._log(f"[{model}] {event['message']}" if model else event["message"])
 
     def _finish_common(self) -> None:
         self._task = None
         self.cancel_button.setEnabled(False)
+        self.finish_button.setEnabled(False)
         self.refresh_models()
         self._fill_tokens()
 
@@ -261,10 +310,19 @@ class RunPage(QWidget):
         elif score is not None:
             log = build_scoring_log(run, results, score, self.state.rail_edits)
             paths = write_scoring_log(run.out_dir, log)
+        single = getattr(self, "_single", None) if final is None and score is None else None
         self.state.production = {"results": results, "outputs": outputs, "out_dir": run.out_dir,
                                  "model_ids": run.model_ids, "run": run, "score": score, "log": log,
-                                 "log_paths": paths, "final": final}
+                                 "log_paths": paths, "final": final, "single": single}
         self._finish_common()
+        if single:
+            import json
+            from ...pipeline.test_plan import write_test_plan
+            doc = json.loads(outputs[single]["path"].read_text(encoding="utf-8"))
+            plan_paths = write_test_plan(doc, run.out_dir)
+            self.state.production["single_doc"] = doc
+            self._log(f"Tek model sonucu: {outputs[single]['path']}; test planı: "
+                      + ", ".join(p.name for p in plan_paths))
         if final is not None:
             self._log(f"Birleştirilmiş JSON yazıldı: {final['merged_path']}"
                       + (f" (ŞEMA HATASI: {final['schema_errors'][0]})" if final["schema_errors"] else ""))
@@ -284,7 +342,9 @@ class RunPage(QWidget):
             self._log(f"[{mid}] yazıldı: {info['path']} ({note})")
         failed = sum(info["blocks_total"] - info["blocks_ok"] for info in outputs.values())
         done = ("Tamamlandı: üretim, skorlama, birleştirme ve kart özeti." if final is not None else
-                "Üretim ve skorlama tamamlandı." if score is not None else "Üretim tamamlandı.")
+                "Üretim ve skorlama tamamlandı." if score is not None else
+                f"Bitenlerle bitirildi: yalnız {single} tamamlandı; skorlama/birleştirme yapılmadı. Diğer modeller "
+                "'Başlat / devam et' ile kaldığı yerden sürdürülebilir." if single else "Üretim tamamlandı.")
         self.stage_label.setText(done + (f" {failed} başarısız blok var; "
                                          "'Başlat / devam et' ile yeniden denenebilir." if failed else ""))
         self.state.production_finished.emit()

@@ -128,6 +128,11 @@ class ResultsPage(QWidget):
             self.plan_table.setRowCount(0)
             self.writer_combo.clear()
             self.rewrite_button.setEnabled(False)
+            if prod and prod.get("single"):
+                self.comment.setText(f"Bitenlerle bitirildi: yalnız {prod['single']} tamamlandı. Tek modelle çapraz "
+                                     f"skorlama ve birleştirme yapılmaz; sonuç {prod['single']}.json ve test planı "
+                                     "dosyalarıdır.")
+                self._show_plan((prod.get("single_doc") or {}).get("test_knowledge", {}).get("test_plan", []))
             return
         mv = log["merged_vs_best_single"]
         winner = log["overall_winner"]

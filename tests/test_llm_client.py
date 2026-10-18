@@ -86,8 +86,7 @@ def test_truncated_and_missing_usage():
     with MockLLMServer(responder=lambda m, model: {"text": "x" * 200}) as srv:
         result = client_for(srv, "truncated").chat([{"role": "user", "content": "x"}])
         assert result.truncated
-        with pytest.raises(JSONParseError):
-            parse_json_response(result.content)
+        assert set(parse_json_response(result.content)) == {"text"}   # yarım nesne kapatılır; eksik içerik kod kontrolünde yakalanır
         result = client_for(srv, "no_usage").chat([{"role": "user", "content": "x"}])
         assert result.prompt_tokens is None
 

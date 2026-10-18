@@ -11,16 +11,15 @@ Başarısız blok 0 alır.
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
 from ..loading import LoadedBoard
 from ..netlist.classify import CONNECTOR, DISCRETE, IC
+from ..text import split_pin_ref
 from .block_schema import BLOCK_RESPONSE_SCHEMA, schema_errors
 
 WEIGHTS = {"refs_valid": 0.40, "connections_valid": 0.20, "claims_with_refs": 0.10,
            "component_coverage": 0.10, "decision_coverage": 0.10, "schema_valid": 0.10}
-_PIN_REF = re.compile(r"^([A-Za-z]+\d+[A-Za-z]*)\.(\S+)$")
 
 
 @dataclass
@@ -48,8 +47,8 @@ def code_validation_score(board: LoadedBoard, block, block_discrepancy_ids: list
     def ref_ok(ref: str) -> bool:
         if ref in nl.components or ref in nl.nets or ref in block_discrepancy_ids:
             return True
-        m = _PIN_REF.match(ref)
-        return bool(m and m.group(1) in nl.components and m.group(2) in nl.components[m.group(1)].pin_map())
+        split = split_pin_ref(ref, nl.components)
+        return bool(split and split[1] in nl.components[split[0]].pin_map())
 
     refs: list[str] = []
     claims = response.get("claims") or []
@@ -68,16 +67,16 @@ def code_validation_score(board: LoadedBoard, block, block_discrepancy_ids: list
         if c.get("basis") != "netlist":
             continue
         crefs = c.get("refs") or []
-        pins = [m for m in (_PIN_REF.match(str(r)) for r in crefs) if m]
+        pins = [m for m in (split_pin_ref(str(r), nl.components) for r in crefs) if m]
         nets = [r for r in crefs if r in nl.nets]
         if len(pins) == 1 and len(nets) == 1:
             conn_total += 1
-            comp = nl.components.get(pins[0].group(1))
-            pin = comp.pin_map().get(pins[0].group(2)) if comp else None
+            comp = nl.components.get(pins[0][0])
+            pin = comp.pin_map().get(pins[0][1]) if comp else None
             if pin is not None and pin.net == nets[0]:
                 conn_ok += 1
             else:
-                problems.append(f"bağlantı iddiası tutmuyor: {pins[0].group(0)} - {nets[0]}")
+                problems.append(f"bağlantı iddiası tutmuyor: {pins[0][0]}.{pins[0][1]} - {nets[0]}")
 
     required = {r for r in block.components if board.category(r) in (IC, DISCRETE, CONNECTOR)}
     described = {c.get("refdes") for c in response.get("components") or []}

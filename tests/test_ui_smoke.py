@@ -380,3 +380,34 @@ def test_chat_page_reports_failure_and_keeps_question(window, app, tmp_path):
     _wait_for_tasks(app)
     assert "Cevap alınamadı" in chat.status.text() and chat.input.text() == "U4 nedir?"
     assert chat.session.turns == []
+
+
+def test_run_page_finish_with_one_completed_model(window, app, tmp_path):
+    """Bitenlerle bitir: model1 bittiğinde model2 (yavaş) durdurulur; model1.json ve test planı yazılır."""
+    import time
+    from fake_llm import responder
+    from mock_llm_server import MockLLMServer
+    with MockLLMServer(responder=responder, slow_seconds=0.5) as srv:
+        for m, name in zip(window.config.models, ("good", "slow", "good")):
+            m.api_url, m.model_name, m.max_retries, m.timeout_s = srv.url, name, 0, 10
+        window.input_page.output_dir.setText(str(tmp_path))
+        page = window.run_page
+        _load_small(window, app)
+        window.rails_page.confirm_rails()
+        _wait_for_tasks(app)
+        page.refresh_models()
+        page.model_checks["model3"].setChecked(False)
+        assert page.start()
+        deadline = time.time() + 30
+        while "model1" not in page._finished_models and time.time() < deadline:
+            app.processEvents()
+            time.sleep(0.02)
+        assert page.finish_button.isEnabled()
+        assert page.finish_early(confirm=False)
+        _wait_for_tasks(app)
+    prod = window.state.production
+    assert prod["single"] == "model1" and prod["final"] is None
+    assert (tmp_path / "model1.json").exists() and (tmp_path / "test_plan.xlsx").exists()
+    assert "Bitenlerle bitirildi" in page.stage_label.text()
+    assert window.results_page.plan_table.rowCount() > 0
+    assert "tek model" in window.chat_page.source_label.text()

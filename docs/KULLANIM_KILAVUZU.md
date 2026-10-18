@@ -166,10 +166,14 @@ Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hes
 
 1. Çalışacak modelleri seçin (2 veya 3). Seçilmeyen model hiçbir aşamada çağrılmaz.
 2. **Başlat / devam et** düğmesine basın. Aşamalar sırasıyla şöyledir:
-   - **Üretim:** Her model her bloğu ayrı analiz eder. Modeller paralel çalışır, bir modelin içinde bloklar sırayla gider. Şemaya uymayan cevap için en fazla 3 düzeltme turu, kesilen cevap için en fazla 2 devam turu yapılır. Denemeleri tükenen blok o model için "başarısız" olur ve model diğer bloklara geçer.
+   - **Üretim:** Her model her bloğu ayrı analiz eder. Modeller paralel çalışır, bir modelin içinde bloklar sırayla gider. Şemaya uymayan cevap için en fazla 3 düzeltme turu, kesilen cevap için en fazla 2 devam turu yapılır. Model cevabındaki küçük JSON bozuklukları (dizgi içinde ham satır sonu, yorum, sondaki virgül, yarım kalmış son satır) kendiliğinden onarılır. Turlar bittiğinde cevap hâlâ kod kontrolünü geçmiyorsa blok düşürülmez: geçersiz kısımlar (blokta olmayan parça, kartta olmayan pin/net, bozuk sınır kaydı) atılır, kalan kabul edilir ve atılanlar `uncertainties` listesine "repaired_block" olarak yazılır. Blok yalnız cevap hiç ayrıştırılamazsa veya bağlantı kurulamazsa "başarısız" olur.
    - **Çapraz skorlama:** Her hakem diğer modellerin bloklarını model adını görmeden ("Aday A / Aday B") puanlar. Buna kodla hesaplanan doğrulama skoru eklenir.
    - **Birleştirme ve kart özeti:** Her bloğun en iyi versiyonu alınır, tutarlılık kontrol edilir ve özet yazılır.
 3. Ekranda model başına ilerleme çubukları, tahmini ve gerçek token kullanımı ile olay logu görünür. **İptal** düğmesi çalışmayı güvenli biçimde durdurur.
+4. **Bitenlerle bitir:** Bir model tüm bloklarını bitirdiğinde etkinleşir; bitmeyen modeller (süren çağrıları bitince) durdurulur.
+   - En az 2 model bitmişse skorlama, birleştirme, kart özeti ve test planı bu modellerle yapılır.
+   - Yalnız 1 model bitmişse çapraz skorlama yapılamaz; o modelin JSON'u (`model1.json` gibi) ve test planı yazılır, soru-cevap ekranı bu dosyayı kullanır.
+   - Durdurulan modellerin bitirdiği bloklar kayıtlıdır; **Başlat / devam et** ile kaldığı yerden sürdürülebilir.
 
 **Kaldığı yerden devam:** Her cevap çıktı klasöründeki `.pcb_run/` altına hemen kaydedilir. Uygulama kapanırsa ya da iptal edilirse **Başlat / devam et** düğmesi yalnız eksik ve başarısız blokları çalıştırır. Netlist, türler, raylar, bloklar, model adresi/adı veya istem sürümü değişirse eski kayıt kullanılmaz. **Baştan başlat** düğmesi onay aldıktan sonra bu girdiye ait kayıtlı ilerlemeyi silip her şeyi yeniden çalıştırır.
 

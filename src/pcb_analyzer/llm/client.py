@@ -95,25 +95,93 @@ _TRAILING_COMMA = re.compile(r",\s*([}\]])")
 
 
 def parse_json_response(text: str) -> dict:
-    """Model cevabından JSON nesnesi çıkarır: kod çiti, baştaki/sondaki metin ve sondaki virgüller onarılır."""
+    """Model cevabından JSON nesnesi çıkarır. Onarılanlar: kod çiti, baştaki/sondaki metin, dizgi içindeki
+    ham satır sonu/sekme, // ve /* */ yorumları, sondaki virgüller; son çare olarak yarım kalmış nesne
+    kapatılır (eksik içerik sonra kod kontrolünde yakalanır)."""
     if not text or not text.strip():
         raise JSONParseError("Cevap boş.")
     s = _FENCE.sub("", text.strip())
     try:
-        value = json.loads(s)
-    except json.JSONDecodeError:
+        value = json.loads(s, strict=False)
+    except json.JSONDecodeError as first:
         start = s.find("{")
-        end = s.rfind("}")
-        if start < 0 or end <= start:
+        if start < 0:
             raise JSONParseError("Cevapta JSON nesnesi bulunamadı.") from None
-        candidate = _TRAILING_COMMA.sub(r"\1", s[start:end + 1])
-        try:
-            value = json.loads(candidate)
-        except json.JSONDecodeError as exc:
-            raise JSONParseError(f"JSON ayrıştırılamadı: {exc.msg} (konum {exc.pos})") from None
+        value = None
+        error = first
+        end = s.rfind("}")
+        for candidate, close in ((s[start:end + 1] if end > start else None, False), (s[start:], True)):
+            if candidate is None:
+                continue
+            try:
+                value = json.loads(_repair_json(candidate, close), strict=False)
+                break
+            except json.JSONDecodeError as exc:
+                error = exc
+        if value is None:
+            raise JSONParseError(f"JSON ayrıştırılamadı: {error.msg} (konum {error.pos})") from None
     if not isinstance(value, dict):
         raise JSONParseError("Cevap bir JSON nesnesi değil.")
     return value
+
+
+_CONTROL_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def _repair_json(s: str, close: bool) -> str:
+    """Dizgi dışındaki yorumları ve sondaki virgülleri atar, dizgi içindeki kontrol karakterlerini kaçırır.
+    ``close``: metin yarıda kesildiyse açık dizgi/dizi/nesneleri kapatır."""
+    out: list[str] = []
+    stack: list[str] = []
+    in_str = esc = False
+    i, n = 0, len(s)
+    while i < n:
+        ch = s[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            elif ch < " ":
+                out.append(_CONTROL_ESCAPES.get(ch, " "))
+                i += 1
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "/" and s.startswith("//", i):
+            j = s.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        elif ch == "/" and s.startswith("/*", i):
+            j = s.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        elif ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]":
+            while out and out[-1] in " \t\r\n":
+                out.pop()
+            if out and out[-1] == ",":
+                out.pop()
+            if stack:
+                stack.pop()
+        out.append(ch)
+        i += 1
+    if close:
+        if in_str:
+            if esc:
+                out.pop()
+            out.append('"')
+        text = "".join(out).rstrip()
+        text = re.sub(r'(,|:)\s*$', "", text)            # yarım kalan "anahtar": veya virgül
+        text = re.sub(r',\s*"[^"]*"\s*$', "", text) if stack and stack[-1] == "}" else text
+        return text + "".join(reversed(stack))
+    return "".join(out)
 
 
 @dataclass

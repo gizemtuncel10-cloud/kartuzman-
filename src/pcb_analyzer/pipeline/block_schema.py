@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 from jsonschema import Draft7Validator
 
+from ..text import split_pin_ref
+
 CONFIDENCE = {"type": "string", "enum": ["low", "medium", "high"]}
 TEXT = {"type": "string", "minLength": 1}
 OPT_TEXT = {"type": ["string", "null"]}
@@ -158,14 +160,15 @@ class BlockContext:
     board_nets: set[str] = field(default_factory=set)
 
 
-_REF_SPLIT = re.compile(r"^([A-Za-z]+\d+[A-Za-z]*)\.(\S+)$")
-
-
 def _known_ref(ref: str, ctx: BlockContext) -> bool:
     if ref in ctx.board_refdes or ref in ctx.board_nets or ref in ctx.discrepancies:
         return True
-    m = _REF_SPLIT.match(ref)
-    return bool(m and m.group(1) in ctx.board_refdes)
+    return split_pin_ref(ref, ctx.board_refdes) is not None
+
+
+def _pin_ref_ok(p: str, ref: str, pins: set[str], ctx: BlockContext) -> bool:
+    split = split_pin_ref(p, ctx.board_refdes)
+    return bool(split) and (split[0] != ref or split[1] in pins)
 
 
 def check_block_response(resp: dict, ctx: BlockContext) -> list[str]:
@@ -236,8 +239,7 @@ def _component_detail_errors(c: dict, ctx: BlockContext) -> list[str]:
             errors.append(f"components/{ref}/pin_checks: {ref} has no pin '{chk['pin']}'")
     for lim in c.get("operating_limits", []):
         for p in lim.get("pins", []):
-            m = _REF_SPLIT.match(p)
-            if not m or m.group(1) not in ctx.board_refdes or (m.group(1) == ref and m.group(2) not in pins):
+            if not _pin_ref_ok(p, ref, pins, ctx):
                 errors.append(f"components/{ref}/operating_limits: pin '{p}' must be REFDES.PIN of an existing pin")
         lo, hi = lim.get("min"), lim.get("max")
         if isinstance(lo, (int, float)) and isinstance(hi, (int, float)) and lo > hi:
@@ -259,3 +261,126 @@ def check_component_batch(resp: dict, ctx: BlockContext) -> list[str]:
     if missing:
         errors.append(f"components: missing entries for {', '.join(missing)}")
     return errors
+
+
+# --- kurtarma: düzeltme turları bittiğinde bloğu düşürmek yerine geçersiz kısımları ayıkla ---------
+
+def _valid(item, schema) -> bool:
+    return isinstance(item, dict) and not any(Draft7Validator(schema).iter_errors(item))
+
+
+def _clean_component(c: dict, ctx: BlockContext, notes: list[str]) -> dict | None:
+    if not isinstance(c, dict) or c.get("refdes") not in ctx.components:
+        notes.append(f"blokta olmayan parça yorumu atıldı: {c.get('refdes') if isinstance(c, dict) else c!r}")
+        return None
+    c = dict(c)
+    ref = c["refdes"]
+    pins = ctx.pins.get(ref, set())
+    if not isinstance(c.get("key_specs"), dict):
+        c.pop("key_specs", None)
+    checks = [chk for chk in c.get("pin_checks") or [] if _valid(chk, PIN_CHECK) and str(chk["pin"]) in pins]
+    if len(checks) != len(c.get("pin_checks") or []):
+        notes.append(f"{ref}: geçersiz pin değerlendirmeleri atıldı")
+    c["pin_checks"] = checks
+    limits = []
+    for lim in c.get("operating_limits") or []:
+        if not _valid(lim, OPERATING_LIMIT):
+            notes.append(f"{ref}: biçimi bozuk çalışma sınırı atıldı")
+            continue
+        lim = dict(lim)
+        good = [p for p in lim.get("pins", []) if _pin_ref_ok(p, ref, pins, ctx)]
+        if len(good) != len(lim.get("pins", [])):
+            notes.append(f"{ref}: '{lim['parameter']}' sınırındaki geçersiz pin adları atıldı")
+        lim["pins"] = good
+        lo, hi = lim.get("min"), lim.get("max")
+        if isinstance(lo, (int, float)) and isinstance(hi, (int, float)) and lo > hi:
+            notes.append(f"{ref}: '{lim['parameter']}' sınırında min > max; sınır atıldı")
+            continue
+        limits.append(lim)
+    c["operating_limits"] = limits
+    for key in ("role", "expected_operation"):
+        if not isinstance(c.get(key), str) or not c[key].strip():
+            c[key] = None
+            notes.append(f"{ref}: '{key}' boş")
+    if c.get("confidence") not in ("low", "medium", "high"):
+        c["confidence"] = "low"
+    return c
+
+
+def repair_block_response(resp, ctx: BlockContext) -> tuple[dict, list[str]]:
+    """Kod kontrolünden geçemeyen cevabın geçerli kısımlarını tutar, geçersizleri atar. Hiçbir şey
+    uydurulmaz: eksik yorumlar boş kalır, eksik uyumsuzluk kararı karar yok olarak kalır (belirsizliklere girer)."""
+    notes: list[str] = []
+    resp = dict(resp) if isinstance(resp, dict) else {}
+    out = {"block_id": ctx.block_id}
+    for key in ("name", "function", "summary"):
+        out[key] = resp[key] if isinstance(resp.get(key), str) and resp[key].strip() else None
+    out["signal_flow"] = resp.get("signal_flow") if isinstance(resp.get("signal_flow"), str) else ""
+    claims = []
+    for cl in resp.get("claims") or []:
+        if not isinstance(cl, dict) or not isinstance(cl.get("text"), str):
+            continue
+        refs = [r for r in cl.get("refs") or [] if isinstance(r, str) and _known_ref(r, ctx)]
+        if not refs:
+            notes.append("kaynağı kartta olmayan iddia atıldı")
+            continue
+        cl = {**cl, "refs": refs}
+        if cl.get("basis") not in ("netlist", "datasheet", "inferred"):
+            cl["basis"] = "inferred"
+        if cl.get("confidence") not in ("low", "medium", "high"):
+            cl["confidence"] = "low"
+        claims.append(cl)
+    out["claims"] = claims
+    comps, seen = [], set()
+    for c in resp.get("components") or []:
+        cc = _clean_component(c, ctx, notes)
+        if cc and cc["refdes"] not in seen:
+            seen.add(cc["refdes"])
+            comps.append(cc)
+    missing = sorted(ctx.required_components - seen)
+    if missing:
+        notes.append("yorumu yazılmayan parçalar: " + ", ".join(missing))
+    out["components"] = comps
+    pfs = []
+    for p in resp.get("pin_functions") or []:
+        if _valid(p, PIN_FUNCTION) and p["refdes"] in ctx.components and str(p["pin"]) in ctx.pins.get(p["refdes"], set()):
+            if p.get("discrepancy_id") and p["discrepancy_id"] not in ctx.discrepancies:
+                p = {**p, "discrepancy_id": None}
+            pfs.append(p)
+    out["pin_functions"] = pfs
+    decisions, decided = [], set()
+    for d in resp.get("discrepancy_decisions") or []:
+        if _valid(d, DECISION) and d["id"] in ctx.discrepancies and d["id"] not in decided:
+            decided.add(d["id"])
+            decisions.append(d)
+    undecided = sorted(set(ctx.discrepancies) - decided)
+    if undecided:
+        notes.append("karar verilmeyen uyumsuzluklar: " + ", ".join(undecided))
+    out["discrepancy_decisions"] = decisions
+    tk_in = resp.get("test_knowledge") if isinstance(resp.get("test_knowledge"), dict) else {}
+    tk = {}
+    for key, schema in TEST_KNOWLEDGE["properties"].items():
+        items = [i for i in tk_in.get(key) or [] if _valid(i, schema["items"])]
+        if key == "dnp_impact":
+            items = [i for i in items if i["refdes"] in ctx.dnp_refs]
+        if key in ("expected_measurements", "inaccessible_critical_nets"):
+            items = [i for i in items if i["net"] in ctx.board_nets]
+        if len(items) != len(tk_in.get(key) or []):
+            notes.append(f"test bilgisi ({key}) içindeki geçersiz kayıtlar atıldı")
+        tk[key] = items
+    out["test_knowledge"] = tk
+    return out, notes
+
+
+def repair_component_batch(resp, ctx: BlockContext) -> tuple[dict, list[str]]:
+    notes: list[str] = []
+    comps, seen = [], set()
+    for c in (resp.get("components") if isinstance(resp, dict) else None) or []:
+        cc = _clean_component(c, ctx, notes)
+        if cc and cc["refdes"] in ctx.required_components and cc["refdes"] not in seen:
+            seen.add(cc["refdes"])
+            comps.append(cc)
+    missing = sorted(ctx.required_components - seen)
+    if missing:
+        notes.append("yorumu yazılmayan parçalar: " + ", ".join(missing))
+    return {"components": comps}, notes
