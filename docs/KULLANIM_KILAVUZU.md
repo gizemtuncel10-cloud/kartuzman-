@@ -43,6 +43,10 @@ python -m pcb_analyzer  # aynı şey
 
 ---
 
+## Görünüm
+
+Uygulama varsayılan olarak koyu temayla açılır. Sol alttaki **Açık tema / Koyu tema** düğmesi temayı değiştirir; seçim hatırlanır (yalnız görünüm tercihi saklanır, kart verisi değil). Ana eylem düğmeleri (Yükle, Rayları onayla, Başlat, Sor, Kaydet, İleri) renkli, geri alınamaz eylemler (Çalışma kayıtlarını sil) kırmızı çerçevelidir.
+
 ## 2. Ayarlar (1. ekran)
 
 ![Ayarlar](screenshots/1_ayarlar.png)

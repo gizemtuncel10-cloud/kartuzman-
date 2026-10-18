@@ -15,6 +15,7 @@ from ...rails import (
     RailCandidate, detect_rails, diff_rails, manual_candidate, verified_rails,
 )
 from ..state import AppState
+from .. import theme
 from ..widgets import PageHeader
 from ..workers import BackgroundTask
 
@@ -142,7 +143,7 @@ class RailTable(QTableWidget):
         lines = ([WARNING_MARK + cand.warning] if cand.warning else []) + ([cand.model_note] if cand.model_note else [])
         warn = _ro_item("\n".join(lines), "\n".join(lines) or None)
         if cand.warning:
-            warn.setForeground(Qt.darkRed)
+            warn.setForeground(theme.qcolor("danger"))
         self.setItem(row, COL_WARN, warn)
 
     def _row_of(self, cand: RailCandidate) -> int:
@@ -171,7 +172,7 @@ class RailTable(QTableWidget):
             cand.checked = item.checkState() == Qt.Checked
         elif item.column() == COL_VOLT:
             ok, value = parse_voltage_text(item.text())
-            item.setBackground(Qt.transparent if ok else Qt.red)
+            item.setBackground(Qt.transparent if ok else _bad_bg())
             if ok:
                 cand.nominal_voltage = value
         else:
@@ -244,7 +245,7 @@ class RailsPage(QWidget):
         self.redetect.setToolTip("Ayarlardaki desen ve eşiklerle listeyi baştan oluşturur; yaptığınız değişiklikler silinir.")
         self.redetect.clicked.connect(self.refresh)
         self.status = QLabel()
-        self.confirm = QPushButton("Rayları onayla")
+        self.confirm = theme.mark(QPushButton("Rayları onayla"))
         self.confirm.clicked.connect(self.confirm_rails)
         buttons.addWidget(self.add_net)
         buttons.addWidget(self.redetect)
@@ -400,6 +401,12 @@ class RailsPage(QWidget):
         return True
 
     def _set_status(self, text: str, ok: bool | None) -> None:
-        color = {True: "#2e7d32", False: "#c62828", None: ""}[ok]
+        color = {True: theme.color("success"), False: theme.color("danger"), None: ""}[ok]
         self.status.setStyleSheet(f"color: {color};" if color else "")
         self.status.setText(text)
+
+
+def _bad_bg():
+    c = theme.qcolor("danger")
+    c.setAlpha(90)
+    return c

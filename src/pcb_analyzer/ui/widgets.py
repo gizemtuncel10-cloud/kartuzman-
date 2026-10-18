@@ -9,16 +9,18 @@ class PageHeader(QWidget):
     def __init__(self, title: str, description: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 8)
+        layout.setContentsMargins(4, 4, 4, 12)
+        layout.setSpacing(6)
         title_label = QLabel(title)
-        font = title_label.font()
-        font.setPointSizeF(font.pointSizeF() * 1.4)
-        font.setBold(True)
-        title_label.setFont(font)
+        title_label.setObjectName("pageTitle")
+        accent = QFrame()
+        accent.setObjectName("pageAccent")
+        accent.setFixedSize(56, 3)
         desc_label = QLabel(description)
         desc_label.setWordWrap(True)
         desc_label.setObjectName("pageDescription")
         layout.addWidget(title_label)
+        layout.addWidget(accent)
         layout.addWidget(desc_label)
 
 
@@ -42,11 +44,3 @@ def summary_label(text: str = "-") -> QLabel:
     label.setTextInteractionFlags(Qt.TextSelectableByMouse)
     return label
 
-
-APP_STYLE = """
-#stageNotice { background: palette(alternate-base); border: 1px solid #c9a227; border-radius: 4px; }
-#pageDescription { color: palette(placeholder-text); }
-#stepList::item { padding: 8px 6px; }
-#statusOk { color: #2e7d32; }
-#statusError { color: #c62828; }
-"""

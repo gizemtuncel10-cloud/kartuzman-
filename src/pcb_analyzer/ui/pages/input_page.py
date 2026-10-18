@@ -14,6 +14,7 @@ from ...config import AppConfig, save_config
 from ...loading import LoadedBoard, load_board
 from ...netlist.classify import CATEGORY_LABELS
 from ..state import AppState
+from .. import theme
 from ..widgets import PageHeader, summary_label
 from ..workers import BackgroundTask
 
@@ -65,7 +66,7 @@ class InputPage(QWidget):
         form.addRow("Datasheet klasörü", self._with_browse(self.datasheet_dir, self._browse_datasheets))
         form.addRow("Çıktı klasörü", self._with_browse(self.output_dir, self._browse_output))
         load_row = QHBoxLayout()
-        self.load_button = QPushButton("Yükle ve kontrol et")
+        self.load_button = theme.mark(QPushButton("Yükle ve kontrol et"))
         self.load_button.clicked.connect(self.start_load)
         self.load_status = QLabel()
         load_row.addWidget(self.load_button)
@@ -258,7 +259,7 @@ class InputPage(QWidget):
         self._status(f"Yüklenemedi: {message}", ok=False)
 
     def _status(self, text: str, ok: bool) -> None:
-        self.load_status.setStyleSheet("" if ok else "color: #c62828;")
+        self.load_status.setStyleSheet("" if ok else f"color: {theme.color('danger')};")
         self.load_status.setText(text)
 
     # --- gösterim ---

@@ -1,9 +1,10 @@
 """Ana pencere: soldaki adım listesi ve adım adım ilerleyen ekranlar (SPEC 9)."""
 from __future__ import annotations
 
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QHBoxLayout, QListWidget, QMainWindow, QPushButton, QSplitter, QStackedWidget, QVBoxLayout,
-    QWidget,
+    QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow, QPushButton, QStackedWidget,
+    QVBoxLayout, QWidget,
 )
 
 from .. import __version__
@@ -16,7 +17,7 @@ from .pages.results_page import ResultsPage
 from .pages.run_page import RunPage
 from .pages.settings_page import SettingsPage
 from .state import AppState
-from .widgets import APP_STYLE
+from . import theme
 
 STEP_TITLES = [
     "1. Ayarlar",
@@ -35,8 +36,9 @@ class MainWindow(QMainWindow):
         self.config = config
         self.state = AppState()
         self.setWindowTitle(f"PCB Kart Analizi {__version__}")
-        self.resize(1200, 800)
-        self.setStyleSheet(APP_STYLE)
+        self.resize(1280, 820)
+        theme.apply_theme()
+        self.setWindowIcon(theme.app_icon())
 
         self.settings_page = SettingsPage(config)
         self.input_page = InputPage(config, self.state)
@@ -52,15 +54,19 @@ class MainWindow(QMainWindow):
 
         self.step_list = QListWidget()
         self.step_list.setObjectName("stepList")
-        self.step_list.addItems(STEP_TITLES)
-        self.step_list.setMaximumWidth(220)
+        for title in STEP_TITLES:
+            item = QListWidgetItem(title)
+            item.setSizeHint(QSize(0, 42))
+            self.step_list.addItem(item)
+        self.step_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        sidebar = self._sidebar()
 
         self.stack = QStackedWidget()
         for page in self.pages:
             self.stack.addWidget(page)
 
         self.back_button = QPushButton("← Geri")
-        self.next_button = QPushButton("İleri →")
+        self.next_button = theme.mark(QPushButton("İleri →"))
         self.back_button.clicked.connect(lambda: self.go_to(self.stack.currentIndex() - 1))
         self.next_button.clicked.connect(lambda: self.go_to(self.stack.currentIndex() + 1))
         nav = QHBoxLayout()
@@ -70,19 +76,73 @@ class MainWindow(QMainWindow):
 
         right = QWidget()
         right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(24, 18, 24, 14)
         right_layout.addWidget(self.stack, 1)
         right_layout.addLayout(nav)
 
-        splitter = QSplitter()
-        splitter.addWidget(self.step_list)
-        splitter.addWidget(right)
-        splitter.setStretchFactor(1, 1)
-        self.setCentralWidget(splitter)
+        central = QWidget()
+        row = QHBoxLayout(central)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(sidebar)
+        row.addWidget(right, 1)
+        self.setCentralWidget(central)
 
         self.step_list.currentRowChanged.connect(self._on_step_changed)
         self.settings_page.config_saved.connect(self._on_config_saved)
         self.step_list.setCurrentRow(0)
         self.statusBar().showMessage("Hazır. Veri yalnızca ayarlarda girilen şirket içi API'lere gönderilir.")
+
+    def _sidebar(self) -> QWidget:
+        side = QWidget()
+        side.setObjectName("sidebar")
+        side.setAttribute(Qt.WA_StyledBackground, True)
+        side.setFixedWidth(250)
+        lay = QVBoxLayout(side)
+        lay.setContentsMargins(14, 20, 14, 14)
+        lay.setSpacing(4)
+        brand = QHBoxLayout()
+        mark = QLabel()
+        mark.setObjectName("brandMark")
+        mark.setPixmap(theme.app_icon().pixmap(40, 40))
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        title = QLabel("PCB Kart Analizi")
+        title.setObjectName("brandTitle")
+        sub = QLabel("YAPAY ZEKÂ DESTEKLİ")
+        sub.setObjectName("brandSub")
+        names.addWidget(title)
+        names.addWidget(sub)
+        brand.addWidget(mark)
+        brand.addSpacing(6)
+        brand.addLayout(names, 1)
+        lay.addLayout(brand)
+        lay.addSpacing(18)
+        lay.addWidget(self.step_list, 1)
+        self.theme_button = QPushButton()
+        self.theme_button.setToolTip("Koyu / açık tema")
+        self.theme_button.clicked.connect(self.toggle_theme)
+        self._update_theme_button()
+        lay.addWidget(self.theme_button)
+        footer = QLabel(f"🔒 Veri yalnız şirket içi API'lere gider\nSürüm {__version__}")
+        footer.setObjectName("sidebarFooter")
+        footer.setWordWrap(True)
+        lay.addSpacing(6)
+        lay.addWidget(footer)
+        return side
+
+    def _update_theme_button(self) -> None:
+        self.theme_button.setText("☀  Açık tema" if theme.mode() == "dark" else "☾  Koyu tema")
+
+    def toggle_theme(self) -> None:
+        new = "light" if theme.mode() == "dark" else "dark"
+        theme.save_mode(new)
+        theme.apply_theme(value=new)
+        self._update_theme_button()
+        for page in self.pages:
+            refresh = getattr(page, "on_theme_changed", None)
+            if refresh:
+                refresh()
 
     def go_to(self, index: int) -> None:
         if 0 <= index < len(self.pages):

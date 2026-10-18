@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from ... import keystore
 from ...config import AppConfig, ModelConfig, Patterns, ScoreWeights, save_config, validate_patterns
+from .. import theme
 from ..widgets import PageHeader
 
 SSL_LABELS = {"on": "Açık", "off": "Kapalı", "custom_ca": "Özel CA dosyası"}
@@ -219,12 +220,12 @@ class ModelForm(QWidget):
                  "JSON modu destekleniyor" if info["json_mode"] else "JSON modu yok, istem içi talimat kullanılacak"]
         if not info["json_ok"]:
             notes.append("Uyarı: model istenen JSON'u döndürmedi")
-        self.test_result.setStyleSheet("color: #2e7d32;" if info["json_ok"] else "color: #b26a00;")
+        self.test_result.setStyleSheet(f"color: {theme.color('success' if info['json_ok'] else 'warning')};")
         self.test_result.setText("\n".join(notes))
 
     def _on_test_failed(self, message: str) -> None:
         self.test_button.setEnabled(True)
-        self.test_result.setStyleSheet("color: #c62828;")
+        self.test_result.setStyleSheet(f"color: {theme.color('danger')};")
         self.test_result.setText(f"Bağlantı başarısız: {message.split(': ', 1)[-1]}")
 
     def save_key_if_entered(self) -> str | None:
@@ -282,7 +283,7 @@ class SettingsPage(QWidget):
 
         bottom = QHBoxLayout()
         self.status = QLabel()
-        save = QPushButton("Kaydet")
+        save = theme.mark(QPushButton("Kaydet"))
         save.setDefault(True)
         save.clicked.connect(self.save)
         reset = QPushButton("Kaydedilen değerlere dön")

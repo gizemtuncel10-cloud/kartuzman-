@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from ...config import AppConfig
 from ..state import AppState
+from .. import theme
 from ..widgets import PageHeader, summary_label
 from ..workers import BackgroundTask
 
@@ -92,11 +93,11 @@ class ResultsPage(QWidget):
 
         buttons = QHBoxLayout()
         self.action_status = QLabel()
-        self.clear_cache = QPushButton("Çalışma kayıtlarını sil")
+        self.clear_cache = theme.mark(QPushButton("Çalışma kayıtlarını sil"), "danger")
         self.clear_cache.setToolTip("Çıktı klasöründeki .pcb_run klasörünü (ilerleme kaydı ve modellerin ham "
                                     "cevapları) siler. Çıktı JSON'ları ve loglar kalır.")
         self.open_folder = QPushButton("Çıktı klasörünü aç")
-        self.export_button = QPushButton("Dışa aktar…")
+        self.export_button = theme.mark(QPushButton("Dışa aktar…"))
         self.export_button.setToolTip("Dosyalar: " + ", ".join(OUTPUT_FILES) + ". Ham cevaplar kopyalanmaz.")
         self.clear_cache.clicked.connect(self.clear_run_cache)
         self.open_folder.clicked.connect(self.open_output_folder)
@@ -151,7 +152,7 @@ class ResultsPage(QWidget):
             for col, value in enumerate(cells):
                 item = QTableWidgetItem(value)
                 if b["disputed"] and col == len(cells) - 1:
-                    item.setForeground(Qt.darkRed)
+                    item.setForeground(theme.qcolor("danger"))
                 if col > 0 and col <= len(models) and models[col - 1] == b["winner"]:
                     font = item.font()
                     font.setBold(True)
@@ -184,7 +185,7 @@ class ResultsPage(QWidget):
             for c, key in enumerate(PLAN_COLUMNS):
                 item = QTableWidgetItem(_cell_text(row, key, False))
                 if key == "access" and row.get("access") == "none":
-                    item.setForeground(Qt.darkRed)
+                    item.setForeground(theme.qcolor("danger"))
                 self.plan_table.setItem(r, c, item)
         self.plan_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.plan_table.horizontalHeader().setStretchLastSection(True)

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 from ...chat import BoardKnowledge, ChatSession, ChatTurn, load_board_info
 from ...config import AppConfig
 from ..state import AppState
+from .. import theme
 from ..widgets import PageHeader
 from ..workers import BackgroundTask
 
@@ -66,7 +67,7 @@ class ChatPage(QWidget):
         self.input = QLineEdit()
         self.input.setPlaceholderText(EXAMPLES)
         self.input.returnPressed.connect(self.ask)
-        self.ask_button = QPushButton("Sor")
+        self.ask_button = theme.mark(QPushButton("Sor"))
         self.ask_button.clicked.connect(self.ask)
         ask_row.addWidget(self.input, 1)
         ask_row.addWidget(self.ask_button)
@@ -199,34 +200,39 @@ class ChatPage(QWidget):
         self.clear_button.setEnabled(ready and has_turns)
         self.save_button.setEnabled(has_turns)
 
+    def on_theme_changed(self) -> None:
+        self._render()
+
     def _render(self) -> None:
         self._update_buttons()
         if self.session is None:
-            self.view.setHtml("<p style='color:#666'>Önce bir analiz gerekiyor: 5. adımı çalıştırın ya da "
+            self.view.setHtml(f"<p style='color:{theme.color("muted")}'>Önce bir analiz gerekiyor: 5. adımı çalıştırın ya da "
                               "<b>Analiz dosyası aç…</b> ile daha önce üretilmiş <code>merged_best.json</code> "
                               "dosyasını seçin.</p>")
             return
         parts = []
         if not self.session.turns and not self._pending:
-            parts.append(f"<p style='color:#666'>{html.escape(EXAMPLES)}</p>")
+            parts.append(f"<p style='color:{theme.color("muted")}'>{html.escape(EXAMPLES)}</p>")
         for t in self.session.turns:
             parts.append(_bubble_question(t.question))
             parts.append(f"<div style='margin:4px 0 2px 0'>{_markdown_html(t.answer)}</div>")
             for w in t.warnings:
-                parts.append(f"<p style='color:#b35c00;margin:2px 0'>⚠ {html.escape(w)}</p>")
-            parts.append(f"<p style='color:#888;font-size:small;margin:0 0 10px 0'>Kullanılan veri: "
-                         f"{html.escape(t.mentions.describe())}</p><hr>")
+                parts.append(f"<p style='color:{theme.color("warning")};margin:2px 0'>⚠ {html.escape(w)}</p>")
+            parts.append(f"<p style='color:{theme.color("faint")};font-size:small;margin:0 0 10px 0'>Kullanılan veri: "
+                         f"{html.escape(t.mentions.describe())}</p>")
         if self._pending:
             parts.append(_bubble_question(self._pending))
-            parts.append("<p style='color:#888'>…</p>")
+            parts.append(f"<p style='color:{theme.color("accent_text")}'>Yapay zekâ yanıtlıyor…</p>")
         self.view.setHtml("".join(parts))
         bar = self.view.verticalScrollBar()
         bar.setValue(bar.maximum())
 
 
 def _bubble_question(text: str) -> str:
-    return (f"<p style='background:#eef3fb;padding:6px;margin:8px 0 2px 0'><b>Soru:</b> "
-            f"{html.escape(text)}</p>")
+    return (f"<table width='100%' cellpadding='8' style='margin:10px 0 4px 0'><tr><td "
+            f"style='background:{theme.color("question_bg")};border-left:3px solid {theme.color("accent")}'>"
+            f"<b style='color:{theme.color("accent_text")}'>Soru</b><br>"
+            f"{html.escape(text)}</td></tr></table>")
 
 
 def _markdown_html(text: str) -> str:

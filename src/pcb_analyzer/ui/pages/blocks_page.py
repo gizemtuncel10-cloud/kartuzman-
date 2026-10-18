@@ -15,6 +15,7 @@ from ...discrepancy import find_discrepancies
 from ...netlist.classify import CATEGORY_LABELS
 from ...tokens import block_budget
 from ..state import AppState
+from .. import theme
 from ..widgets import PageHeader, summary_label
 from ..workers import BackgroundTask
 
@@ -191,7 +192,7 @@ class BlocksPage(QWidget):
             ])
             item.setData(0, Qt.UserRole, block.block_id)
             if block.warnings:
-                item.setForeground(8, Qt.darkRed)
+                item.setForeground(8, theme.qcolor("danger"))
             for refdes in block.components:
                 comp = board.netlist.components[refdes]
                 desc = (comp.value or comp.mpn) if board.category(refdes) == "passive" else (comp.mpn or comp.type)

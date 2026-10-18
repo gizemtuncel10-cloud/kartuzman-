@@ -16,6 +16,7 @@ from ...pipeline.judge import ScoringRun
 from ...pipeline.produce import ProductionRun, write_outputs
 from ...pipeline.scoring_log import build_scoring_log, write_scoring_log
 from ..state import AppState
+from .. import theme
 from ..widgets import PageHeader
 from ..workers import BackgroundTask
 
@@ -89,12 +90,13 @@ class RunPage(QWidget):
         layout.addWidget(self.token_table)
 
         self.log_view = QPlainTextEdit()
+        self.log_view.setFont(theme.mono_font())
         self.log_view.setReadOnly(True)
         self.log_view.setPlaceholderText("Çalışma günlüğü burada görünecek.")
         layout.addWidget(self.log_view, 1)
 
         buttons = QHBoxLayout()
-        self.start_button = QPushButton("Başlat / devam et")
+        self.start_button = theme.mark(QPushButton("Başlat / devam et"))
         self.restart_button = QPushButton("Baştan başlat")
         self.cancel_button = QPushButton("İptal")
         self.start_button.clicked.connect(lambda: self.start(restart=False))

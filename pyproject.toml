@@ -28,7 +28,7 @@ pcb-analyzer-cli = "pcb_analyzer.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-pcb_analyzer = ["schema/*.json"]
+pcb_analyzer = ["schema/*.json", "ui/assets/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
