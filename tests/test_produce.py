@@ -204,3 +204,30 @@ def test_small_output_limit_splits_passives(tmp_path):
     doc = json.loads(outputs["model1"]["path"].read_text(encoding="utf-8"))
     c1 = next(c for c in doc["components"] if c["refdes"] == "C1")
     assert c1["role"] == "pasif"
+
+
+def test_timed_out_block_is_retried_with_smaller_answers(tmp_path):
+    """Zaman aşımına düşen blok, çıktı bütçesi yarıya indirilerek (pasifler ayrı gruplarda) bir kez yeniden denenir."""
+    with MockLLMServer(responder=responder) as srv:
+        cfg = config_for(srv.url)
+        state = {"failed": False}
+
+        def factory(m):
+            real = make_client(m, cfg, api_key=None)
+            original = real.chat
+
+            def chat(messages, **kw):
+                if m.model_id == "model1" and not state["failed"]:
+                    state["failed"] = True
+                    raise LLMError("Zaman aşımı: 300 sn boyunca cevap akışı durdu.", timeout=True)
+                return original(messages, **kw)
+            real.chat = chat
+            return real
+
+        board, rails, blocks, found = prepare()
+        run = ProductionRun(board, rails, blocks, found, cfg, ["model1", "model2"], tmp_path, factory)
+        results = run.run()
+    first = results["model1"]["blocks"][blocks.blocks[0].block_id]
+    assert first["status"] == "ok" and first["split_retry"] is True
+    assert "zaman aşımı" in first["errors"][0][0]
+    assert all(r["status"] == "ok" for r in results["model1"]["blocks"].values())

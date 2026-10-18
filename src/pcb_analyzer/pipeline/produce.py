@@ -310,8 +310,27 @@ class ProductionRun:
                 len(block_records) == total}
 
     def _produce_block(self, client, model: ModelConfig, block, calibrator, on_call, token) -> dict:
+        record = self._produce_block_once(client, model, block, calibrator, on_call, token, model.max_output_tokens)
+        if record.get("timed_out") and not (token is not None and token.cancelled):
+            # Zaman aşımı: aynı bloğu daha küçük cevaplarla (pasifler ayrı gruplarda) bir kez daha dene.
+            smaller = max(1024, model.max_output_tokens // 2)
+            if smaller < model.max_output_tokens:
+                first_error = record["error"]
+                retry = self._produce_block_once(client, model, block, calibrator, on_call, token, smaller)
+                for key in ("attempts", "corrections", "continuations", "prompt_tokens", "completion_tokens"):
+                    retry[key] += record[key]
+                retry["raw"] = record["raw"] + retry["raw"]
+                retry["errors"] = record["errors"] + [[f"zaman aşımı, küçük parçalarla yeniden denendi: {first_error}"]] \
+                    + retry["errors"]
+                retry["split_retry"] = True
+                record = retry
+        record.pop("timed_out", None)
+        return record
+
+    def _produce_block_once(self, client, model: ModelConfig, block, calibrator, on_call, token,
+                            output_budget: int) -> dict:
         payload = self.block_input(block)
-        required, optional, batches = self.plan_components(block, model.max_output_tokens)
+        required, optional, batches = self.plan_components(block, output_budget)
         dnp = [dnp_entry(self.board, r) for r in self.dnp_by_block.get(block.block_id, [])]
         max_corr = self.config.thresholds.max_correction_rounds
         record = {"status": "ok", "block_id": block.block_id, "attempts": 0, "corrections": 0,
@@ -341,8 +360,9 @@ class ProductionRun:
         except CallFailed as exc:
             merge(exc.record)
             record.update(status="failed", error=str(exc))
+            record["timed_out"] = isinstance(exc.__cause__, LLMError) and exc.__cause__.timeout
         except LLMError as exc:
-            record.update(status="failed", error=str(exc))
+            record.update(status="failed", error=str(exc), timed_out=exc.timeout)
         record["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         return record
 

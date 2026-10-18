@@ -24,7 +24,7 @@ class ModelConfig:
     display_name: str = "model1"
     api_url: str = ""
     model_name: str = ""
-    timeout_s: float = 120.0
+    timeout_s: float = 300.0         # akışlı cevapta: iki parça arasında en uzun sessizlik
     context_window: int = 128_000
     max_output_tokens: int = 8_192
     input_budget_ratio: float = 0.55
@@ -37,6 +37,7 @@ class ModelConfig:
     role_summarizer: bool = False
     max_retries: int = 3
     requests_per_minute: int = 0  # 0 = sınırsız
+    stream: bool = True           # cevabı akışlı (SSE) al: uzun cevaplar zaman aşımına düşmez
 
 
 @dataclass
@@ -148,6 +149,9 @@ class AppConfig:
             _dataclass_from(ModelConfig, models_by_id.get(mid, {}), ModelConfig(model_id=mid, display_name=mid))
             for mid in MODEL_IDS
         ]
+        for m in cfg.models:
+            if m.timeout_s == _LEGACY_TIMEOUT_S:      # eski varsayılan, kullanıcı değiştirmemiş
+                m.timeout_s = ModelConfig.timeout_s
         cfg.thresholds = _dataclass_from(Thresholds, data.get("thresholds", {}), Thresholds())
         cfg.weights = _dataclass_from(ScoreWeights, data.get("weights", {}), ScoreWeights())
         cfg.patterns = _dataclass_from(Patterns, data.get("patterns", {}), Patterns())
@@ -157,6 +161,8 @@ class AppConfig:
                 setattr(cfg, name, data[name])
         return cfg
 
+
+_LEGACY_TIMEOUT_S = 120.0
 
 # Önceki sürümlerin varsayılan desenleri. Kayıtlı ayardaki liste bunlarla aynıysa kullanıcı
 # değiştirmemiş demektir; yeni varsayılan kullanılır (değiştirilmiş listelere dokunulmaz).

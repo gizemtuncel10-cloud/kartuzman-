@@ -11,6 +11,11 @@ Senaryo, istekteki ``model`` adıyla seçilir:
   no_json_mode    : response_format gelirse 400 döner
   no_usage        : usage alanı yok
   not_openai      : choices alanı yok
+  no_stream       : istekte stream varsa 400 döner (akış desteklemeyen sunucu)
+  no_stream_usage : stream_options gelirse 400 döner
+  stream_ignored  : stream istense de düz JSON döner
+  slow_stream     : akışta her parçadan önce ``chunk_delay`` bekler (toplam süre uzun, parça arası kısa)
+İstekte ``stream: true`` varsa cevap OpenAI biçiminde SSE parçaları olarak gönderilir.
 API anahtarı ``required_key`` ile verilirse yanlış anahtar 401 alır.
 """
 from __future__ import annotations
@@ -25,7 +30,8 @@ from typing import Callable
 class MockLLMServer:
     def __init__(self, responder: Callable[[list[dict], str], dict | str] | None = None,
                  required_key: str | None = None, slow_seconds: float = 2.0,
-                 usage: tuple[int, int] = (120, 30)) -> None:
+                 usage: tuple[int, int] = (120, 30), chunk_delay: float = 0.0) -> None:
+        self.chunk_delay = chunk_delay
         self.responder = responder or (lambda messages, model: {"ok": True})
         self.required_key = required_key
         self.slow_seconds = slow_seconds
@@ -48,6 +54,10 @@ class MockLLMServer:
                     server._counts[model] = server._counts.get(model, 0) + 1
                     count = server._counts[model]
                 status, payload = server.handle(self.path, body, self.headers, model, count)
+                if (status == 200 and body.get("stream") and isinstance(payload, dict) and "choices" in payload
+                        and model != "stream_ignored"):
+                    server.send_stream(self, payload, body, model)
+                    return
                 data = payload.encode() if isinstance(payload, str) else json.dumps(payload).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -73,6 +83,33 @@ class MockLLMServer:
         self.httpd.shutdown()
         self.httpd.server_close()
 
+    def send_stream(self, handler, payload: dict, body: dict, model: str) -> None:
+        choice = payload["choices"][0]
+        content = choice["message"]["content"]
+        size = max(1, len(content) // 5)
+        pieces = [content[i:i + size] for i in range(0, len(content), size)] or [""]
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/event-stream")
+        handler.end_headers()
+
+        def send(obj):
+            handler.wfile.write(f"data: {obj if isinstance(obj, str) else json.dumps(obj)}\n\n".encode())
+            handler.wfile.flush()
+
+        try:
+            base = {"id": "mock", "object": "chat.completion.chunk", "model": payload["model"]}
+            send({**base, "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]})
+            for piece in pieces:
+                if model == "slow_stream":
+                    time.sleep(self.chunk_delay)
+                send({**base, "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}]})
+            send({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": choice["finish_reason"]}]})
+            if "usage" in payload and (body.get("stream_options") or {}).get("include_usage"):
+                send({**base, "choices": [], "usage": payload["usage"]})
+            send("[DONE]")
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def _completion(self, content: str, model: str, finish: str = "stop", usage: bool = True) -> dict:
         out = {"id": "mock", "object": "chat.completion", "model": f"mock-{model}",
                "choices": [{"index": 0, "message": {"role": "assistant", "content": content},
@@ -88,6 +125,10 @@ class MockLLMServer:
         if self.required_key and headers.get("Authorization") != f"Bearer {self.required_key}":
             return 401, {"error": {"message": "invalid api key"}}
         messages = body.get("messages", [])
+        if model == "no_stream" and body.get("stream"):
+            return 400, {"error": {"message": "stream is not supported"}}
+        if model == "no_stream_usage" and "stream_options" in body:
+            return 400, {"error": {"message": "unknown field stream_options"}}
         if model == "no_json_mode" and "response_format" in body:
             return 400, {"error": {"message": "response_format is not supported"}}
         if model == "error_once" and count == 1:

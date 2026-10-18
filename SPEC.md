@@ -340,7 +340,8 @@ Uygulama notları (Aşama 6):
 - Yeniden deneme yalnız bağlantı hatası, zaman aşımı, 429 ve 5xx için (üstel bekleme). 401/403/404 hemen raporlanır.
 - `response_format` 400 ile reddedilirse o model için kapatılır; cevap ayrıştırıcısı kod çiti, baştaki/sondaki metin ve sondaki virgülleri onarır.
 - `httpx` sistem proxy ayarlarını kullanmaz (`trust_env=False`); veri yalnızca girilen adrese gider.
-- "Bağlantıyı test et" formdaki kaydedilmemiş değerlerle çalışır; süre, `usage` ve JSON modu desteğini gösterir.
+- "Bağlantıyı test et" formdaki kaydedilmemiş değerlerle çalışır; süre, `usage`, JSON modu ve akış desteğini gösterir.
+- **Akışlı cevap (2026-10-18, kullanıcı bildirimi: bloklar zaman aşımıyla başarısız):** varsayılan `stream: true` (+ `stream_options.include_usage`); zaman aşımı iki SSE parçası arasındaki en uzun sessizliktir (varsayılan 300 sn; kayıtlı eski varsayılan 120 sn yüklemede 300'e yükseltilir). Sunucu `stream`/`stream_options`'ı 400 ile reddederse o model için kapatılır; akış istense de düz JSON dönen sunucu desteklenir. Zaman aşımı en fazla bir kez yinelenir. Bloğu zaman aşımına düşen model, bloğu çıktı bütçesi yarıya inmiş planla (pasifler ayrı gruplarda) bir kez daha dener (`split_retry`).
 
 ---
 

@@ -4,7 +4,11 @@
 - Adres biçimleri: ``https://host`` -> ``/v1/chat/completions`` eklenir; ``https://host/v1`` ->
   ``/chat/completions`` eklenir; tam ``.../chat/completions`` adresi olduğu gibi kullanılır.
 - SSL: açık / kapalı / özel CA dosyası. Zaman aşımı ayarlı.
-- Yeniden deneme: bağlantı hatası, zaman aşımı, 429 ve 5xx için üstel bekleme ile.
+- Akışlı cevap (``stream: true``, SSE): varsayılan. Zaman aşımı iki parça arasındaki en uzun
+  sessizliktir; model yazmaya devam ettikçe uzun cevaplar kesilmez. Sunucu akışı reddederse (400)
+  bu model için kapatılır; akış yerine düz JSON dönen sunucu da desteklenir.
+- Yeniden deneme: bağlantı hatası, 429 ve 5xx için üstel bekleme ile; zaman aşımında en fazla bir kez
+  (aynı uzun isteği defalarca beklememek için).
 - JSON modu: ``response_format: {"type": "json_object"}`` gönderilir; sunucu 400 ile reddederse
   bu model için kapatılır ve istem içi "yalnızca JSON" talimatına güvenilir.
 - Hız sınırı: dakikadaki istek sayısı (0 = sınırsız).
@@ -30,10 +34,12 @@ log = logging.getLogger(__name__)
 class LLMError(RuntimeError):
     """Türkçe, kullanıcıya gösterilebilir hata."""
 
-    def __init__(self, message: str, status: int | None = None, retryable: bool = False) -> None:
+    def __init__(self, message: str, status: int | None = None, retryable: bool = False,
+                 timeout: bool = False) -> None:
         super().__init__(message)
         self.status = status
         self.retryable = retryable
+        self.timeout = timeout
 
 
 class JSONParseError(ValueError):
@@ -118,12 +124,15 @@ class LLMClient:
     sleep: Callable[[float], None] = time.sleep
     debug: bool = False
     supports_json_mode: bool = True
+    supports_stream: bool = True
+    supports_stream_usage: bool = True
     _last_request: float = 0.0
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def _client(self) -> httpx.Client:
+        t = self.model.timeout_s
         return httpx.Client(
-            timeout=httpx.Timeout(self.model.timeout_s),
+            timeout=httpx.Timeout(t, connect=min(t, 30.0)),
             verify=ssl_verify(self.model),
             transport=self.transport,
             trust_env=False,   # sistem proxy ayarları veriyi başka yere yönlendirmesin
@@ -156,28 +165,42 @@ class LLMClient:
             log.debug("LLM istemi (%s): %s", self.model.model_id, json.dumps(messages, ensure_ascii=False)[:20000])
 
         attempts = 0
+        timeouts = 0
         delay = 1.0
         while True:
             attempts += 1
             payload = dict(body)
             if json_mode and self.supports_json_mode:
                 payload["response_format"] = {"type": "json_object"}
+            streaming = self.model.stream and self.supports_stream
+            if streaming:
+                payload["stream"] = True
+                if self.supports_stream_usage:
+                    payload["stream_options"] = {"include_usage": True}
             self._throttle()
             start = time.monotonic()
             try:
                 with self._client() as client:
-                    resp = client.post(url, headers=headers, json=payload)
-                status = resp.status_code
-                if status == 400 and "response_format" in payload and "response_format" in resp.text:
-                    log.info("%s: JSON modu desteklenmiyor, istem içi talimata geçildi.", self.model.model_id)
-                    self.supports_json_mode = False
-                    attempts -= 1
-                    continue
-                if status >= 400:
-                    raise _http_error(status, resp)
-                data = resp.json()
+                    with client.stream("POST", url, headers=headers, json=payload) as resp:
+                        status = resp.status_code
+                        if status >= 400:
+                            resp.read()
+                            text = resp.text
+                            if status == 400 and self._downgrade(payload, text):
+                                attempts -= 1
+                                continue
+                            raise _http_error(status, resp)
+                        if "text/event-stream" in resp.headers.get("content-type", ""):
+                            data = _read_sse(resp)
+                        else:
+                            resp.read()
+                            data = resp.json()
             except httpx.TimeoutException:
-                error = LLMError(f"Zaman aşımı ({self.model.timeout_s:g} sn).", retryable=True)
+                timeouts += 1
+                what = "cevap akışı durdu" if streaming else "cevap gelmedi"
+                error = LLMError(f"Zaman aşımı: {self.model.timeout_s:g} sn boyunca {what}. Model yoğun olabilir; "
+                                 "Ayarlar > Gelişmiş > Zaman aşımı artırılabilir.", retryable=timeouts <= 1,
+                                 timeout=True)
             except httpx.TransportError as exc:
                 error = LLMError(f"Bağlantı hatası: {exc.__class__.__name__}: {exc}", retryable=True)
             except LLMError as exc:
@@ -192,6 +215,22 @@ class LLMClient:
                 raise error
             self.sleep(delay)
             delay = min(delay * 2, 30.0)
+
+    def _downgrade(self, payload: dict, text: str) -> bool:
+        """400 cevabı desteklenmeyen bir seçenekten mi? Öyleyse o seçeneği bu model için kapatır."""
+        low = text.lower()
+        if "response_format" in payload and "response_format" in low:
+            log.info("%s: JSON modu desteklenmiyor, istem içi talimata geçildi.", self.model.model_id)
+            self.supports_json_mode = False
+            return True
+        if "stream_options" in payload and ("stream_options" in low or "include_usage" in low):
+            self.supports_stream_usage = False
+            return True
+        if payload.get("stream") and "stream" in low:
+            log.info("%s: akışlı cevap desteklenmiyor, düz isteğe geçildi.", self.model.model_id)
+            self.supports_stream = False
+            return True
+        return False
 
     def test_connection(self) -> dict:
         """Küçük bir istekle bağlantıyı dener; usage bilgisini döndürür."""
@@ -209,6 +248,7 @@ class LLMClient:
             "model": result.model, "elapsed_s": result.elapsed_s,
             "prompt_tokens": result.prompt_tokens, "completion_tokens": result.completion_tokens,
             "usage_reported": result.prompt_tokens is not None,
+            "stream": self.model.stream and self.supports_stream,
         }
 
 
@@ -229,6 +269,46 @@ def _http_error(status: int, resp: httpx.Response) -> LLMError:
     if status >= 500:
         return LLMError(f"Sunucu hatası (HTTP {status}){detail}", status, retryable=True)
     return LLMError(f"İstek reddedildi (HTTP {status}){detail}", status)
+
+
+def _read_sse(resp: httpx.Response) -> dict:
+    """OpenAI akış parçalarını (``data: {...}`` satırları) tek bir chat.completion cevabına birleştirir."""
+    parts: list[str] = []
+    finish = model = None
+    usage = None
+    got_choice = False
+    for line in resp.iter_lines():
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        chunk = line[5:].strip()
+        if chunk == "[DONE]":
+            break
+        try:
+            event = json.loads(chunk)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        if isinstance(event.get("error"), (dict, str)):
+            err = event["error"]
+            raise LLMError(f"Sunucu akış sırasında hata verdi: {err.get('message') if isinstance(err, dict) else err}",
+                           retryable=True)
+        model = event.get("model") or model
+        if isinstance(event.get("usage"), dict):
+            usage = event["usage"]
+        for choice in event.get("choices") or []:
+            got_choice = True
+            delta = choice.get("delta") or choice.get("message") or {}
+            if isinstance(delta.get("content"), str):
+                parts.append(delta["content"])
+            finish = choice.get("finish_reason") or finish
+    if not got_choice:
+        raise LLMError("Akış cevabında 'choices' yok (OpenAI uyumlu değil mi?).")
+    out = {"model": model, "choices": [{"message": {"content": "".join(parts)}, "finish_reason": finish}]}
+    if usage:
+        out["usage"] = usage
+    return out
 
 
 def _parse_chat(data: dict, elapsed: float, request_chars: int, attempts: int) -> ChatResult:

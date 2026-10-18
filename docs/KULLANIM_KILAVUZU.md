@@ -343,6 +343,7 @@ Sahte sunucunun model adına göre davranışları:
 | Bağlantı testi "SSL" hatası veriyor | Gelişmiş → SSL doğrulama → Özel CA dosyası (şirket sertifikası) |
 | 401 / 403 | API anahtarını kontrol edin. Bu hatalarda yeniden deneme yapılmaz |
 | Model JSON modunu desteklemiyor | Uygulama bunu kendiliğinden kapatır, şemayı isteme ekler ve cevabı onarır |
+| Blok "BAŞARISIZ – Zaman aşımı" | Cevaplar varsayılan olarak akışlı (stream) alınır; zaman aşımı modelden iki parça arasındaki en uzun sessizliktir (varsayılan 300 sn). Zaman aşımında istek bir kez yinelenir, yine olmazsa blok daha küçük cevaplarla (pasifler ayrı gruplarda) bir kez daha denenir. Hâlâ oluyorsa: Gelişmiş → Zaman aşımı'nı artırın; bağlantı testinde "akışlı cevap desteklenmiyor" yazıyorsa sunucu cevabın tamamını bekletir, zaman aşımını 600 sn+ yapın. Başarısız bloklar **Başlat / devam et** ile yeniden denenir, tamamlananlar tekrar çalışmaz |
 | Bir blok sürekli başarısız | Skor logundaki üretim hatalarına bakın. Maksimum çıktı token'ını artırın veya blok sınırlarını küçültün, sonra **Başlat / devam et** |
 | Her şey tek blokta toplanıyor | Ground/besleme net'leri onaylanmamış olabilir. Ray onayına dönün |
 | Çok sayıda "Datasheet'i olmayan entegre" | Dosya adının ve MPN alanının netlist'teki `manufacturer_pn` ile eşleştiğini kontrol edin |

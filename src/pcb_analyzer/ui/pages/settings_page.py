@@ -94,6 +94,9 @@ class ModelForm(QWidget):
         self.max_retries = _spin(0, 20)
         self.rpm = _spin(0, 10_000, 1, " /dk")
         self.rpm.setSpecialValueText("Sınırsız")
+        self.stream = QCheckBox("Akışlı cevap (önerilir: uzun cevaplar zaman aşımına düşmez)")
+        self.timeout.setToolTip("Akışlı cevapta: modelden iki parça arasında beklenecek en uzun süre. "
+                                "Akış kapalıysa: cevabın tamamı için beklenecek süre.")
 
         self.ssl_mode = QComboBox()
         for key, label in SSL_LABELS.items():
@@ -140,6 +143,7 @@ class ModelForm(QWidget):
         adv.addRow("Girdi bütçesi oranı", self.input_budget)
         adv.addRow("Sıcaklık", self.temperature)
         adv.addRow("Zaman aşımı", self.timeout)
+        adv.addRow("", self.stream)
         adv.addRow("Yeniden deneme", self.max_retries)
         adv.addRow("Hız sınırı", self.rpm)
         adv.addRow("SSL doğrulama", self.ssl_mode)
@@ -162,6 +166,7 @@ class ModelForm(QWidget):
         self.temperature.setValue(m.temperature)
         self.max_retries.setValue(m.max_retries)
         self.rpm.setValue(m.requests_per_minute)
+        self.stream.setChecked(m.stream)
         self.ssl_mode.setCurrentIndex(max(0, self.ssl_mode.findData(m.ssl_mode)))
         self.ca_file.setText(m.ca_file)
         self.role_producer.setChecked(m.role_producer)
@@ -183,6 +188,7 @@ class ModelForm(QWidget):
         m.temperature = self.temperature.value()
         m.max_retries = self.max_retries.value()
         m.requests_per_minute = self.rpm.value()
+        m.stream = self.stream.isChecked()
         m.ssl_mode = self.ssl_mode.currentData()
         m.ca_file = self.ca_file.text().strip()
         m.role_producer = self.role_producer.isChecked()
@@ -217,7 +223,9 @@ class ModelForm(QWidget):
         usage = (f"usage: {info['prompt_tokens']} girdi / {info['completion_tokens']} çıktı token"
                  if info["usage_reported"] else "usage bilgisi gelmedi (token tahmini kalibre edilemeyecek)")
         notes = [f"Bağlantı başarılı ({info['elapsed_s']:.1f} sn, model: {info['model'] or '-'})", usage,
-                 "JSON modu destekleniyor" if info["json_mode"] else "JSON modu yok, istem içi talimat kullanılacak"]
+                 "JSON modu destekleniyor" if info["json_mode"] else "JSON modu yok, istem içi talimat kullanılacak",
+                 "akışlı cevap destekleniyor" if info.get("stream") else "akışlı cevap kapalı/desteklenmiyor "
+                 "(uzun cevaplarda zaman aşımı artırılmalı)"]
         if not info["json_ok"]:
             notes.append("Uyarı: model istenen JSON'u döndürmedi")
         self.test_result.setStyleSheet(f"color: {theme.color('success' if info['json_ok'] else 'warning')};")
