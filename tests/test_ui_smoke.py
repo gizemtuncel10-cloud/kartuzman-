@@ -97,8 +97,8 @@ def test_input_page_loads_small_board_in_background(window, app):
     assert window.state.board is not None
     assert page.component_count.text() == "44"
     assert page.missing_count.text() == "1"
-    assert page.missing_table.rowCount() == 1
-    assert page.missing_table.item(0, 0).text() == "U6"
+    assert page.missing_table.rowCount() == 3                 # datasheet'siz U6 + türü eksik J1, J2
+    assert page.missing_table.item(0, 1).text() == "U6"      # entegreler önce
     assert page.parts_table.rowCount() == 44
     assert page.untyped_count.text().startswith("3")          # U6, J1, J2
     sources = {page.parts_table.item(r, 0).text(): page.parts_table.item(r, 3).text() for r in range(44)}
@@ -251,13 +251,16 @@ def test_connection_test_button_success_and_failure(window, app):
 
 
 def test_type_inference_button(window, app):
+    """Yapay zekâ önerileri hemen uygulanmaz; kullanıcı işaretler, yazar ve 'Seçilenleri uygula' der."""
     import json
     from mock_llm_server import MockLLMServer
+    from PySide6.QtCore import Qt
+    from pcb_analyzer.ui.pages.input_page import TC_APPLY, TC_SUGGEST, TC_TYPE
 
     def responder(messages, model):
         parts = json.loads(messages[1]["content"])["parts"]
         return {"types": [{"refdes": p["refdes"], "type": "Connector" if p["refdes"].startswith("J") else "Unknown",
-                           "confidence": "high"} for p in parts]}
+                           "confidence": "high", "reason": "açıklamada HEADER"} for p in parts]}
 
     with MockLLMServer(responder=responder) as srv:
         m = window.config.model("model2")
@@ -269,12 +272,28 @@ def test_type_inference_button(window, app):
         page.infer_model.setCurrentIndex(page.infer_model.findData("model2"))
         page.start_type_inference()
         _wait_for_tasks(app)
-    assert "2 parça tamamlandı, 1 parça bilinmiyor" in page.load_status.text()
+        sent = json.loads(srv.requests[-1]["body"]["messages"][1]["content"])
+        assert sent["reference_field"] == "description" and "description" in srv.requests[-1]["body"]["messages"][0]["content"]
+    assert "2 parça için tür önerdi" in page.load_status.text()
     board = window.state.board
-    assert board.netlist.components["J1"].type_source == "model"
-    assert page.untyped_count.text().startswith("1")
-    assert "(1)" in page.infer_types.text()
-    assert len(board.type_inference) == 3
+    assert board.netlist.components["J1"].type_source is None          # henüz uygulanmadı
+    rows = page._type_rows
+    assert set(rows) == {"U6", "J1", "J2"}
+    j1 = rows.index("J1")
+    assert page.missing_table.item(j1, TC_SUGGEST).text().startswith("Connector (yüksek)")
+    assert not page.apply_types_button.isEnabled()
+    page.mark_suggestions()                                             # J1, J2 işaretlenir
+    u6 = rows.index("U6")
+    page.missing_table.cellWidget(u6, TC_TYPE).setCurrentText("kondansatör")   # kullanıcı yazar
+    assert page.missing_table.item(u6, TC_APPLY).checkState() == Qt.Checked
+    assert "(3)" in page.apply_types_button.text()
+    assert page.apply_selected_types() == 3
+    comps = board.netlist.components
+    assert (comps["J1"].type, comps["J1"].type_source) == ("Connector", "model")
+    assert (comps["U6"].type, comps["U6"].type_source) == ("Capacitor", "user")
+    assert board.category("U6") == "passive" and "U6" not in board.missing_ics()
+    assert page.untyped_count.text().startswith("0") and page.missing_table.rowCount() == 0
+    assert "3 parçanın türü uygulandı" in page.type_status.text()
 
 
 def test_run_page_runs_production_with_mock(window, app, tmp_path):

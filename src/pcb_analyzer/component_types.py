@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from .config import Patterns
 from .loading import LoadedBoard
 from .netlist.classify import classify_component
-from .netlist.loader import TYPE_FROM_MODEL
-from .text import norm_token
+from .netlist.loader import TYPE_FROM_MODEL, TYPE_FROM_USER
+from .text import fold, norm_token
 
 UNKNOWN = "Unknown"
 TYPE_VOCABULARY = [
@@ -29,6 +29,60 @@ TYPE_VOCABULARY = [
 ]
 CONFIDENCES = ("low", "medium", "high")
 _VOCAB = {norm_token(t): t for t in TYPE_VOCABULARY}
+
+# Kullanıcının Türkçe/kısaltma yazdığı türler -> listedeki ad (karşılaştırma aksansız, harf/rakam).
+TYPE_SYNONYMS = {
+    "Resistor": ["direnç", "direnc", "res", "rezistör", "rezistans", "r"],
+    "Capacitor": ["kondansatör", "kondansator", "kapasitör", "kapasitor", "kapasite", "cap", "c"],
+    "Inductor": ["bobin", "endüktans", "indüktör", "ind", "l"],
+    "FerriteBead": ["ferrit", "ferrite", "fb", "boncuk"],
+    "Diode": ["diyot", "diot", "tvs", "zener", "d"],
+    "Transformer": ["trafo", "transformatör"],
+    "Crystal": ["kristal", "xtal", "rezonatör"],
+    "Fuse": ["sigorta"],
+    "Transistor": ["transistör", "mosfet", "fet", "bjt", "q"],
+    "Relay": ["röle", "role"],
+    "TestPoint": ["test noktası", "testnoktasi", "tp"],
+    "Connector": ["konnektör", "konektör", "konnektor", "soket", "header", "conn"],
+    "Op-Amp": ["opamp", "op amp", "işlemsel yükselteç", "yükselteç"],
+    "Comparator": ["karşılaştırıcı", "komparatör"],
+    "Analog-Switch": ["analog anahtar", "anahtar"],
+    "Multiplexer": ["mux", "çoklayıcı"],
+    "Regulator": ["regülatör", "regulator", "ldo", "reg"],
+    "DC-DC-Converter": ["dcdc", "dc dc", "çevirici", "dönüştürücü", "buck", "boost"],
+    "Voltage-Reference": ["referans", "gerilim referansı", "vref"],
+    "Microcontroller": ["mikrodenetleyici", "mcu", "işlemci", "cpu"],
+    "Memory": ["bellek", "hafıza", "eeprom", "flash", "ram"],
+    "Logic": ["lojik", "mantık kapısı"],
+    "Oscillator": ["osilatör", "osc"],
+    "Sensor": ["sensör", "algılayıcı"],
+    "Driver": ["sürücü"],
+    "Other-IC": ["entegre", "ic", "diğer entegre"],
+}
+_SYNONYMS = {norm_token(fold(w)): t for t, words in TYPE_SYNONYMS.items() for w in words}
+
+
+def normalize_user_type(text: str | None) -> str | None:
+    """Kullanıcının yazdığı türü listedeki ada çevirir ('direnç' -> 'Resistor', 'kondansatör' -> 'Capacitor').
+    Listede karşılığı yoksa yazılan metin olduğu gibi kullanılır; boşsa None."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    key = norm_token(fold(text))
+    if key in _VOCAB:
+        return _VOCAB[key]
+    return _SYNONYMS.get(key, text)
+
+
+def apply_type(board: LoadedBoard, refdes: str, type_name: str, source: str, patterns: Patterns) -> None:
+    """Parçanın türünü yazar ve sınıflandırmasını (entegre/pasif/ayrık…) yeniler."""
+    comp = board.netlist.components[refdes]
+    if comp.raw_type is None and comp.type and comp.type_source != source:
+        comp.raw_type = comp.type
+    comp.type = type_name
+    comp.type_source = source
+    has_ds = board.matches[refdes].status == "found"
+    board.classes[refdes] = classify_component(comp, patterns, has_ds)
 
 
 @dataclass
@@ -60,10 +114,16 @@ def type_inference_prompt(requests: list[dict]) -> list[dict]:
     system = (
         "Sen elektronik kart test tasarımı uzmanısın. Sana parça numarası ve açıklaması verilen "
         "elektronik parçaların türünü belirle. Yalnızca verilen listedeki türlerden birini seç. "
-        "Emin değilsen 'Unknown' yaz; tahmin uydurma. 'reason' alanını Türkçe ve kısa yaz. "
-        "Yalnızca JSON döndür."
+        "Türü belirlerken ÖNCELİKLE 'description' alanını (BOM açıklaması) referans al: içindeki kısaltmalar "
+        "(RES, CAP, IND, FB/FERRITE, DIODE/TVS, XTAL, FUSE, CONN/HDR, OPAMP, COMP, ASW/SWITCH, MUX, LDO/REG, "
+        "DCDC, VREF, ADC, DAC, MCU, EEPROM/FLASH, OSC…) türü doğrudan söyler. 'manufacturer_pn' ve "
+        "'manufacturer' yalnız destekleyici bilgidir; açıklama ile çelişirse açıklamayı esas al ve bunu "
+        "'reason' alanında belirt. Açıklama yoksa türü MPN'den yalnız eminsen çıkar. "
+        "Emin değilsen 'Unknown' yaz; tahmin uydurma. 'reason' alanını Türkçe ve kısa yaz, açıklamadaki "
+        "dayanağı alıntıla. Yalnızca JSON döndür."
     )
     user = {
+        "reference_field": "description",
         "allowed_types": TYPE_VOCABULARY,
         "response_format": {"types": [{"refdes": "", "type": "", "confidence": "low|medium|high", "reason": ""}]},
         "parts": requests,
@@ -72,10 +132,12 @@ def type_inference_prompt(requests: list[dict]) -> list[dict]:
             {"role": "user", "content": json.dumps(user, ensure_ascii=False)}]
 
 
-def apply_inferred_types(board: LoadedBoard, response: dict, patterns: Patterns) -> list[TypeInference]:
-    """Model cevabını doğrular ve kabul edilen türleri parçalara yazar, sınıflandırmayı yeniler.
+def apply_inferred_types(board: LoadedBoard, response: dict, patterns: Patterns,
+                         apply: bool = True) -> list[TypeInference]:
+    """Model cevabını doğrular; ``apply`` ise geçerli önerileri parçalara yazar ve sınıflandırmayı yeniler.
+    ``apply=False``: yalnız öneri listesi döner (arayüzde kullanıcı tek tek onaylar).
 
-    Kabul koşulları: refdes istenmiş olmalı, tür listede olmalı ve "Unknown" olmamalı.
+    Geçerlilik koşulları: refdes istenmiş olmalı, tür listede olmalı ve "Unknown" olmamalı.
     """
     asked = {r["refdes"] for r in inference_requests(board)}
     items = response.get("types") if isinstance(response, dict) else None
@@ -100,11 +162,8 @@ def apply_inferred_types(board: LoadedBoard, response: dict, patterns: Patterns)
         if canonical == UNKNOWN:
             results.append(TypeInference(refdes, None, conf, reason, False, "model emin değil"))
             continue
-        comp = board.netlist.components[refdes]
-        comp.type = canonical
-        comp.type_source = TYPE_FROM_MODEL
-        has_ds = board.matches[refdes].status == "found"
-        board.classes[refdes] = classify_component(comp, patterns, has_ds)
+        if apply:
+            apply_type(board, refdes, canonical, TYPE_FROM_MODEL, patterns)
         results.append(TypeInference(refdes, canonical, conf if conf in CONFIDENCES else None, reason, True))
     for refdes in sorted(asked - seen):
         results.append(TypeInference(refdes, None, None, None, False, "cevapta yok"))
@@ -112,8 +171,9 @@ def apply_inferred_types(board: LoadedBoard, response: dict, patterns: Patterns)
 
 
 def run_type_inference(board: LoadedBoard, client, patterns: Patterns, batch_size: int = 40,
-                       report=None, token=None) -> tuple[list[TypeInference], list[str]]:
-    """Türü bilinmeyen parçaları gruplar hâlinde modele sorar ve kabul edilenleri uygular.
+                       report=None, token=None, apply: bool = True) -> tuple[list[TypeInference], list[str]]:
+    """Türü bilinmeyen parçaları gruplar hâlinde modele sorar; ``apply`` ise geçerli önerileri uygular
+    (arayüz ``apply=False`` ile çağırır, kullanıcı önerileri tek tek onaylar).
 
     (sonuçlar, hata mesajları) döndürür. Bir grubun hatası diğer grupları durdurmaz.
     """
@@ -136,7 +196,7 @@ def run_type_inference(board: LoadedBoard, client, patterns: Patterns, batch_siz
             continue
         asked = {r["refdes"] for r in batch}
         items = [it for it in response.get("types", []) if isinstance(it, dict) and it.get("refdes") in asked]
-        results.extend(r for r in apply_inferred_types(board, {"types": items}, patterns)
+        results.extend(r for r in apply_inferred_types(board, {"types": items}, patterns, apply=apply)
                        if r.refdes in asked)
     if report:
         report(len(batches), len(batches), "Tür tamamlama bitti")

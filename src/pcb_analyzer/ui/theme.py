@@ -155,6 +155,8 @@ QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QPlainTe
     border: 1px solid {c['accent']}; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {c['faint']}; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox QLineEdit {{ border: none; padding: 0; margin: 0; background: transparent; }}
+QComboBox#cellCombo {{ padding: 2px 6px; border-radius: 6px; }}
 QComboBox QAbstractItemView {{ background: {c['surface']}; border: 1px solid {c['border_strong']};
     selection-background-color: {c['selection']}; selection-color: {c['text']}; outline: 0; }}
 QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{

@@ -473,13 +473,14 @@ Yalnız MPN, açıklama ve üretici gider; bağlantı bilgisi gitmez.
 **system**
 
 ```text
-Sen elektronik kart test tasarımı uzmanısın. Sana parça numarası ve açıklaması verilen elektronik parçaların türünü belirle. Yalnızca verilen listedeki türlerden birini seç. Emin değilsen 'Unknown' yaz; tahmin uydurma. 'reason' alanını Türkçe ve kısa yaz. Yalnızca JSON döndür.
+Sen elektronik kart test tasarımı uzmanısın. Sana parça numarası ve açıklaması verilen elektronik parçaların türünü belirle. Yalnızca verilen listedeki türlerden birini seç. Türü belirlerken ÖNCELİKLE 'description' alanını (BOM açıklaması) referans al: içindeki kısaltmalar (RES, CAP, IND, FB/FERRITE, DIODE/TVS, XTAL, FUSE, CONN/HDR, OPAMP, COMP, ASW/SWITCH, MUX, LDO/REG, DCDC, VREF, ADC, DAC, MCU, EEPROM/FLASH, OSC…) türü doğrudan söyler. 'manufacturer_pn' ve 'manufacturer' yalnız destekleyici bilgidir; açıklama ile çelişirse açıklamayı esas al ve bunu 'reason' alanında belirt. Açıklama yoksa türü MPN'den yalnız eminsen çıkar. Emin değilsen 'Unknown' yaz; tahmin uydurma. 'reason' alanını Türkçe ve kısa yaz, açıklamadaki dayanağı alıntıla. Yalnızca JSON döndür.
 ```
 
 **user**
 
 ```json
 {
+  "reference_field": "description",
   "allowed_types": [
     "Resistor",
     "Capacitor",

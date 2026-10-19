@@ -19,7 +19,11 @@ from ..widgets import PageHeader, summary_label
 from ..workers import BackgroundTask
 
 METHOD_LABELS = {"exact": "birebir", "base": "kök", "prefix": "önek (kontrol edin)"}
-TYPE_SOURCE_LABELS = {"netlist": "netlist", "datasheet": "datasheet", "model": "yapay zekâ", None: "bilinmiyor"}
+TYPE_SOURCE_LABELS = {"netlist": "netlist", "datasheet": "datasheet", "model": "yapay zekâ", "user": "kullanıcı",
+                      None: "bilinmiyor"}
+CONF_LABELS = {"low": "düşük", "medium": "orta", "high": "yüksek"}
+# Tür tablosu sütunları
+TC_APPLY, TC_REF, TC_MPN, TC_DESC, TC_CURRENT, TC_SUGGEST, TC_TYPE, TC_REASON = range(8)
 
 
 def _table(headers: list[str]) -> QTableWidget:
@@ -71,9 +75,10 @@ class InputPage(QWidget):
         self.load_status = QLabel()
         load_row.addWidget(self.load_button)
         load_row.addWidget(self.load_status, 1)
-        self.infer_types = QPushButton("Eksik türleri yapay zekâyla tamamla")
-        self.infer_types.setToolTip("Türü netlist'te ve datasheet'te olmayan parçaları seçili modele sorar. "
-                                    "Modele yalnız parça numarası, açıklama ve üretici gider; bağlantı bilgisi gitmez.")
+        self.infer_types = QPushButton("Eksik türler için yapay zekâya sor")
+        self.infer_types.setToolTip("Türü netlist'te ve datasheet'te olmayan parçaları seçili modele sorar; modele "
+                                    "yalnız açıklama (esas alınır), parça numarası ve üretici gider, bağlantı bilgisi "
+                                    "gitmez. Öneriler hemen uygulanmaz: tabloda işaretleyip 'Seçilenleri uygula'.")
         self.infer_types.clicked.connect(self.start_type_inference)
         self.infer_model = QComboBox()
         self.infer_model.setToolTip("Tür tamamlamada kullanılacak model")
@@ -111,12 +116,43 @@ class InputPage(QWidget):
         layout.addWidget(summary)
 
         self.tabs = QTabWidget()
-        self.missing_table = _table(["Refdes", "MPN", "Açıklama", "Sınıflandırma gerekçesi"])
+        self.missing_table = QTableWidget(0, 8)
+        self.missing_table.setHorizontalHeaderLabels(
+            ["Uygula", "Refdes", "MPN", "Açıklama", "Şu anki tür", "Yapay zekâ önerisi", "Tür (seç veya yaz)",
+             "Sınıflandırma gerekçesi"])
+        self.missing_table.verticalHeader().setVisible(False)
+        self.missing_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.missing_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.missing_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.missing_table.horizontalHeader().setStretchLastSection(True)
+        self.missing_table.verticalHeader().setDefaultSectionSize(36)
+        self._suggestions: dict = {}           # refdes -> TypeInference (geçerli öneriler)
+        self._type_rows: list[str] = []
+        missing_tab = QWidget()
+        mt = QVBoxLayout(missing_tab)
+        mt.setContentsMargins(0, 6, 0, 0)
+        hint = QLabel("Türü yazmak için 'Tür' hücresine 'direnç', 'kondansatör', 'Resistor', 'Op-Amp'… yazın ya da "
+                      "listeden seçin; satır kendiliğinden işaretlenir. Yapay zekâ önerileri işaretlenmeden uygulanmaz.")
+        hint.setWordWrap(True)
+        hint.setObjectName("pageDescription")
+        mt.addWidget(hint)
+        mt.addWidget(self.missing_table, 1)
+        type_buttons = QHBoxLayout()
+        self.check_suggestions = QPushButton("Önerileri işaretle")
+        self.check_suggestions.setToolTip("Yapay zekânın önerdiği tüm satırları işaretler (uygulamaz).")
+        self.check_suggestions.clicked.connect(self.mark_suggestions)
+        self.apply_types_button = theme.mark(QPushButton("Seçilenleri uygula"))
+        self.apply_types_button.clicked.connect(lambda: self.apply_selected_types())
+        self.type_status = QLabel()
+        type_buttons.addWidget(self.type_status, 1)
+        type_buttons.addWidget(self.check_suggestions)
+        type_buttons.addWidget(self.apply_types_button)
+        mt.addLayout(type_buttons)
         self.match_table = _table(["Refdes", "Netlist MPN", "Datasheet MPN", "Yöntem", "Dosya"])
         self.issue_table = _table(["Tür", "Açıklama"])
         self.warning_list = QListWidget()
         self.parts_table = _table(["Refdes", "Sınıf", "Tür", "Tür kaynağı", "MPN", "Değer", "Dizili", "Pin"])
-        self.tabs.addTab(self.missing_table, "Datasheet'i olmayan entegreler")
+        self.tabs.addTab(missing_tab, "Datasheet'siz entegreler ve türü eksik parçalar")
         self.tabs.addTab(self.match_table, "Datasheet eşleşmeleri")
         self.tabs.addTab(self.issue_table, "Tutarsızlıklar")
         self.tabs.addTab(self.warning_list, "Dönüştürücü uyarıları")
@@ -204,8 +240,8 @@ class InputPage(QWidget):
         self.infer_types.setEnabled(bool(pending and has_model) and self._infer_task is None)
         if not has_model:
             self.infer_types.setToolTip("Önce Ayarlar'da bir modelin adresini ve adını girin.")
-        self.infer_types.setText(f"Eksik türleri yapay zekâyla tamamla ({pending})" if pending
-                                 else "Eksik türleri yapay zekâyla tamamla")
+        self.infer_types.setText(f"Eksik türler için yapay zekâya sor ({pending})" if pending
+                                 else "Eksik türler için yapay zekâya sor")
 
     def start_type_inference(self) -> None:
         from ...component_types import run_type_inference
@@ -219,7 +255,7 @@ class InputPage(QWidget):
         self.infer_types.setEnabled(False)
         self._status("Türler yapay zekâya soruluyor…", ok=True)
         task = BackgroundTask(lambda report, token: run_type_inference(board, client, patterns,
-                                                                       report=report, token=token))
+                                                                       report=report, token=token, apply=False))
         task.signals.progress.connect(lambda d, t, msg: self._status(msg, ok=True))
         task.signals.finished.connect(lambda out: self._on_types_done(board, out))
         task.signals.failed.connect(self._on_types_failed)
@@ -229,15 +265,122 @@ class InputPage(QWidget):
         self._infer_task = None
         results, errors = out
         board.type_inference.extend(results)
-        accepted = sum(r.accepted for r in results)
-        rejected = len(results) - accepted
-        # Sınıflandırma değişmiş olabilir: ray ve blok adımları yeniden hesaplanır.
-        self.state.set_board(board)
-        self.show_board(board)
-        text = f"Tür tamamlama: {accepted} parça tamamlandı, {rejected} parça bilinmiyor olarak kaldı."
+        self._suggestions.update({r.refdes: r for r in results if r.accepted})
+        self._update_infer_button()
+        self._fill_type_table(board)
+        self.tabs.setCurrentIndex(0)
+        valid = sum(r.accepted for r in results)
+        text = (f"Yapay zekâ {valid} parça için tür önerdi, {len(results) - valid} parçada emin değil. "
+                "Tabloda kontrol edip işaretleyin, sonra 'Seçilenleri uygula'.")
         if errors:
             text += f" {len(errors)} grup başarısız: {errors[0]}"
         self._status(text, ok=not errors)
+
+    # --- tür tablosu ---
+    def _fill_type_table(self, board: LoadedBoard) -> None:
+        """Datasheet'siz entegreler ve türü eksik parçalar: öneri, düzenlenebilir tür, uygula kutusu."""
+        from ...component_types import TYPE_VOCABULARY, UNKNOWN
+        comps = board.netlist.components
+        rows = sorted(set(board.missing_ics()) | {r for r in board.untyped() if comps[r].populated},
+                      key=lambda r: (0 if board.category(r) == "ic" else 1, r))
+        self._type_rows = rows
+        table = self.missing_table
+        table.setSortingEnabled(False)
+        for i in range(table.rowCount()):            # eski kutular hemen gizlensin (deleteLater olay döngüsünü bekler)
+            old = table.cellWidget(i, TC_TYPE)
+            if old is not None:
+                table.removeCellWidget(i, TC_TYPE)
+                old.hide()
+                old.deleteLater()
+        table.setRowCount(len(rows))
+        vocab = [t for t in TYPE_VOCABULARY if t != UNKNOWN]
+        for i, refdes in enumerate(rows):
+            c = comps[refdes]
+            check = QTableWidgetItem()
+            check.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
+            check.setCheckState(Qt.Unchecked)
+            table.setItem(i, TC_APPLY, check)
+            current = (c.type or "-") + (f" ({TYPE_SOURCE_LABELS.get(c.type_source, c.type_source)})"
+                                         if c.type else "")
+            sug = self._suggestions.get(refdes)
+            sug_text = "-"
+            if sug:
+                sug_text = sug.type + (f" ({CONF_LABELS.get(sug.confidence, sug.confidence)})" if sug.confidence else "")
+                sug_text += f" – {sug.reason}" if sug.reason else ""
+            for col, value in ((TC_REF, refdes), (TC_MPN, c.mpn), (TC_DESC, c.description), (TC_CURRENT, current),
+                               (TC_SUGGEST, sug_text), (TC_REASON, board.classes[refdes].reason)):
+                shown = value or "-"
+                if col == TC_SUGGEST and len(shown) > 70:
+                    shown = shown[:67] + "…"
+                item = QTableWidgetItem(shown)
+                if col == TC_SUGGEST and sug and sug.reason:
+                    item.setToolTip(sug.reason)
+                table.setItem(i, col, item)
+            combo = QComboBox()
+            combo.setObjectName("cellCombo")
+            combo.setEditable(True)
+            combo.setMinimumWidth(170)
+            combo.addItems([""] + vocab)
+            combo.setCurrentText(sug.type if sug else "")
+            combo.setToolTip("Listeden seçin ya da yazın: 'direnç', 'kondansatör', 'bobin', 'diyot', 'konnektör'…")
+            combo.currentTextChanged.connect(lambda _t, r=i: self._row_edited(r))
+            table.setCellWidget(i, TC_TYPE, combo)
+        self._update_type_buttons()
+
+    def _row_edited(self, row: int) -> None:
+        item = self.missing_table.item(row, TC_APPLY)
+        if item is not None and self.missing_table.cellWidget(row, TC_TYPE).currentText().strip():
+            item.setCheckState(Qt.Checked)
+        self._update_type_buttons()
+
+    def _checked_rows(self) -> list[int]:
+        return [i for i in range(self.missing_table.rowCount())
+                if self.missing_table.item(i, TC_APPLY).checkState() == Qt.Checked]
+
+    def _update_type_buttons(self) -> None:
+        n = len(self._checked_rows())
+        self.apply_types_button.setText(f"Seçilenleri uygula ({n})" if n else "Seçilenleri uygula")
+        self.apply_types_button.setEnabled(n > 0)
+        self.check_suggestions.setEnabled(any(r in self._suggestions for r in self._type_rows))
+
+    def mark_suggestions(self) -> None:
+        for i, refdes in enumerate(self._type_rows):
+            if refdes in self._suggestions:
+                self.missing_table.cellWidget(i, TC_TYPE).setCurrentText(self._suggestions[refdes].type)
+                self.missing_table.item(i, TC_APPLY).setCheckState(Qt.Checked)
+        self._update_type_buttons()
+
+    def apply_selected_types(self) -> int:
+        """İşaretli satırların türünü uygular. Öneriyle aynıysa kaynak 'yapay zekâ', değilse 'kullanıcı'."""
+        from ...component_types import TypeInference, apply_type, normalize_user_type
+        from ...netlist.loader import TYPE_FROM_MODEL, TYPE_FROM_USER
+        board = self.state.board
+        if board is None:
+            return 0
+        applied, skipped = [], []
+        for i in self._checked_rows():
+            refdes = self._type_rows[i]
+            type_name = normalize_user_type(self.missing_table.cellWidget(i, TC_TYPE).currentText())
+            if not type_name:
+                skipped.append(refdes)
+                continue
+            sug = self._suggestions.get(refdes)
+            source = TYPE_FROM_MODEL if sug and sug.type == type_name else TYPE_FROM_USER
+            apply_type(board, refdes, type_name, source, self.config.patterns)
+            if source == TYPE_FROM_USER:
+                board.type_inference.append(TypeInference(refdes, type_name, None, "kullanıcı girdi", True))
+            applied.append(f"{refdes} → {type_name}")
+        if applied:
+            # Sınıflandırma değişmiş olabilir: ray ve blok adımları yeniden hesaplanır.
+            self.state.set_board(board)
+            self.show_board(board)
+        text = f"{len(applied)} parçanın türü uygulandı" + (f": {', '.join(applied[:6])}" if applied else "")
+        if len(applied) > 6:
+            text += f" … (+{len(applied) - 6})"
+        if skipped:
+            text += f". Türü boş olduğu için atlanan: {', '.join(skipped)}"
+        self.type_status.setText(text + ".")
+        return len(applied)
 
     def _on_types_failed(self, message: str) -> None:
         self._infer_task = None
@@ -246,6 +389,8 @@ class InputPage(QWidget):
 
     def _on_loaded(self, board: LoadedBoard) -> None:
         self.load_button.setEnabled(True)
+        self._suggestions.clear()
+        self.type_status.setText("")
         self.state.set_board(board)
         self.show_board(board)
         s = board.summary()
@@ -273,6 +418,10 @@ class InputPage(QWidget):
                 label.setText("-")
             for table in (self.missing_table, self.match_table, self.issue_table, self.parts_table):
                 table.setRowCount(0)
+            self._suggestions.clear()
+            self._type_rows = []
+            self.type_status.setText("")
+            self._update_type_buttons()
             self.warning_list.clear()
             return
 
@@ -289,9 +438,7 @@ class InputPage(QWidget):
         self.issue_count.setText(f"{s.netlist_issue_count} netlist, {s.datasheet_issue_count} datasheet")
 
         comps = nl.components
-        _fill(self.missing_table, [
-            [r, comps[r].mpn, comps[r].description, board.classes[r].reason] for r in board.missing_ics()
-        ])
+        self._fill_type_table(board)
         match_rows = []
         for refdes, m in board.matches.items():
             if m.status != "found":

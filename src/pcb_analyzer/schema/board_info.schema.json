@@ -415,6 +415,7 @@
               "netlist",
               "datasheet",
               "model",
+              "user",
               null
             ]
           },

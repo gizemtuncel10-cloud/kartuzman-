@@ -101,16 +101,17 @@ Diğer sekmeler:
 3. Sekmeler:
    - **Tüm parçalar:** refdes, tür ve türün kaynağı (`netlist` / `datasheet` / `model`), sınıf (entegre/pasif/konnektör/test noktası), datasheet durumu.
    - **Datasheet eşleşmeleri:** hangi parça hangi dosyayla, hangi kuralla (tam / sonek atılmış / önek) eşleşti.
-   - **Datasheet'i olmayan entegreler:** bu parçalar yalnızca tür, değer ve bağlantılarıyla analiz edilir.
+   - **Datasheet'siz entegreler ve türü eksik parçalar:** datasheet'i bulunmayan entegreler (yalnız tür, değer ve bağlantılarıyla analiz edilirler) ve türü olmayan parçalar. Türleri bu tabloda düzeltilir (aşağıya bakın).
    - **Tutarsızlıklar:** `components[].pins` ile `nets[].connections` arasındaki farklar ve `board.stats` sayım farkları.
    - **Dönüştürücü uyarıları:** netlist'teki `warnings` metinleri.
 
-**Eksik türleri yapay zekâyla tamamla:** Türü olmayan veya `unknown` olan parçalar şu sırayla tamamlanır:
-1. Datasheet'i varsa türü datasheet'teki "Tip" alanından alır. Bunun için modele gidilmez.
-2. Datasheet'i yoksa MPN, açıklama ve üretici bilgisi modele gönderilir. Bağlantı bilgisi gönderilmez. Model sabit bir listeden tür seçer.
-3. Model emin değilse tür boş kalır ve belirsizlikler listesine yazılır.
+**Türleri tamamlama:** Türü olmayan veya `unknown` olan parçaların datasheet'i varsa tür datasheet'teki "Tip" alanından kendiliğinden gelir. Kalanlar için:
+1. **Eksik türler için yapay zekâya sor:** seçilen modele parçaların **açıklaması (esas alınır)**, parça numarası ve üreticisi gider; bağlantı bilgisi gitmez. Model sabit bir listeden tür önerir, gerekçesini açıklamadan alıntılar; emin değilse öneri vermez.
+2. Öneriler **hemen uygulanmaz**: tablodaki "Yapay zekâ önerisi" sütununda görünür ve "Tür" kutusuna yazılır. Satırları tek tek **Uygula** kutusundan işaretleyin (hepsi için **Önerileri işaretle**).
+3. **Elle yazmak:** "Tür (seç veya yaz)" kutusundan listeden seçin ya da yazın: `direnç`, `kondansatör`/`kapasitör`, `bobin`, `ferrit`, `diyot`, `transistör`, `kristal`, `konnektör`, `opamp`, `regülatör`, `bellek`… Türkçe adlar listedeki karşılığına çevrilir (`direnç` → Resistor); listede olmayan bir ad yazılırsa olduğu gibi kullanılır. Kutuya yazınca satır kendiliğinden işaretlenir. Netlist'te türü olan bir entegrenin türü de buradan değiştirilebilir.
+4. **Seçilenleri uygula:** işaretli satırların türü yazılır ve parça yeniden sınıflandırılır (ör. direnç yazılan parça entegre listesinden çıkar). Türün kaynağı öneri aynen kabul edildiyse "yapay zekâ", değiştirildi veya elle yazıldıysa "kullanıcı" olarak JSON'a yazılır.
 
-Netlist'te türü olan parçaya dokunulmaz. Bu düğme ray onayından **önce** kullanılmalıdır, çünkü tür değişince entegre sayımı da değişir.
+Türü olmayan parça belirsizlikler listesine yazılır. Tür değişince entegre sayımı da değiştiği için bu işlemi ray onayından **önce** yapın (sonra yapılırsa ray ve blok adımları yeniden hesaplanır). Elle girilen türler yalnız bu oturumda geçerlidir; netlist yeniden yüklenirse yeniden girilmeleri gerekir.
 
 ---
 

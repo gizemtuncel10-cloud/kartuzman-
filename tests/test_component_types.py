@@ -89,3 +89,33 @@ def test_vocabulary_contains_passive_list():
     vocab = {t.lower() for t in TYPE_VOCABULARY}
     for t in ("resistor", "capacitor", "ferritebead", "diode", "testpoint", "connector"):
         assert t in vocab
+
+
+def test_user_type_names_are_normalized():
+    from pcb_analyzer.component_types import normalize_user_type
+    assert normalize_user_type("direnç") == "Resistor"
+    assert normalize_user_type("Kondansatör") == "Capacitor"
+    assert normalize_user_type("kapasitör") == "Capacitor"
+    assert normalize_user_type("op amp") == "Op-Amp"
+    assert normalize_user_type("ferrite-bead") == "FerriteBead"
+    assert normalize_user_type("LDO") == "Regulator"
+    assert normalize_user_type("Özel modül") == "Özel modül"          # listede yoksa olduğu gibi
+    assert normalize_user_type("  ") is None
+
+
+def test_suggestions_without_applying():
+    board = board_with(mutate_unknowns)
+    results = apply_inferred_types(board, {"types": [{"refdes": "D1", "type": "Diode", "confidence": "high"}]},
+                                   Patterns(), apply=False)
+    assert results[0].accepted and results[0].type == "Diode"
+    assert board.netlist.components["D1"].type is None                # yalnız öneri
+    from pcb_analyzer.component_types import apply_type
+    apply_type(board, "U6", "Resistor", "user", Patterns())
+    assert board.netlist.components["U6"].type_source == "user" and board.category("U6") == PASSIVE
+
+
+def test_prompt_uses_description_as_reference():
+    board = board_with(mutate_unknowns)
+    system, user = type_inference_prompt(inference_requests(board))
+    assert "ÖNCELİKLE 'description'" in system["content"]
+    assert '"reference_field": "description"' in user["content"]

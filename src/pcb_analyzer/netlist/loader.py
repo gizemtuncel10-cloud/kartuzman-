@@ -20,6 +20,7 @@ UNKNOWN_TYPES = {"unknown", "undefined", "none", "null", "n/a", "na", "?", "-", 
 TYPE_FROM_NETLIST = "netlist"
 TYPE_FROM_DATASHEET = "datasheet"
 TYPE_FROM_MODEL = "model"
+TYPE_FROM_USER = "user"         # kullanıcı girdi ekranında elle yazdı / öneriyi onayladı
 
 
 class NetlistFormatError(ValueError):
