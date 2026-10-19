@@ -43,6 +43,10 @@ python -m pcb_analyzer  # aynı şey
 
 ---
 
+## Model istemleri
+
+Modellere giden bütün istemler (sistem metni, görev ve cevap şablonu) `docs/MODEL_ISTEMLERI.md` dosyasındadır. Dosya koddan üretilir: `python tools/dump_prompts.py`.
+
 ## Görünüm
 
 Uygulama varsayılan olarak koyu temayla açılır. Sol alttaki **Açık tema / Koyu tema** düğmesi temayı değiştirir; seçim hatırlanır (yalnız görünüm tercihi saklanır, kart verisi değil). Ana eylem düğmeleri (Yükle, Rayları onayla, Başlat, Sor, Kaydet, İleri) renkli, geri alınamaz eylemler (Çalışma kayıtlarını sil) kırmızı çerçevelidir.
