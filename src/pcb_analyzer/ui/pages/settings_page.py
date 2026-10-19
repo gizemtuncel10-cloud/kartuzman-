@@ -318,6 +318,9 @@ class SettingsPage(QWidget):
         self.judge_ratio = _dspin(0.0, 1.0, 0.05, 2)
         self.chars_per_token = _dspin(1.0, 8.0, 0.1, 1)
         self.max_correction = _spin(0, 10)
+        self.retry_passes = _spin(0, 10)
+        self.retry_passes.setToolTip("Model bütün blokları bitirince başarısız kalanlar bu kadar tur daha denenir.")
+        self.retry_wait = _dspin(0, 3600, 10, 0, " sn")
         self.bias_correction = QCheckBox("Hakem sapması düzeltmesi (sert/cömert hakem etkisini giderir, yalnız 3 model)")
         self.bias_min_blocks = _spin(1, 1000)
         self.debug_logging = QCheckBox("Hata ayıklama modu (ham istem ve netlist loga yazılır)")
@@ -334,6 +337,8 @@ class SettingsPage(QWidget):
         form.addRow("Düzeltme için en az blok", self.bias_min_blocks)
         form.addRow("Token tahmini: karakter / token", self.chars_per_token)
         form.addRow("Şema düzeltme turu (maks.)", self.max_correction)
+        form.addRow("Başarısız blok yeniden deneme turu", self.retry_passes)
+        form.addRow("İlk yeniden denemeden önce bekleme", self.retry_wait)
         form.addRow(self.debug_logging)
 
         weights = QGroupBox("Skor ağırlıkları")
@@ -397,6 +402,8 @@ class SettingsPage(QWidget):
         self.bias_min_blocks.setValue(t.bias_min_blocks)
         self.chars_per_token.setValue(t.chars_per_token)
         self.max_correction.setValue(t.max_correction_rounds)
+        self.retry_passes.setValue(t.failed_block_retry_passes)
+        self.retry_wait.setValue(t.failed_block_retry_wait_s)
         self.debug_logging.setChecked(t.debug_logging)
         for name, box in self.weight_boxes.items():
             box.setValue(getattr(cfg.weights, name))
@@ -423,6 +430,8 @@ class SettingsPage(QWidget):
         t.bias_min_blocks = self.bias_min_blocks.value()
         t.chars_per_token = self.chars_per_token.value()
         t.max_correction_rounds = self.max_correction.value()
+        t.failed_block_retry_passes = self.retry_passes.value()
+        t.failed_block_retry_wait_s = self.retry_wait.value()
         t.debug_logging = self.debug_logging.isChecked()
         for name, box in self.weight_boxes.items():
             setattr(cfg.weights, name, box.value())

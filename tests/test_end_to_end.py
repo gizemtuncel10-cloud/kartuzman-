@@ -32,6 +32,7 @@ def config_for(url, names=("good", "good", "wrongconn")) -> AppConfig:
     cfg = AppConfig()
     for m, name in zip(cfg.models, names):
         m.api_url, m.model_name, m.max_retries = url, name, 0
+    cfg.thresholds.failed_block_retry_wait_s = 0
     return cfg
 
 

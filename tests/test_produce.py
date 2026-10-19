@@ -35,6 +35,7 @@ def config_for(url, names=("good", "good", "good"), max_out=8192):
     for m, name in zip(cfg.models, names):
         m.api_url, m.model_name, m.max_output_tokens, m.max_retries = url, name, max_out, 0
     cfg.thresholds.max_correction_rounds = 2
+    cfg.thresholds.failed_block_retry_wait_s = 0
     return cfg
 
 
@@ -233,7 +234,7 @@ def test_timed_out_block_is_retried_with_smaller_answers(tmp_path):
         results = run.run()
     first = results["model1"]["blocks"][blocks.blocks[0].block_id]
     assert first["status"] == "ok" and first["split_retry"] is True
-    assert "zaman aşımı" in first["errors"][0][0]
+    assert "Zaman aşımı" in first["errors"][0][0] and first["strategy"] == "küçük parçalar"
     assert all(r["status"] == "ok" for r in results["model1"]["blocks"].values())
 
 
@@ -284,3 +285,66 @@ def test_finish_with_completed_models(tmp_path):
     assert score.mode == "2_models" and final["merged"]["meta"]["scoring_mode"] == "2_models"
     with pytest.raises(ValueError):
         run.restrict_models(["model1"])
+
+
+def _run_with(tmp_path, srv, chat_wrapper, names=("good", "good")):
+    cfg = config_for(srv.url, names=names + ("good",) * (3 - len(names)))
+
+    def factory(m):
+        real = make_client(m, cfg, api_key=None)
+        original = real.chat
+        real.chat = lambda messages, **kw: chat_wrapper(m.model_id, original, messages, **kw)
+        return real
+
+    board, rails, blocks, found = prepare()
+    run = ProductionRun(board, rails, blocks, found, cfg, ["model1", "model2"], tmp_path, factory)
+    return run, run.run()
+
+
+def test_block_falls_back_to_one_part_per_call(tmp_path):
+    """Büyük cevaplar sürekli bozuk gelirse blok parça parça (her entegre ayrı çağrıda) analiz edilir."""
+    def chat(mid, original, messages, **kw):
+        task = json.loads(messages[1]["content"])
+        if mid == "model1" and task.get("required_components"):
+            return FakeResult("bozuk { json")                     # bileşenli ana çağrı hep bozuk
+        return original(messages, **kw)
+
+    with MockLLMServer(responder=responder) as srv:
+        run, results = _run_with(tmp_path, srv, chat)
+    recs = results["model1"]["blocks"]
+    assert all(r["status"] == "ok" for r in recs.values())
+    assert {r.get("strategy") for r in recs.values()} == {"parça parça"}
+
+
+def test_failed_blocks_are_retried_after_the_model_finishes(tmp_path):
+    """Geçici sunucu hatası: üç plan da düşse bile model bitince başarısız blok yeniden denenir."""
+    state = {"left": 3}
+
+    def chat(mid, original, messages, **kw):
+        if mid == "model1" and state["left"] > 0:
+            state["left"] -= 1
+            raise LLMError("Sunucu hatası (HTTP 503)", 503, retryable=True)
+        return original(messages, **kw)
+
+    with MockLLMServer(responder=responder) as srv:
+        run, results = _run_with(tmp_path, srv, chat)
+    recs = results["model1"]["blocks"]
+    first = recs[run.blocks.blocks[0].block_id]
+    assert all(r["status"] == "ok" for r in recs.values())
+    assert first["retry_pass"] == 1 and run.stats["model1"].blocks_failed == 0
+
+
+def test_configuration_errors_are_not_retried(tmp_path):
+    calls = {"n": 0}
+
+    def chat(mid, original, messages, **kw):
+        if mid == "model1":
+            calls["n"] += 1
+            raise LLMError("Yetki reddedildi (HTTP 401).", 401)
+        return original(messages, **kw)
+
+    with MockLLMServer(responder=responder) as srv:
+        run, results = _run_with(tmp_path, srv, chat)
+    recs = results["model1"]["blocks"]
+    assert all(r["status"] == "failed" and r["fatal"] for r in recs.values())
+    assert calls["n"] == len(recs) + 1          # blok başına tek deneme (+ kart özeti); planlar/turlar boşa denenmez

@@ -49,6 +49,10 @@ OUTPUT_SAFETY = 0.7                 # çıktı limitinin bu oranı aşılmasın
 Event = Callable[[dict], None]
 
 
+# (ad, çıktı bütçesi oranı, her parça ayrı çağrıda mı)
+BLOCK_STRATEGIES = [("normal", 1.0, False), ("küçük parçalar", 0.5, False), ("parça parça", 0.25, True)]
+
+
 class _Either:
     """İptal veya "bitenlerle bitir" isteklerinden biri gelince durur."""
 
@@ -229,12 +233,17 @@ class ProductionRun:
         discs = [d.to_dict() for d in self.disc_by_block.get(block.block_id, [])]
         return block_payload(self.board, block, {r["net"]: r for r in self.rails}, discs)
 
-    def plan_components(self, block, max_output_tokens: int) -> tuple[list[str], list[str], list[list[str]]]:
-        """(zorunlu, isteğe bağlı, ayrı gruplarda istenecek pasifler)."""
+    def plan_components(self, block, max_output_tokens: int,
+                        split_all: bool = False) -> tuple[list[str], list[str], list[list[str]]]:
+        """(zorunlu, isteğe bağlı, ayrı gruplarda istenecek parçalar). ``split_all``: ana çağrıda hiç parça
+        istenmez; her entegre/konnektör kendi çağrısında, pasifler küçük gruplarda (en küçük cevaplar)."""
         cat = self.board.category
         main = [r for r in block.components if cat(r) in (IC, DISCRETE, CONNECTOR)]
         passives = [r for r in block.components if cat(r) == PASSIVE]
         optional = [r for r in block.components if cat(r) == TEST_POINT]
+        if split_all:
+            size = max(3, int(max_output_tokens * OUTPUT_SAFETY * 0.85 / TOKENS_PER_COMPONENT))
+            return [], [], [[r] for r in main] + [passives[i:i + size] for i in range(0, len(passives), size)]
         n_disc = len(self.disc_by_block.get(block.block_id, []))
         budget = int(max_output_tokens * OUTPUT_SAFETY)
         estimate = (BASE_OUTPUT_TOKENS + sum(self._component_output_tokens(r) for r in main + passives)
@@ -340,6 +349,8 @@ class ProductionRun:
             emit({"type": "block", "model": model.model_id, "block": block.block_id, "done": i + 1,
                   "total": total, "status": record["status"], "message": msg})
 
+        self._retry_failed_blocks(client, model, block_records, calibrator, on_call, token, emit, stats, total)
+
         summary = None
         if not (token is not None and token.cancelled):
             summary = self.store.load(model.model_id, "_summary")
@@ -353,28 +364,69 @@ class ProductionRun:
         return {"blocks": block_records, "summary": summary, "complete": not cancelled and
                 len(block_records) == total}
 
+    def _retry_failed_blocks(self, client, model, block_records, calibrator, on_call, token, emit, stats, total):
+        """Model bütün blokları bitirdikten sonra başarısız kalanları beklemeli turlarla yeniden dener
+        (geçici sunucu yoğunluğu, ağ kesintisi). Ayar hatası (yetki/adres) olanlar denenmez."""
+        th = self.config.thresholds
+        wait = th.failed_block_retry_wait_s
+        for pass_no in range(1, th.failed_block_retry_passes + 1):
+            failed = [b for b in self.blocks.blocks if block_records.get(b.block_id, {}).get("status") == "failed"
+                      and not block_records[b.block_id].get("fatal")]
+            if not failed or (token is not None and token.cancelled):
+                return
+            emit({"type": "log", "model": model.model_id,
+                  "message": f"{len(failed)} başarısız blok {wait:g} sn sonra yeniden denenecek "
+                             f"(tur {pass_no}/{th.failed_block_retry_passes})"})
+            end = time.monotonic() + wait
+            while time.monotonic() < end:
+                if token is not None and token.cancelled:
+                    return
+                time.sleep(min(0.5, max(0.0, end - time.monotonic())))
+            for block in failed:
+                if token is not None and token.cancelled:
+                    return
+                record = self._produce_block(client, model, block, calibrator, on_call, token)
+                if token is not None and token.cancelled and record["status"] != "ok":
+                    return
+                record["retry_pass"] = pass_no
+                self.store.save(model.model_id, block.block_id, record)
+                block_records[block.block_id] = record
+                if record["status"] == "ok":
+                    stats.blocks_failed -= 1
+                    stats.blocks_done += 1
+                    msg = f"{block.block_id}: yeniden denemede tamam"
+                else:
+                    msg = f"{block.block_id}: yeniden denemede de BAŞARISIZ – {record['error']}"
+                emit({"type": "block", "model": model.model_id, "block": block.block_id, "done": stats.blocks_done,
+                      "total": total, "status": record["status"], "message": msg})
+            wait *= 3
+
     def _produce_block(self, client, model: ModelConfig, block, calibrator, on_call, token) -> dict:
-        record = self._produce_block_once(client, model, block, calibrator, on_call, token, model.max_output_tokens)
-        if record.get("timed_out") and not (token is not None and token.cancelled):
-            # Zaman aşımı: aynı bloğu daha küçük cevaplarla (pasifler ayrı gruplarda) bir kez daha dene.
-            smaller = max(1024, model.max_output_tokens // 2)
-            if smaller < model.max_output_tokens:
-                first_error = record["error"]
-                retry = self._produce_block_once(client, model, block, calibrator, on_call, token, smaller)
+        """Blok başarısız olmasın diye sırayla daha küçük cevaplar isteyen planlar denenir:
+        1) normal, 2) yarım çıktı bütçesi (pasifler ayrı gruplarda), 3) parça parça (her entegre ayrı çağrıda).
+        Yetki/adres hatası gibi ayar sorunlarında denenmez (her plan aynı hatayı alır)."""
+        total = None
+        for label, ratio, split in BLOCK_STRATEGIES:
+            budget = max(1024, int(model.max_output_tokens * ratio))
+            rec = self._produce_block_once(client, model, block, calibrator, on_call, token, budget, split)
+            if total is not None:
                 for key in ("attempts", "corrections", "continuations", "prompt_tokens", "completion_tokens"):
-                    retry[key] += record[key]
-                retry["raw"] = record["raw"] + retry["raw"]
-                retry["errors"] = record["errors"] + [[f"zaman aşımı, küçük parçalarla yeniden denendi: {first_error}"]] \
-                    + retry["errors"]
-                retry["split_retry"] = True
-                record = retry
-        record.pop("timed_out", None)
-        return record
+                    rec[key] += total[key]
+                rec["raw"] = total["raw"] + rec["raw"]
+                rec["errors"] = total["errors"] + [[f"önceki plan başarısız ({total['error']}); '{label}' denendi"]] \
+                    + rec["errors"]
+                rec["strategy"] = label
+                rec["split_retry"] = True
+            total = rec
+            if rec["status"] == "ok" or rec.get("fatal") or (token is not None and token.cancelled):
+                break
+        total.pop("timed_out", None)
+        return total
 
     def _produce_block_once(self, client, model: ModelConfig, block, calibrator, on_call, token,
-                            output_budget: int) -> dict:
+                            output_budget: int, split_all: bool = False) -> dict:
         payload = self.block_input(block)
-        required, optional, batches = self.plan_components(block, output_budget)
+        required, optional, batches = self.plan_components(block, output_budget, split_all)
         dnp = [dnp_entry(self.board, r) for r in self.dnp_by_block.get(block.block_id, [])]
         max_corr = self.config.thresholds.max_correction_rounds
         record = {"status": "ok", "block_id": block.block_id, "attempts": 0, "corrections": 0,
@@ -410,7 +462,8 @@ class ProductionRun:
             record.update(status="failed", error=str(exc))
             record["timed_out"] = isinstance(exc.__cause__, LLMError) and exc.__cause__.timeout
         except LLMError as exc:
-            record.update(status="failed", error=str(exc), timed_out=exc.timeout)
+            record.update(status="failed", error=str(exc), timed_out=exc.timeout,
+                          fatal=exc.status in (401, 403, 404) or "API URL" in str(exc))
         record["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         return record
 
