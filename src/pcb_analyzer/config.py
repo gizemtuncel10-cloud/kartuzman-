@@ -53,7 +53,7 @@ class ScoreWeights:
 @dataclass
 class Thresholds:
     rail_ic_count: int = 3                 # regex dışı net için entegre eşiği
-    block_max_ics: int = 6                 # bir blokta en fazla entegre (aşılırsa bölünür)
+    block_max_ics: int = 0                 # bir blokta en fazla entegre (0 = sınır yok, yalnız token bütçesi)
     block_min_components: int = 3          # entegresiz ve bundan küçük küme komşuya katılır
     hub_min_nets: int = 24                 # merkez entegre (FPGA/işlemci): en az bu kadar sinyal net'i…
     hub_min_ics: int = 3                   # …ve en az bu kadar başka entegreye bağlantı
@@ -155,6 +155,8 @@ class AppConfig:
             if m.timeout_s == _LEGACY_TIMEOUT_S:      # eski varsayılan, kullanıcı değiştirmemiş
                 m.timeout_s = ModelConfig.timeout_s
         cfg.thresholds = _dataclass_from(Thresholds, data.get("thresholds", {}), Thresholds())
+        if (data.get("thresholds") or {}).get("block_max_ics") == _LEGACY_BLOCK_MAX_ICS:
+            cfg.thresholds.block_max_ics = 0          # eski varsayılan 6: kullanıcı isteğiyle sınır kaldırıldı
         cfg.weights = _dataclass_from(ScoreWeights, data.get("weights", {}), ScoreWeights())
         cfg.patterns = _dataclass_from(Patterns, data.get("patterns", {}), Patterns())
         _upgrade_default_patterns(cfg.patterns)
@@ -165,6 +167,7 @@ class AppConfig:
 
 
 _LEGACY_TIMEOUT_S = 120.0
+_LEGACY_BLOCK_MAX_ICS = 6
 
 # Önceki sürümlerin varsayılan desenleri. Kayıtlı ayardaki liste bunlarla aynıysa kullanıcı
 # değiştirmemiş demektir; yeni varsayılan kullanılır (değiştirilmiş listelere dokunulmaz).

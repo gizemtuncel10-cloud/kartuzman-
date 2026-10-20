@@ -76,7 +76,7 @@ Hiçbir model hakem olarak işaretlenmezse tüm modeller hakemlik yapar.
 
 Diğer sekmeler:
 - **Eşikler ve skor:**
-  - entegre eşiği (varsayılan 3) ve blok sınırları (en fazla 6 entegre, en az 3 parça)
+  - entegre eşiği (varsayılan 3) ve blok sınırları (entegre sayısı varsayılan sınırsız, yalnız token bütçesi; entegresiz en küçük blok 3 parça)
   - merkez entegre eşikleri (en az 24 sinyal net'i ve en az 3 bağlı entegre; bkz. Blok önizleme)
   - girdi bütçesi oranı, düzeltme turu sayısı (3)
   - skor ağırlıkları, hakem/kod oranı (%70 / %30) ve tartışmalı blok eşiği (3 puan)
@@ -162,6 +162,20 @@ Bloklar kodla ayrılır. Modeller blok sınırlarını belirlemez. Bu ekranda ş
 Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hesaplanır: pencere × girdi oranı − 3.000. Ayarları değiştirdiyseniz **Yeniden hesapla** düğmesine basın.
 
 İlk gerçek kartta blok sınırlarını bir mühendis gözüyle kontrol etmeniz önerilir. Uymayanlar için blok sınırlarını (entegre sayısı, en küçük blok, merkez entegre eşikleri) Ayarlar'dan değiştirebilirsiniz.
+
+**Yeni blok türleri:**
+- **Konnektörler arası hatlar:** entegreye gitmeyen, bir konnektörden başka konnektöre giden hatlar (doğrudan veya seri direnç, ESD diyotu, filtre üzerinden). Bu pasifler ve yalnız bu hatları taşıyan konnektörler bu bloktadır.
+- **Merkez ↔ konnektör hatları:** FPGA/işlemci gibi merkez entegreden bir konnektöre giden hatlar (konnektör + aradaki seri/ESD pasifleri), konnektör başına ayrı blok ("U1 ↔ J5 hatları").
+- **Entegre sayısı sınırı yoktur** (Ayarlar → Eşikler'de "Sınırsız"); bloklar yalnız modelin token bütçesine sığmazsa bölünür. Eski ayardaki 6 değeri kendiliğinden sınırsıza çevrilir.
+
+**Bağlam kopmasın diye:** Her bloğun model girdisinde, arayüz net'lerinin blok dışında ulaştığı entegre/konnektör pinleri datasheet pin adlarıyla (`interface_pins`, ör. `U1.A5 (IO_L1P)`) ve konnektörden konnektöre hatlar (`connector_links`) da bulunur. Model bloğu analiz ederken sinyalin nereden gelip nereye gittiğini bilir.
+
+**Blokları düzenle** paneli:
+- **Yapay zekâyla kontrol et:** seçilen modele blok özeti gider (entegreler, parça numaraları, açıklamalar, arayüz net'leri; ham netlist gitmez). Model **kopan bağlam** (ör. algılayıcı → yükselteç → ADC zinciri, regülatör ve FB/EN parçaları, bus ve pull-up'ları iki bloğa bölünmüş) ve birleştirme / parça taşıma / anlamlı ad önerileri verir. Kopan bağlamlar ⚠ ile gösterilir; geçersiz öneriler (kartta olmayan parça, olmayan blok) ✗ ile işaretlenir ve seçilemez.
+- Önerileri işaretleyip **Seçili önerileri uygula** deyin. Hiçbir öneri kendiliğinden uygulanmaz.
+- **Elle düzenleme:** ağaçta bir parça seçip **Hedef blok**'a **taşıyın** ya da **yeni bloğa taşıyın** (ad kutusundaki adla); bir blok seçip hedef blokla **birleştirin**; seçili bloğa **ad verin**.
+- Her düzenlemede kod denetler: her parça yine tam bir blokta olmalı ve blok token bütçesini aşmamalı; aşan düzenleme gerekçesiyle reddedilir.
+- Düzenlemeler parça adına bağlı tutulur; **Yeniden hesapla** veya ayar değişikliğinden sonra da uygulanır. **Düzenlemeleri geri al** kodun çıkardığı bloklara döner. Analizde üç model de aynı (düzenlenmiş) blokları görür.
 
 ---
 

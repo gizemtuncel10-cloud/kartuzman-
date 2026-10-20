@@ -430,3 +430,52 @@ def test_run_page_finish_with_one_completed_model(window, app, tmp_path):
     assert "Bitenlerle bitirildi" in page.stage_label.text()
     assert window.results_page.plan_table.rowCount() > 0
     assert "tek model" in window.chat_page.source_label.text()
+
+
+def test_blocks_page_review_and_manual_edits(window, app):
+    """Yapay zekâ önerileri işaretlenince uygulanır; parça taşıma, ad değiştirme ve geri alma."""
+    from mock_llm_server import MockLLMServer
+    from PySide6.QtCore import Qt
+    page = window.blocks_page
+    _load_small(window, app)
+    window.rails_page.confirm_rails()
+    _wait_for_tasks(app)
+    ids = [b.block_id for b in window.state.blocks.blocks]
+    u3_block = window.state.blocks.block_of["U3"]
+
+    def responder(messages, model):
+        return {"broken_context": [{"blocks": ids[1:3], "nets": ["VREF"], "note": "kanal bölünmüş"}],
+                "suggestions": [{"op": "rename", "block": u3_block, "name": "TIA ölçüm kanalı",
+                                 "reason": "U3 transempedans", "confidence": "high"},
+                                {"op": "move", "refdes": "U999", "to": ids[0]}]}
+
+    with MockLLMServer(responder=responder) as srv:
+        m = window.config.model("model1")
+        m.api_url, m.model_name, m.max_retries = srv.url, "good", 0
+        page.refresh_models()
+        page.review_model.setCurrentIndex(page.review_model.findData("model1"))
+        assert page.review_button.isEnabled()
+        page.start_review()
+        _wait_for_tasks(app)
+    texts = [page.suggestion_list.item(i).text() for i in range(page.suggestion_list.count())]
+    assert texts[0].startswith("⚠ Kopan bağlam") and texts[2].startswith("✗")
+    page.suggestion_list.item(1).setCheckState(Qt.Checked)
+    assert page.apply_suggestions()
+    named = next(b for b in window.state.blocks.blocks if "U3" in b.components)
+    assert named.name == "TIA ölçüm kanalı" and len(window.state.block_edits) == 1
+    # Elle: R7'yi yeni bloğa taşı.
+    for i in range(page.tree.topLevelItemCount()):
+        top = page.tree.topLevelItem(i)
+        for j in range(top.childCount()):
+            if top.child(j).text(0) == "R7":
+                page.tree.setCurrentItem(top.child(j))
+    page.rename_edit.setText("Kontrol girişi")
+    assert page.move_selected(new=True)
+    assert any(b.name == "Kontrol girişi" and b.components == ["R7"] for b in window.state.blocks.blocks)
+    assert "1 düzenleme uygulandı" in page.edit_status.text() and len(window.state.block_edits) == 2
+    # Yeniden hesaplamada düzenlemeler korunur; geri alınca kod blokları gelir.
+    page.start_split()
+    _wait_for_tasks(app)
+    assert any(b.name == "Kontrol girişi" for b in window.state.blocks.blocks)
+    page.undo_edits()
+    assert not window.state.block_edits and not any(b.name == "Kontrol girişi" for b in window.state.blocks.blocks)

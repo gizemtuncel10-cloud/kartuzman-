@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from pcb_analyzer.block_review import review_messages  # noqa: E402
 from pcb_analyzer.component_types import type_inference_prompt  # noqa: E402
 from pcb_analyzer.llm import prompts as P  # noqa: E402
 from pcb_analyzer.rail_inference import rail_inference_messages  # noqa: E402
@@ -66,6 +67,11 @@ def main() -> None:
         section("6b. Eksik tür tamamlama (isteğe bağlı)",
                 "Yalnız MPN, açıklama ve üretici gider; bağlantı bilgisi gitmez.",
                 type_inference_prompt([{"refdes": "<refdes>", "manufacturer_pn": "<MPN>", "description": "<açıklama>"}])),
+        section("6c. Blok ayırma kontrolü (isteğe bağlı, blok önizlemede 'Yapay zekâyla kontrol et')",
+                "Ham netlist gitmez: blok başına entegreler (MPN, açıklama), konnektörler, pasif sayıları, arayüz "
+                "net'leri ve bloklar arası ortak net sayıları. Öneriler kodla doğrulanır, kullanıcı onaylamadan uygulanmaz.",
+                review_messages("<blok özeti: token_budget_per_block, blocks[{block_id, name, kind, est_tokens, ics, "
+                                "connectors, other_parts, interfaces}], block_pairs_by_shared_nets>")),
         section("7. Düzeltme turu", "Kod kontrolünden geçmeyen cevaptan sonra, aynı konuşmaya eklenir.",
                 [P.correction_message(["<kodun bulduğu hata 1>", "<hata 2>"])]),
         section("8. Devam turu", "Cevap çıktı sınırında kesildiyse eklenir.", [P.continuation_message()]),

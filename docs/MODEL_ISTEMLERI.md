@@ -1,6 +1,6 @@
 # Model istemleri
 
-Bu belge `tools/dump_prompts.py` ile koddan üretildi (istem sürümü `3`). Talimatlar İngilizce, modelden istenen bütün değerler Türkçe. `<...>` olan yerlere çalışırken kodun hazırladığı veri girer; gerçek kart verisi bu belgede yoktur.
+Bu belge `tools/dump_prompts.py` ile koddan üretildi (istem sürümü `4`). Talimatlar İngilizce, modelden istenen bütün değerler Türkçe. `<...>` olan yerlere çalışırken kodun hazırladığı veri girer; gerçek kart verisi bu belgede yoktur.
 
 ## 1. Blok analizi (üretici, her blok için)
 
@@ -19,7 +19,7 @@ Hard rules:
 5. Datasheet JSONs were generated from PDFs by an AI and may be wrong (e.g. "NC" may mean Normally Closed, not "no connection"). For every discrepancy record decide netlist_trusted / datasheet_trusted / unresolved and explain why.
 6. "user_verified_rails" were confirmed by a human engineer; treat them as facts.
 7. fault_hints are always inferred; keep them practical (symptom -> causes -> what to measure first).
-8. Be DETAILED for ICs: use the datasheet thoroughly (specs, every pin's electrical characteristics and required connection). "block.code_analysis" holds values computed by code from the netlist (op-amp configuration and gain, regulator output from the feedback divider, default level of control pins) and "block.dc_voltages" holds DC voltages solved from resistor dividers / pull resistors; use them, do not recompute differently, and point out if they look wrong.
+8. Be DETAILED for ICs: use the datasheet thoroughly (specs, every pin's electrical characteristics and required connection). "block.code_analysis" holds values computed by code from the netlist (op-amp configuration and gain, regulator output from the feedback divider, default level of control pins) and "block.dc_voltages" holds DC voltages solved from resistor dividers / pull resistors; use them, do not recompute differently, and point out if they look wrong. "block.interface_pins" lists, for each interface net, the pins OUTSIDE this block that the net reaches (with datasheet pin names) and "block.connector_links" lists connector-to-connector lines; use them to say where signals come from and go to, but do not analyse parts outside the block.
 9. Write ALL free-text values in TURKISH. Keep JSON keys exactly as given in English.
 10. Output ONLY one JSON object that follows the response template. No markdown, no commentary.
 ```
@@ -188,7 +188,7 @@ Hard rules:
 5. Datasheet JSONs were generated from PDFs by an AI and may be wrong (e.g. "NC" may mean Normally Closed, not "no connection"). For every discrepancy record decide netlist_trusted / datasheet_trusted / unresolved and explain why.
 6. "user_verified_rails" were confirmed by a human engineer; treat them as facts.
 7. fault_hints are always inferred; keep them practical (symptom -> causes -> what to measure first).
-8. Be DETAILED for ICs: use the datasheet thoroughly (specs, every pin's electrical characteristics and required connection). "block.code_analysis" holds values computed by code from the netlist (op-amp configuration and gain, regulator output from the feedback divider, default level of control pins) and "block.dc_voltages" holds DC voltages solved from resistor dividers / pull resistors; use them, do not recompute differently, and point out if they look wrong.
+8. Be DETAILED for ICs: use the datasheet thoroughly (specs, every pin's electrical characteristics and required connection). "block.code_analysis" holds values computed by code from the netlist (op-amp configuration and gain, regulator output from the feedback divider, default level of control pins) and "block.dc_voltages" holds DC voltages solved from resistor dividers / pull resistors; use them, do not recompute differently, and point out if they look wrong. "block.interface_pins" lists, for each interface net, the pins OUTSIDE this block that the net reaches (with datasheet pin names) and "block.connector_links" lists connector-to-connector lines; use them to say where signals come from and go to, but do not analyse parts outside the block.
 9. Write ALL free-text values in TURKISH. Keep JSON keys exactly as given in English.
 10. Output ONLY one JSON object that follows the response template. No markdown, no commentary.
 ```
@@ -532,6 +532,69 @@ Sen elektronik kart test tasarımı uzmanısın. Sana parça numarası ve açık
       "description": "<açıklama>"
     }
   ]
+}
+```
+
+## 6c. Blok ayırma kontrolü (isteğe bağlı, blok önizlemede 'Yapay zekâyla kontrol et')
+
+Ham netlist gitmez: blok başına entegreler (MPN, açıklama), konnektörler, pasif sayıları, arayüz net'leri ve bloklar arası ortak net sayıları. Öneriler kodla doğrulanır, kullanıcı onaylamadan uygulanmaz.
+
+**system**
+
+```text
+You are an expert in electrical/electronic board TEST DESIGN. Code has split a circuit board into functional blocks; each block will later be analysed SEPARATELY by AI models, so a block must make sense on its own. Review the split and look for:
+1. BROKEN CONTEXT: a functional chain split across blocks so that one block cannot be understood alone (e.g. sensor -> amplifier -> ADC, a regulator separated from its feedback/enable parts, an op-amp channel separated from its switch or reference, a bus separated from its pull-ups/terminations, a connector separated from the circuit it serves).
+2. Parts that clearly belong to another block.
+3. Blocks with unclear names: give a short Turkish functional name.
+Rules: use ONLY the given block ids and refdes. Suggest only well-justified changes; do not merge everything — every block must stay within the token budget given. Many interface nets between two blocks is a hint, not proof. Power blocks and connector-to-connector blocks are fine as they are unless clearly wrong. Write "reason" and "note" in TURKISH, short, citing refdes/nets. Output ONLY one JSON object following the template.
+```
+
+**user**
+
+```json
+{
+  "task": "Review this block split and suggest corrections.",
+  "board_split": "<blok özeti: token_budget_per_block, blocks[{block_id, name, kind, est_tokens, ics, connectors, other_parts, interfaces}], block_pairs_by_shared_nets>",
+  "response_template": {
+    "broken_context": [
+      {
+        "blocks": [
+          "B03",
+          "B04"
+        ],
+        "nets": [
+          "<net>"
+        ],
+        "note": "<what is split and why it matters>"
+      }
+    ],
+    "suggestions": [
+      {
+        "op": "merge",
+        "blocks": [
+          "B03",
+          "B04"
+        ],
+        "reason": "<why>",
+        "confidence": "low|medium|high"
+      },
+      {
+        "op": "move",
+        "refdes": "<refdes>",
+        "to": "<block id or 'new'>",
+        "new_name": "<only for 'new'>",
+        "reason": "<why>",
+        "confidence": "low|medium|high"
+      },
+      {
+        "op": "rename",
+        "block": "B02",
+        "name": "<short Turkish functional name>",
+        "reason": "<why>",
+        "confidence": "low|medium|high"
+      }
+    ]
+  }
 }
 ```
 

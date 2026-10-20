@@ -118,7 +118,11 @@ def test_hub_ic_gets_own_block_and_peripherals_stay_with_their_circuits(fpga):
     hub = block["U1"]
     assert hub.name == "U1 merkez entegre ve çevresi"
     # Yalnız merkeze hizmet edenler merkez bloğunda: osilatör, konfigürasyon flash'ı, LED'ler, GPIO dirençleri.
-    assert {"Y1", "U60", "D1", "D16", "J1"} <= set(hub.components)
+    assert {"Y1", "U60", "D1", "D16"} <= set(hub.components)
+    # FPGA'den GPIO konnektörüne giden hatlar (konnektör + seri dirençler) kendi bloğunda.
+    gpio = block["J1"]
+    assert gpio.kind == "hub_io" and gpio.name == "U1 ↔ J1 hatları" and gpio is not hub
+    assert "U1" not in gpio.components and any(r.startswith("R") for r in gpio.components)
     assert set(hub.ics) == {"U1", "U60"}                        # Y1 (osilatör) ayrık parça, entegre sayılmaz
     # Çevre birimleri kendi devreleriyle: ADC ön katı ADC'den, PHY trafosundan kopmaz; SDRAM ayrı.
     assert block["U10"] is block["U11"] is block["U12"] and block["U10"] is not hub
@@ -196,3 +200,42 @@ def test_block_budget_uses_smallest_selected_model():
     for m in cfg.models:
         m.enabled = False
     assert block_budget(cfg) == (0, None)
+
+
+def test_connector_to_connector_lines_get_own_block():
+    """J1 ↔ J2 doğrudan ve seri direnç + ESD diyotuyla bağlı; entegreye gitmiyor: 'Konnektörler arası hatlar'."""
+    from pathlib import Path
+    from pcb_analyzer.config import Patterns
+    from pcb_analyzer.datasheets.loader import DatasheetIndex
+    from pcb_analyzer.loading import build_board
+    from pcb_analyzer.netlist.loader import parse_netlist
+    from pcb_analyzer.rails import detect_rails, verified_rails
+    from test_robustness import OPA, BoardBuilder
+    from pcb_analyzer.datasheets.loader import parse_datasheet
+    b = BoardBuilder("C2C", {"+5V", "-5V"})
+    b.add("J1", None, "SYNHDR", {1: "LINK_A", 2: "LINK_B_J1", 3: "GND"})
+    b.add("J2", None, "SYNHDR", {1: "LINK_A", 2: "LINK_B_J2", 3: "GND"})
+    b.res("LINK_B_J1", "LINK_B_J2", "0R1")
+    b.add("D1", "Diode", "SYNTVS", {1: "LINK_B_J1", 2: "GND"})
+    b.add("U1", None, "SYNOPA", {1: "OUT", 2: "INV", 3: "IN", 4: "-5V", 8: "+5V"})
+    b.res("OUT", "INV")
+    b.add("J3", None, "SYNHDR", {1: "IN", 2: "OUT", 3: "GND"})
+    netlist, sheets = b.build({"SYNOPA.json": OPA})
+    board = build_board(parse_netlist(netlist), DatasheetIndex([parse_datasheet(d, Path(n)) for n, d in sheets.items()]),
+                        Patterns())
+    cands = detect_rails(board, Patterns(), 3)
+    result = split_blocks(board, verified_rails(cands, cands), 60_000)
+    block = {r: blk for blk in result.blocks for r in blk.components}
+    c2c = block["J1"]
+    assert c2c.kind == "passthrough" and c2c.name == "Konnektörler arası hatlar"
+    assert {"J1", "J2", "R1", "D1"} == set(c2c.components)
+    assert block["J3"] is block["U1"]                       # entegreye giden konnektör kendi devresinde
+
+
+def test_ic_count_limit_is_off_by_default(large):
+    board, rails = large
+    from pcb_analyzer.config import Thresholds
+    assert Thresholds().block_max_ics == 0
+    unlimited = split_blocks(board, rails, 10_000_000, max_ics=0)
+    limited = split_blocks(board, rails, 10_000_000, max_ics=6)
+    assert max(len(b.ics) for b in unlimited.blocks) > 6 >= max(len(b.ics) for b in limited.blocks)

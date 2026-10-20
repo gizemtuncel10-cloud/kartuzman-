@@ -11,7 +11,11 @@ Algoritma:
      kendi devreleriyle gruplanır. Yalnız merkeze bağlı parçalar (LED, seri direnç, osilatör,
      konfigürasyon belleği) merkezin bloğuna gider; merkezle çevre arasındaki net'ler blok
      arayüzü olur.
-  3. Entegre sayısı veya token bütçesi aşan kümeler entegre merkezlerine göre bölünür
+  2c. Entegresiz ve en az iki konnektöre giden kümeler (konnektörden konnektöre hatlar: seri direnç,
+     ESD, filtre) ve yalnız bu hatları taşıyan konnektörler "Konnektörler arası hatlar" bloğuna gider.
+  2d. Merkez entegreden konnektöre giden hatlar (konnektör + aradaki seri/ESD pasifleri) konnektör
+     başına ayrı "merkez ↔ konnektör" bloğu olur.
+  3. Entegre sayısı sınırı (varsayılan yok) veya token bütçesi aşan kümeler entegre merkezlerine göre bölünür
      (her pasif en yakın entegreye), sonra sınırlar içinde en çok net paylaşan gruplar
      yeniden birleştirilir.
   4. Entegresiz küçük kümeler, aynı konnektörü paylaştığı bloğa katılır.
@@ -39,7 +43,10 @@ from .tokens import estimate_tokens
 POWER = "power"
 FUNCTIONAL = "functional"
 INTERFACE = "interface"
-KIND_LABELS = {POWER: "Güç", FUNCTIONAL: "Fonksiyonel", INTERFACE: "Arayüz"}
+PASSTHROUGH = "passthrough"      # konnektörden konnektöre hatlar
+HUB_IO = "hub_io"                # merkez entegre (FPGA/işlemci) ↔ konnektör hatları
+KIND_LABELS = {POWER: "Güç", FUNCTIONAL: "Fonksiyonel", INTERFACE: "Arayüz",
+               PASSTHROUGH: "Konnektörler arası", HUB_IO: "Merkez ↔ konnektör"}
 HUB_HELPER_MAX_NETS = 8   # merkezle bundan çok net paylaşan entegre (bellek, PHY) kendi bloğunda kalır
 
 _OUTPUT_PIN = re.compile(r"^(V?OUT|OUT[A-Z0-9_+-]*|[A-Z]?OUT\d*|Q\d*|TX[D]?|SDO|DOUT)$", re.IGNORECASE)
@@ -83,11 +90,12 @@ class _Splitter:
         self.rail_nets = set(rail_types)
         self.budget = budget
         self.cpt = chars_per_token
-        self.max_ics = max(1, max_ics)
+        self.max_ics = max_ics if max_ics > 0 else 0     # 0: entegre sayısı sınırı yok (yalnız token bütçesi)
         self.min_components = min_components
         self.hub_min_nets = hub_min_nets
         self.hub_min_ics = hub_min_ics
         self.hubs: list[str] = []
+        self.hub_io_hub: dict[str, str] = {}       # konnektör -> merkez entegre
         self.notes: list[str] = []
         nl = board.netlist
         self.populated = [c.refdes for c in nl.components.values() if c.populated]
@@ -142,9 +150,18 @@ class _Splitter:
         clusters = [set(c) for c in nx.connected_components(graph)]
 
         functional: list[set[str]] = []
+        self.passthrough: set[str] = set()
+        self.hub_io: dict[str, set[str]] = {}
         for cluster in clusters:
             hub = self._private_hub(cluster) if hub_set else None
-            if self._is_converter(cluster):
+            conns = self._connectors_of(cluster)
+            if not self.ics(cluster) and hub and conns:
+                key = sorted(conns, key=natural_key)[0]
+                self.hub_io.setdefault(key, set()).update(cluster)
+                self.hub_io_hub[key] = hub
+            elif not self.ics(cluster) and not hub and len(conns) >= 2 and not self._touches_ic(cluster):
+                self.passthrough |= cluster
+            elif self._is_converter(cluster):
                 power.extend(cluster)
                 self.notes.append(f"{', '.join(sorted(self.ics(cluster), key=natural_key))}: dışa sinyali olmayan, "
                                   "birden fazla beslemeye bağlı küme güç bloğuna alındı.")
@@ -162,7 +179,14 @@ class _Splitter:
         groups += [(FUNCTIONAL, sorted(g, key=natural_key)) for g in hub_groups.values()]
         groups += [(FUNCTIONAL, sorted(g, key=natural_key)) for g in functional]
         groups.sort(key=lambda g: (g[0] != POWER, natural_key(g[1][0])))
+        groups += [(HUB_IO, sorted(g, key=natural_key)) for _, g in sorted(self.hub_io.items(),
+                                                                          key=lambda kv: natural_key(kv[0]))]
+        if self.passthrough:
+            groups.append((PASSTHROUGH, sorted(self.passthrough, key=natural_key)))
         return self._attach_edges(groups)
+
+    def _touches_ic(self, cluster: set[str]) -> bool:
+        return any(self.cat[m] == IC for r in cluster for n in self.signal_nets[r] for m in self.net_members[n])
 
     def _find_hubs(self, core: list[str]) -> list[str]:
         """FPGA/işlemci gibi merkez entegreler: en az ``hub_min_nets`` sinyal net'i ve doğrudan veya tek bir
@@ -216,7 +240,7 @@ class _Splitter:
 
     def _split_large(self, cluster: set[str], graph: nx.Graph) -> list[set[str]]:
         ics = sorted(self.ics(cluster), key=natural_key)
-        if len(ics) <= self.max_ics and self.cost(cluster) <= self.budget:
+        if (not self.max_ics or len(ics) <= self.max_ics) and self.cost(cluster) <= self.budget:
             return [cluster]
         if len(ics) < 2:
             return [cluster]   # 7. adımda paketlenerek bölünür
@@ -252,7 +276,8 @@ class _Splitter:
                 for b in adj[a]:
                     if natural_key(b) <= natural_key(a):
                         continue
-                    if group_ics[a] + group_ics[b] > self.max_ics or group_cost[a] + group_cost[b] > self.budget:
+                    if (self.max_ics and group_ics[a] + group_ics[b] > self.max_ics) \
+                            or group_cost[a] + group_cost[b] > self.budget:
                         continue
                     shared = len(group_nets[a] & group_nets[b])
                     if best is None or shared > best[0]:
@@ -271,8 +296,8 @@ class _Splitter:
                     adj[n].add(a)
                     adj[a].add(n)
             adj[a].discard(a)
-        self.notes.append(f"{len(ics)} entegreli küme {len(groups)} bloğa bölündü "
-                          f"(sınır: {self.max_ics} entegre, {self.budget} token).")
+        limit = f"{self.max_ics} entegre, " if self.max_ics else ""
+        self.notes.append(f"{len(ics)} entegreli küme {len(groups)} bloğa bölündü (sınır: {limit}{self.budget} token).")
         return list(groups.values())
 
     def _connectors_of(self, refs) -> set[str]:
@@ -299,12 +324,36 @@ class _Splitter:
         for idx, (_, refs) in enumerate(groups):
             for r in refs:
                 block_of[r] = idx
+        kinds = [k for k, _ in groups]
+        hub_idx = {block_of[h] for h in self.hubs if h in block_of}
         interface: list[str] = []
         for r in sorted((r for r in self.populated if self.cat[r] in (CONNECTOR, TEST_POINT)), key=natural_key):
-            targets = set()
+            targets, c2c = set(), False
             for n in self.signal_nets[r]:
                 targets |= {block_of[m] for m in self.net_members[n] if m in block_of}
-            if len(targets) == 1:
+                others = [m for m in self.net_members[n] if m != r and self.cat[m] != TEST_POINT]
+                if others and all(self.cat[m] == CONNECTOR for m in others):
+                    c2c = True
+            special = {i for i in targets if kinds[i] in (HUB_IO, PASSTHROUGH)}
+            if self.cat[r] == CONNECTOR and hub_idx and targets and targets <= hub_idx | special \
+                    and (targets & hub_idx or any(kinds[i] == HUB_IO for i in targets)):
+                # Merkez entegreye (doğrudan veya seri pasiflerle) giden konnektör: kendi merkez ↔ konnektör bloğu.
+                own = next((i for i in sorted(targets) if kinds[i] == HUB_IO), None)
+                if own is None:
+                    groups.append((HUB_IO, []))
+                    kinds.append(HUB_IO)
+                    own = len(groups) - 1
+                    self.hub_io_hub[r] = next(h for h in self.hubs if block_of.get(h) in targets)
+                target = own
+            elif self.cat[r] == CONNECTOR and (c2c or special) and targets <= {i for i in targets if kinds[i] == PASSTHROUGH}:
+                # Yalnız başka konnektörlere giden hatlar: "Konnektörler arası hatlar" bloğu.
+                own = next((i for i, k in enumerate(kinds) if k == PASSTHROUGH), None)
+                if own is None:
+                    groups.append((PASSTHROUGH, []))
+                    kinds.append(PASSTHROUGH)
+                    own = len(groups) - 1
+                target = own
+            elif len(targets) == 1:
                 target = targets.pop()
             elif not targets and not self.signal_nets[r] and groups and groups[0][0] == POWER:
                 target = 0   # yalnızca raya bağlı test noktası / konnektör
@@ -317,14 +366,20 @@ class _Splitter:
             refs.sort(key=natural_key)
         if interface:
             groups.append((INTERFACE, interface))
-        return groups
+        return [(k, refs) for k, refs in groups if refs]
 
 
-def _name(kind: str, refs: list[str], ic_refs: list[str], hubs: list[str] = ()) -> str:
+def _name(kind: str, refs: list[str], ic_refs: list[str], hubs: list[str] = (), hub_io_hub: dict | None = None) -> str:
     if kind == POWER:
         return "Güç kaynağı ve dekuplaj"
     if kind == INTERFACE:
         return "Konnektör ve test arayüzü"
+    if kind == PASSTHROUGH:
+        return "Konnektörler arası hatlar"
+    if kind == HUB_IO:
+        conns = [r for r in refs if r in (hub_io_hub or {})] or refs[:1]
+        hub = (hub_io_hub or {}).get(conns[0], "merkez")
+        return f"{hub} ↔ {', '.join(conns)} hatları"
     hub = next((h for h in hubs if h in refs), None)
     if hub:
         return f"{hub} merkez entegre ve çevresi"
@@ -347,12 +402,11 @@ def _pack(splitter: _Splitter, refs: list[str]) -> list[list[str]]:
 
 
 def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, chars_per_token: float = 3.0,
-                 max_ics: int = 6, min_components: int = 3, discrepancies: list | None = None,
+                 max_ics: int = 0, min_components: int = 3, discrepancies: list | None = None,
                  hub_min_nets: int = 24, hub_min_ics: int = 3) -> BlockResult:
     """``discrepancies`` (Aşama 5) verilirse her kaydın ``block_id`` alanı doldurulur ve
     bloğun token tahmini kendi uyumsuzluklarını da içerir."""
     rail_types = {r["net"]: r["type"] for r in verified_rails}
-    rail_map = {r["net"]: r for r in verified_rails}
     splitter = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components,
                          hub_min_nets, hub_min_ics)
     groups = splitter.run()
@@ -360,19 +414,25 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
     # 7. Bütçeyi aşan grupları paketleyerek böl.
     final: list[tuple[str, list[str], str]] = []
     for kind, refs in groups:
+        name = _name(kind, refs, splitter.ics(refs), splitter.hubs, splitter.hub_io_hub)
         if len(refs) > 1 and splitter.cost(refs) > budget:
             chunks = _pack(splitter, refs)
             splitter.notes.append(f"{KIND_LABELS[kind]} grubu ({refs[0]}…) bütçeyi aştığı için {len(chunks)} parçaya bölündü.")
-            final.extend((kind, c, f" ({i}/{len(chunks)})") for i, c in enumerate(chunks, start=1))
+            final.extend((kind, c, f"{name} ({i}/{len(chunks)})") for i, c in enumerate(chunks, start=1))
         else:
-            final.append((kind, refs, ""))
+            final.append((kind, refs, name))
+    return _assemble(board, verified_rails, splitter, final, budget, chars_per_token, discrepancies,
+                     splitter.notes, splitter.hubs)
 
+
+def _assemble(board, verified_rails, splitter, final, budget, chars_per_token, discrepancies, notes, hubs):
+    rail_types = {r["net"]: r["type"] for r in verified_rails}
+    rail_map = {r["net"]: r for r in verified_rails}
     blocks: list[Block] = []
     block_of: dict[str, str] = {}
-    for i, (kind, refs, part) in enumerate(final, start=1):
+    for i, (kind, refs, name) in enumerate(final, start=1):
         block_id = f"B{i:02d}"
-        ic_refs = splitter.ics(refs)
-        block = Block(block_id, _name(kind, refs, ic_refs, splitter.hubs) + part, kind, refs, ics=ic_refs)
+        block = Block(block_id, name, kind, list(refs), ics=splitter.ics(refs))
         rails = sorted({n for r in refs for n in splitter.rails_of[r]}, key=natural_key)
         block.supply_rails = [n for n in rails if rail_types[n] != GROUND]
         block.ground = [n for n in rails if rail_types[n] == GROUND]
@@ -390,7 +450,122 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
                                        chars_per_token)
         if b.est_tokens > budget:
             b.warnings.append(f"Tahmini {b.est_tokens} token, bütçe {budget}. Tek parça/datasheet bütçeyi aşıyor.")
-    return BlockResult(blocks, block_of, budget, splitter.notes, hubs=splitter.hubs)
+    return BlockResult(blocks, block_of, budget, list(notes), hubs=list(hubs))
+
+
+# --- elle / yapay zekâ önerisiyle düzenleme -----------------------------------------------------
+# Düzenlemeler blok kimliğiyle değil "çapa" refdes'le tutulur (bloğun ilk parçası); bloklar yeniden
+# numaralansa da, ayarlar değişip bloklar yeniden hesaplansa da aynı düzenleme uygulanabilir.
+#   {"op": "merge",  "anchors": ["U3", "U7"]}              bloklar birleşir (ilk çapanın bloğunda)
+#   {"op": "move",   "refdes": "R12", "to": "U7" | None,   parça başka bloğa (None: yeni blok)
+#                    "new_name": "..."}
+#   {"op": "rename", "anchor": "U3", "name": "..."}
+
+def anchor_of(result: BlockResult, block_id: str) -> str | None:
+    block = next((b for b in result.blocks if b.block_id == block_id), None)
+    return block.components[0] if block and block.components else None
+
+
+def describe_edit(edit: dict) -> str:
+    op = edit.get("op")
+    if op == "merge":
+        return "Birleştir: " + " + ".join(f"{a} bloğu" for a in edit.get("anchors", []))
+    if op == "move":
+        dest = f"{edit['to']} bloğuna" if edit.get("to") else f"yeni bloğa ({edit.get('new_name') or 'adsız'})"
+        return f"Taşı: {edit.get('refdes')} → {dest}"
+    if op == "rename":
+        return f"Ad: {edit.get('anchor')} bloğu → \"{edit.get('name')}\""
+    return str(edit)
+
+
+def apply_block_edits(board: LoadedBoard, verified_rails: list[dict], result: BlockResult, edits: list[dict],
+                      chars_per_token: float = 3.0, discrepancies: list | None = None
+                      ) -> tuple[BlockResult, list[dict], list[tuple[dict, str]]]:
+    """Düzenlemeleri sırayla uygular. Her parça yine tam bir blokta kalır; bütçeyi aşan veya geçersiz
+    düzenleme reddedilir. (yeni sonuç, uygulananlar, [(reddedilen, gerekçe)])."""
+    budget = result.budget
+    rail_types = {r["net"]: r["type"] for r in verified_rails}
+    sp = _Splitter(board, rail_types, budget, chars_per_token, 0, 3)
+    groups = [{"kind": b.kind, "refs": list(b.components), "name": b.name} for b in result.blocks]
+    applied, rejected = [], []
+
+    def find(refdes):
+        return next((g for g in groups if refdes in g["refs"]), None)
+
+    for edit in edits:
+        snapshot = [{**g, "refs": list(g["refs"])} for g in groups]
+        op = edit.get("op")
+        touched = []
+        reason = None
+        if op == "merge":
+            targets = []
+            for a in edit.get("anchors", []):
+                g = find(a)
+                if g is None:
+                    reason = f"{a} hiçbir blokta yok"
+                    break
+                if all(g is not t for t in targets):
+                    targets.append(g)
+            if reason is None and len(targets) < 2:
+                reason = "birleştirilecek en az iki farklı blok yok"
+            if reason is None:
+                dest = targets[0]
+                for g in targets[1:]:
+                    dest["refs"] += g["refs"]
+                    if g["kind"] != dest["kind"]:
+                        dest["kind"] = FUNCTIONAL
+                    groups.remove(g)
+                touched = [dest]
+        elif op == "move":
+            r = edit.get("refdes")
+            src = find(r)
+            if src is None:
+                reason = f"{r} hiçbir blokta yok"
+            elif edit.get("to"):
+                dest = find(edit["to"])
+                if dest is None:
+                    reason = f"hedef {edit['to']} hiçbir blokta yok"
+                elif dest is src:
+                    reason = f"{r} zaten o blokta"
+                else:
+                    src["refs"].remove(r)
+                    dest["refs"].append(r)
+                    touched = [dest]
+            else:
+                name = (edit.get("new_name") or "").strip() or f"Yeni blok ({r})"
+                dest = next((g for g in groups if g.get("new") and g["name"] == name), None)
+                if dest is None:
+                    dest = {"kind": FUNCTIONAL, "refs": [], "name": name, "new": True}
+                    groups.append(dest)
+                src["refs"].remove(r)
+                dest["refs"].append(r)
+                touched = [dest]
+            groups[:] = [g for g in groups if g["refs"]]
+        elif op == "rename":
+            g = find(edit.get("anchor"))
+            name = (edit.get("name") or "").strip()
+            if g is None:
+                reason = f"{edit.get('anchor')} hiçbir blokta yok"
+            elif not name:
+                reason = "ad boş"
+            else:
+                g["name"] = name
+        else:
+            reason = f"bilinmeyen işlem: {op}"
+        if reason is None:
+            for g in touched:
+                cost = sp.cost(g["refs"])
+                if cost > budget:
+                    reason = f"blok bütçeyi aşar (~{cost} > {budget} token)"
+        if reason is not None:
+            groups[:] = snapshot
+            rejected.append((edit, reason))
+        else:
+            applied.append(edit)
+    final = [(g["kind"], sorted(g["refs"], key=natural_key), g["name"]) for g in groups]
+    notes = list(result.notes) + [f"Düzenleme: {describe_edit(e)}" for e in applied]
+    return (_assemble(board, verified_rails, sp, final, budget, chars_per_token, discrepancies, notes, result.hubs),
+            applied, rejected)
 
 
 def _interfaces(board: LoadedBoard, blocks: list[Block], block_of: dict[str, str], sp: _Splitter) -> None:

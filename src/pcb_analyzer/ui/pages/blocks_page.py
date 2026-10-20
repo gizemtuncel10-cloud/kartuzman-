@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton,
-    QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget,
+    QAbstractItemView, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QListWidget, QListWidgetItem, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
+    QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ...blocks import KIND_LABELS, BlockResult, split_blocks
+from ...blocks import KIND_LABELS, BlockResult, anchor_of, apply_block_edits, describe_edit, split_blocks
 from ...config import AppConfig
 from ...discrepancy import KIND_LABELS as DISC_LABELS
 from ...discrepancy import find_discrepancies
@@ -38,9 +38,10 @@ class BlocksPage(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
             "4. Blok önizleme ve uyumsuzluklar",
-            "Bloklar kodla, onaylanan raylar çıkarılarak bağlantı grafiğinden ayrılır. Modeller blok "
-            "sınırlarını değiştirmez. Datasheet ile netlist arasındaki farklar burada listelenir; kimin "
-            "haklı olduğuna analizde modeller gerekçeli karar verir.",
+            "Bloklar kodla, onaylanan raylar çıkarılarak bağlantı grafiğinden ayrılır. İsterseniz yapay zekâ "
+            "kopan bağlam olup olmadığını kontrol edip öneri verir; öneriler ve elle düzenlemeler (taşıma, "
+            "birleştirme, ad) sizin onayınızla uygulanır. Analizde üç model de aynı blokları görür. Datasheet ile "
+            "netlist arasındaki farklar 'Uyumsuzluklar' sekmesindedir.",
         ))
         top = QHBoxLayout()
         self.info = QLabel()
@@ -85,21 +86,244 @@ class BlocksPage(QWidget):
         form.addRow("Blok girdi bütçesi", self.block_budget)
         form.addRow("En büyük blok", self.largest_block)
         side_layout.addWidget(budget_box)
+        side_layout.addWidget(self._edit_box(), 3)
         side_layout.addWidget(QLabel("Seçili blok"))
         self.detail = QTextBrowser()
         side_layout.addWidget(self.detail, 2)
         side_layout.addWidget(QLabel("Ayırma notları"))
         self.notes = QListWidget()
         self.notes.setWordWrap(True)
+        self.notes.setMaximumHeight(110)
         side_layout.addWidget(self.notes, 1)
         splitter.addWidget(side)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
         layout.addWidget(splitter, 1)
 
+        self._auto: BlockResult | None = None      # kodun çıkardığı bloklar (düzenlemesiz)
+        self._review_task = None
         self.state.rails_changed.connect(self.start_split)
         self.state.board_changed.connect(self.start_split)
+        self.refresh_models()
         self.start_split()
+
+    # --- düzenleme paneli ---
+    def _edit_box(self) -> QGroupBox:
+        box = QGroupBox("Blokları düzenle")
+        lay = QVBoxLayout(box)
+        row = QHBoxLayout()
+        self.review_model = QComboBox()
+        self.review_model.setToolTip("Kontrolde kullanılacak model")
+        self.review_button = theme.mark(QPushButton("Yapay zekâyla kontrol et"))
+        self.review_button.setToolTip("Modele blok özeti gider (entegreler, açıklamalar, arayüz net'leri; ham netlist "
+                                      "gitmez). Kopan bağlam ve birleştirme/taşıma/ad önerileri gelir; uygulanmaz.")
+        self.review_button.clicked.connect(self.start_review)
+        row.addWidget(self.review_model, 1)
+        row.addWidget(self.review_button)
+        lay.addLayout(row)
+        self.suggestion_list = QListWidget()
+        self.suggestion_list.setWordWrap(True)
+        self.suggestion_list.setMinimumHeight(130)
+        self.suggestion_list.itemChanged.connect(lambda _i: self._update_edit_buttons())
+        lay.addWidget(self.suggestion_list)
+        self.apply_suggestions_button = QPushButton("Seçili önerileri uygula")
+        self.apply_suggestions_button.clicked.connect(lambda: self.apply_suggestions())
+        lay.addWidget(self.apply_suggestions_button)
+        row2 = QHBoxLayout()
+        row2.addWidget(QLabel("Hedef blok:"))
+        self.target_block = QComboBox()
+        self.target_block.currentIndexChanged.connect(lambda _i: self._update_edit_buttons())
+        row2.addWidget(self.target_block, 1)
+        lay.addLayout(row2)
+        row3 = QHBoxLayout()
+        self.move_button = QPushButton("Seçili parçayı taşı")
+        self.move_button.clicked.connect(lambda: self.move_selected())
+        self.new_block_button = QPushButton("Yeni bloğa taşı")
+        self.new_block_button.clicked.connect(lambda: self.move_selected(new=True))
+        self.merge_button = QPushButton("Seçili bloğu birleştir")
+        self.merge_button.clicked.connect(lambda: self.merge_selected())
+        for b in (self.move_button, self.new_block_button, self.merge_button):
+            row3.addWidget(b)
+        lay.addLayout(row3)
+        row4 = QHBoxLayout()
+        self.rename_edit = QLineEdit()
+        self.rename_edit.setPlaceholderText("Yeni blok adı (ör. TIA ölçüm kanalı)")
+        self.rename_button = QPushButton("Adı değiştir")
+        self.rename_button.clicked.connect(lambda: self.rename_selected())
+        row4.addWidget(self.rename_edit, 1)
+        row4.addWidget(self.rename_button)
+        lay.addLayout(row4)
+        row5 = QHBoxLayout()
+        self.edit_status = QLabel()
+        self.edit_status.setWordWrap(True)
+        self.undo_button = theme.mark(QPushButton("Düzenlemeleri geri al"), "danger")
+        self.undo_button.clicked.connect(lambda: self.undo_edits())
+        row5.addWidget(self.edit_status, 1)
+        row5.addWidget(self.undo_button)
+        lay.addLayout(row5)
+        self._update_edit_buttons()
+        return box
+
+    def refresh_models(self) -> None:
+        from ...llm import usable_models
+        current = self.review_model.currentData()
+        self.review_model.clear()
+        for m in usable_models(self.config):
+            self.review_model.addItem(m.display_name, m.model_id)
+        if current is not None and self.review_model.findData(current) >= 0:
+            self.review_model.setCurrentIndex(self.review_model.findData(current))
+        self._update_edit_buttons()
+
+    def _selected(self) -> tuple[str | None, str | None]:
+        """(blok kimliği, parça refdes'i — yalnız alt satır seçiliyse)."""
+        item = self.tree.currentItem()
+        if item is None:
+            return None, None
+        bid = item.data(0, Qt.UserRole)
+        return bid, (item.text(0) if item.parent() is not None else None)
+
+    def _update_edit_buttons(self) -> None:
+        has = self.state.blocks is not None
+        bid, ref = self._selected() if has else (None, None)
+        target = self.target_block.currentData()
+        self.review_button.setEnabled(has and self.review_model.count() > 0 and self._review_task is None)
+        self.move_button.setEnabled(bool(ref and target and target != bid))
+        self.new_block_button.setEnabled(bool(ref))
+        self.merge_button.setEnabled(bool(bid and target and target != bid))
+        self.rename_button.setEnabled(bool(bid))
+        n = sum(1 for i in range(self.suggestion_list.count())
+                if self.suggestion_list.item(i).checkState() == Qt.Checked)
+        self.apply_suggestions_button.setEnabled(n > 0)
+        self.apply_suggestions_button.setText(f"Seçili önerileri uygula ({n})" if n else "Seçili önerileri uygula")
+        self.undo_button.setEnabled(bool(self.state.block_edits))
+
+    def _fill_targets(self) -> None:
+        current = self.target_block.currentData()
+        self.target_block.blockSignals(True)
+        self.target_block.clear()
+        for b in (self.state.blocks.blocks if self.state.blocks else []):
+            self.target_block.addItem(f"{b.block_id}  {b.name}", b.block_id)
+        if current is not None and self.target_block.findData(current) >= 0:
+            self.target_block.setCurrentIndex(self.target_block.findData(current))
+        self.target_block.blockSignals(False)
+
+    def _apply_edits(self, new_edits: list[dict]) -> bool:
+        if self._auto is None or self.state.board is None:
+            return False
+        edits = list(self.state.block_edits) + new_edits
+        result, applied, rejected = apply_block_edits(self.state.board, self.state.verified_rails, self._auto, edits,
+                                                      self.config.thresholds.chars_per_token, self.state.discrepancies)
+        self.state.block_edits = applied
+        self.state.blocks = result
+        self.show_result(result)
+        self.show_discrepancies(self.state.discrepancies or [])
+        done = [e for e in new_edits if e in applied]
+        text = f"{len(done)} düzenleme uygulandı." if done else "Düzenleme uygulanmadı."
+        bad = [(e, why) for e, why in rejected if e in new_edits]
+        if bad:
+            text += " Reddedilen: " + "; ".join(f"{describe_edit(e)} ({why})" for e, why in bad)
+        self.edit_status.setText(text)
+        self._update_edit_buttons()
+        return bool(done)
+
+    def move_selected(self, new: bool = False) -> bool:
+        bid, ref = self._selected()
+        if not ref:
+            return False
+        if new:
+            edit = {"op": "move", "refdes": ref, "to": None, "new_name": self.rename_edit.text().strip() or None}
+        else:
+            edit = {"op": "move", "refdes": ref, "to": anchor_of(self.state.blocks, self.target_block.currentData())}
+        return self._apply_edits([{**edit, "source": "user"}])
+
+    def merge_selected(self) -> bool:
+        bid, _ = self._selected()
+        target = self.target_block.currentData()
+        if not bid or not target or bid == target:
+            return False
+        anchors = [anchor_of(self.state.blocks, target), anchor_of(self.state.blocks, bid)]
+        return self._apply_edits([{"op": "merge", "anchors": anchors, "source": "user"}])
+
+    def rename_selected(self) -> bool:
+        bid, _ = self._selected()
+        name = self.rename_edit.text().strip()
+        if not bid or not name:
+            return False
+        return self._apply_edits([{"op": "rename", "anchor": anchor_of(self.state.blocks, bid), "name": name,
+                                   "source": "user"}])
+
+    def undo_edits(self) -> None:
+        self.state.block_edits = []
+        if self._auto is not None:
+            self._apply_edits([])
+        self.edit_status.setText("Düzenlemeler geri alındı; kodun çıkardığı bloklar kullanılıyor.")
+
+    def start_review(self) -> None:
+        from ...block_review import run_block_review
+        from ...llm import make_client
+        board, result = self.state.board, self.state.blocks
+        model_id = self.review_model.currentData()
+        if board is None or result is None or model_id is None:
+            return
+        client = make_client(self.config.model(model_id), self.config)
+        self.edit_status.setText("Yapay zekâ blokları kontrol ediyor…")
+        task = BackgroundTask(lambda _r, _t: run_block_review(board, result, client))
+        task.signals.finished.connect(self._on_review_done)
+        task.signals.failed.connect(self._on_review_failed)
+        self._review_task = task.start()
+        self._update_edit_buttons()
+
+    def _on_review_failed(self, message: str) -> None:
+        self._review_task = None
+        self.edit_status.setText(f"Kontrol başarısız: {message}")
+        self._update_edit_buttons()
+
+    def _on_review_done(self, review) -> None:
+        from ...block_review import CONF_LABELS
+        self._review_task = None
+        self.suggestion_list.blockSignals(True)
+        self.suggestion_list.clear()
+        for bc in review.broken_context:
+            text = f"⚠ Kopan bağlam ({', '.join(bc['blocks'])})"
+            text += f" – {bc['note']}" if bc.get("note") else ""
+            text += f" [{', '.join(bc['nets'][:5])}]" if bc.get("nets") else ""
+            item = QListWidgetItem(text)
+            item.setForeground(theme.qcolor("warning"))
+            item.setFlags(Qt.ItemIsEnabled)
+            self.suggestion_list.addItem(item)
+        for s in review.suggestions:
+            conf = f" ({CONF_LABELS.get(s.confidence)} güven)" if s.confidence else ""
+            text = s.text + conf + (f" – {s.reason}" if s.reason else "")
+            item = QListWidgetItem(text if s.valid else f"✗ {text} [geçersiz: {s.note}]")
+            item.setToolTip(s.reason or "")
+            if s.valid:
+                item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+                item.setCheckState(Qt.Unchecked)
+                item.setData(Qt.UserRole, s.edit)
+            else:
+                item.setFlags(Qt.ItemIsEnabled)
+                item.setForeground(theme.qcolor("faint"))
+            self.suggestion_list.addItem(item)
+        self.suggestion_list.blockSignals(False)
+        valid = sum(s.valid for s in review.suggestions)
+        self.edit_status.setText(f"Yapay zekâ {len(review.broken_context)} kopan bağlam, {valid} geçerli öneri "
+                                 "bildirdi. Uygulamak istediklerinizi işaretleyin." if review.suggestions or
+                                 review.broken_context else "Yapay zekâ bir sorun bulmadı.")
+        self._update_edit_buttons()
+
+    def apply_suggestions(self) -> bool:
+        edits = [self.suggestion_list.item(i).data(Qt.UserRole) for i in range(self.suggestion_list.count())
+                 if self.suggestion_list.item(i).checkState() == Qt.Checked]
+        edits = [e for e in edits if e]
+        ok = self._apply_edits(edits)
+        for i in range(self.suggestion_list.count()):
+            item = self.suggestion_list.item(i)
+            if item.checkState() == Qt.Checked:
+                item.setCheckState(Qt.Unchecked)
+                item.setFlags(Qt.ItemIsEnabled)
+                item.setText("✓ " + item.text())
+        self._update_edit_buttons()
+        return ok
 
     def refresh_budget(self) -> int:
         budget, limiter = block_budget(self.config)
@@ -121,6 +345,7 @@ class BlocksPage(QWidget):
             self.detail.clear()
             self.notes.clear()
             self.state.blocks = None
+            self._auto = None
             self.state.discrepancies = None
             self.disc_table.setRowCount(0)
             self.tabs.setTabText(1, "Uyumsuzluklar")
@@ -155,10 +380,16 @@ class BlocksPage(QWidget):
         if job != self._job:
             return  # bu arada raylar veya netlist değişti
         self.recompute.setEnabled(True)
-        self.state.blocks = result
+        self._auto = result
         self.state.discrepancies = found
+        self.suggestion_list.clear()
+        if self.state.block_edits:
+            self._apply_edits([])            # önceki onaylı düzenlemeler yeni hesaplamaya da uygulanır
+            return
+        self.state.blocks = result
         self.show_result(result)
         self.show_discrepancies(found)
+        self._update_edit_buttons()
 
     def show_discrepancies(self, found: list) -> None:
         self.disc_table.setSortingEnabled(False)
@@ -211,10 +442,14 @@ class BlocksPage(QWidget):
             f"{len(result.blocks)} blok." + (f" {len(over)} blok bütçeyi aşıyor, kontrol edin." if over else
                                              " Tüm bloklar bütçe içinde.")
         )
+        if result.notes and self.state.block_edits:
+            self.info.setText(self.info.text() + f" {len(self.state.block_edits)} düzenleme uygulanmış.")
+        self._fill_targets()
         if self.tree.topLevelItemCount():
             self.tree.setCurrentItem(self.tree.topLevelItem(0))
 
     def _show_detail(self, item: QTreeWidgetItem | None, _prev=None) -> None:
+        self._update_edit_buttons()
         result = self.state.blocks
         if item is None or result is None:
             self.detail.clear()

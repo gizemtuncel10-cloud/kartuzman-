@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import json
 
-PROMPT_VERSION = "3"   # 2: pin değerlendirmesi, çalışma sınırları; 3: DC gerilimler, regülatör, kontrol pinleri
+PROMPT_VERSION = "4"   # 2: pin değerlendirmesi, çalışma sınırları; 3: DC gerilimler, regülatör, kontrol pinleri;
+                       # 4: blok dışı karşı uçlar (interface_pins, connector_links)
 
 SYSTEM_PRODUCER = """You are an expert in electrical/electronic board TEST DESIGN. You analyse one functional block \
 of a circuit board at a time and write knowledge that a test engineer will use for fault analysis and new test design.
@@ -25,7 +26,9 @@ numbers, pins, nets, values or connections. If something is unknown, say so expl
 connection). "block.code_analysis" holds values computed by code from the netlist (op-amp configuration and \
 gain, regulator output from the feedback divider, default level of control pins) and "block.dc_voltages" holds \
 DC voltages solved from resistor dividers / pull resistors; use them, do not recompute differently, and point out \
-if they look wrong.
+if they look wrong. "block.interface_pins" lists, for each interface net, the pins OUTSIDE this block that the net \
+reaches (with datasheet pin names) and "block.connector_links" lists connector-to-connector lines; use them to say \
+where signals come from and go to, but do not analyse parts outside the block.
 9. Write ALL free-text values in TURKISH. Keep JSON keys exactly as given in English.
 10. Output ONLY one JSON object that follows the response template. No markdown, no commentary."""
 

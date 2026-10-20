@@ -1,0 +1,103 @@
+"""Blok düzenleme (elle / yapay zekâ önerisi) ve yapay zekâ kontrolünün doğrulanması (sentetik)."""
+import json
+
+from mock_llm_server import MockLLMServer
+from pcb_analyzer.block_review import parse_review, review_messages, review_summary, run_block_review
+from pcb_analyzer.blocks import anchor_of, apply_block_edits, split_blocks
+from pcb_analyzer.config import ModelConfig
+from pcb_analyzer.llm.client import LLMClient
+from test_blocks import assert_partition, board_and_rails
+from synthetic import small_board
+
+
+def small():
+    board, rails = board_and_rails(small_board)
+    return board, rails, split_blocks(board, rails, 60_000)
+
+
+def bid_of(result, refdes):
+    return result.block_of[refdes]
+
+
+def test_merge_move_rename_keep_every_part_once():
+    board, rails, result = small()
+    b_u3, b_u1 = bid_of(result, "U3"), bid_of(result, "U1")
+    assert b_u3 != b_u1
+    edits = [{"op": "merge", "anchors": [anchor_of(result, b_u3), anchor_of(result, bid_of(result, "J2"))]},
+             {"op": "move", "refdes": "C1", "to": "U3"},
+             {"op": "move", "refdes": "R7", "to": None, "new_name": "Kontrol girişi"},
+             {"op": "rename", "anchor": "U3", "name": "TIA ölçüm kanalı"}]
+    new, applied, rejected = apply_block_edits(board, rails, result, edits)
+    assert len(applied) == 4 and not rejected
+    assert_partition(board, new)
+    blk = {r: b for b in new.blocks for r in b.components}
+    assert blk["U3"] is blk["J2"] is blk["C1"] and blk["U3"].name == "TIA ölçüm kanalı"
+    assert blk["R7"].name == "Kontrol girişi" and blk["R7"].components == ["R7"]
+    assert any("Düzenleme" in n for n in new.notes)
+    assert {i["net"] for k in blk["R7"].interfaces.values() for i in k}     # yeni blok arayüzleri hesaplandı
+
+
+def test_invalid_and_over_budget_edits_are_rejected():
+    board, rails, result = small()
+    tight = split_blocks(board, rails, 60_000)
+    tight.budget = 500
+    edits = [{"op": "move", "refdes": "X99", "to": "U3"},
+             {"op": "merge", "anchors": ["U3", "U3"]},
+             {"op": "rename", "anchor": "U3", "name": " "},
+             {"op": "merge", "anchors": ["U3", "U1"]}]
+    new, applied, rejected = apply_block_edits(board, rails, tight, edits)
+    assert applied == [] and len(rejected) == 4
+    reasons = [why for _, why in rejected]
+    assert "X99 hiçbir blokta yok" in reasons[0] and "en az iki" in reasons[1] and "ad boş" in reasons[2]
+    assert "bütçeyi aşar" in reasons[3]
+    assert [b.components for b in new.blocks] == [b.components for b in tight.blocks]
+
+
+def test_edits_survive_renumbering():
+    """Düzenleme çapa refdes'le tutulur: blok kimlikleri değişse de aynı sonucu verir."""
+    board, rails, result = small()
+    edits = [{"op": "move", "refdes": "R8", "to": "U1"}]
+    first, _, _ = apply_block_edits(board, rails, result, edits)
+    again, applied, _ = apply_block_edits(board, rails, split_blocks(board, rails, 60_000), edits)
+    assert applied and [b.components for b in again.blocks] == [b.components for b in first.blocks]
+
+
+def test_review_summary_and_parse():
+    board, rails, result = small()
+    summary = review_summary(board, result)
+    text = json.dumps(summary, ensure_ascii=False)
+    assert "pins" not in text and summary["token_budget_per_block"] == 60_000
+    assert any(i["refdes"] == "U3" for b in summary["blocks"] for i in b["ics"])
+    messages = review_messages(summary)
+    assert "BROKEN CONTEXT" in messages[0]["content"]
+    ids = [b.block_id for b in result.blocks]
+    response = {"broken_context": [{"blocks": ids[:2], "nets": ["VREF", "YOK"], "note": "VREF bölünmüş"}],
+                "suggestions": [
+                    {"op": "merge", "blocks": ids[:2], "reason": "aynı kanal", "confidence": "high"},
+                    {"op": "move", "refdes": "R7", "to": "new", "new_name": "Giriş"},
+                    {"op": "rename", "block": ids[0], "name": "Güç"},
+                    {"op": "move", "refdes": "U999", "to": ids[0]},
+                    {"op": "merge", "blocks": ["B99", ids[0]]},
+                    {"op": "split", "blocks": ids[:1]}]}
+    review = parse_review(response, board, result)
+    assert review.broken_context == [{"blocks": ids[:2], "nets": ["VREF"], "note": "VREF bölünmüş"}]
+    valid = [s for s in review.suggestions if s.valid]
+    assert len(valid) == 3 and valid[0].edit["anchors"] == [anchor_of(result, ids[0]), anchor_of(result, ids[1])]
+    assert valid[0].edit["source"] == "model" and valid[1].edit == {"op": "move", "refdes": "R7", "to": None,
+                                                                     "new_name": "Giriş", "source": "model"}
+    notes = [s.note for s in review.suggestions if not s.valid]
+    assert "U999 kartta/blokta yok" in notes and "geçersiz blok: B99" in notes and "bilinmeyen işlem: split" in notes
+
+
+def test_review_runs_against_model():
+    board, rails, result = small()
+    ids = [b.block_id for b in result.blocks]
+
+    def responder(messages, model):
+        return {"broken_context": [], "suggestions": [{"op": "rename", "block": ids[1], "name": "Ölçüm"}]}
+
+    with MockLLMServer(responder=responder) as srv:
+        client = LLMClient(ModelConfig(api_url=srv.url, model_name="good", max_retries=0), None, sleep=lambda s: None)
+        review = run_block_review(board, result, client)
+        sent = srv.requests[-1]["body"]["messages"][1]["content"]
+    assert review.suggestions[0].valid and "board_split" in sent and "connections" not in sent

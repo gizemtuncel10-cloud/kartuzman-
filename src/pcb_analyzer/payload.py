@@ -105,9 +105,75 @@ def block_payload(board: LoadedBoard, block, rails, discrepancies: list[dict] | 
     dc = analysis_for(board, rails).for_block(block.components).get("dc_voltages")
     if dc:
         payload["dc_voltages"] = dc
+    links = interface_context(board, block, set(rails))
+    payload.update(links)
     if discrepancies:
         payload["discrepancies"] = discrepancies
     return payload
+
+
+MAX_CONTEXT_PINS = 8
+MAX_CONTEXT_NETS = 150
+
+
+def interface_context(board: LoadedBoard, block, rail_nets: set[str]) -> dict:
+    """Bağlam kopmasın diye bloğun dışındaki karşı uçlar (kod, kesin):
+
+    - ``interface_pins``: arayüz net'inde başka bloklardaki entegre/ayrık parça/konnektör pinleri,
+      datasheet pin adıyla ("U1.A5 (IO_L1P)").
+    - ``connector_links``: bloktaki konnektörlerin başka konnektörlere giden hatları (doğrudan veya
+      seri pasif üzerinden)."""
+    from .netlist.classify import CONNECTOR, DISCRETE, IC
+    nl = board.netlist
+    inside = set(block.components)
+
+    def label(r, p):
+        ds = board.datasheet_for(r)
+        dsp = next((x for x in ds.pins if x.number == p), None) if ds else None
+        return f"{r}.{p}" + (f" ({dsp.name})" if dsp and dsp.name else "")
+
+    pins: dict[str, list[str]] = {}
+    nets = [i["net"] for kind in ("inputs", "outputs", "control", "unknown") for i in block.interfaces.get(kind, [])]
+    for net in dict.fromkeys(nets):
+        if len(pins) >= MAX_CONTEXT_NETS or net not in nl.nets:
+            continue
+        outside = [label(r, p) for r, p in nl.nets[net].members
+                   if r not in inside and nl.components[r].populated and board.category(r) in (IC, DISCRETE, CONNECTOR)]
+        if outside:
+            pins[net] = outside[:MAX_CONTEXT_PINS] + ([f"… (+{len(outside) - MAX_CONTEXT_PINS})"]
+                                                     if len(outside) > MAX_CONTEXT_PINS else [])
+    links = []
+    for refdes in block.components:
+        if board.category(refdes) != CONNECTOR:
+            continue
+        for p in nl.components[refdes].pins:
+            if not p.net or p.net in rail_nets or p.net not in nl.nets:
+                continue
+            far: list[str] = []
+            via: list[str] = []
+            for r, q in nl.nets[p.net].members:
+                if r == refdes or not nl.components[r].populated:
+                    continue
+                cat = board.category(r)
+                if cat == CONNECTOR:
+                    far.append(f"{r}.{q}")
+                elif cat == "passive" and len(nl.components[r].pins) == 2:
+                    other = next((x.net for x in nl.components[r].pins if x.pin != q), None)
+                    if other and other not in rail_nets and other in nl.nets:
+                        ends = [f"{r2}.{q2}" for r2, q2 in nl.nets[other].members
+                                if r2 != r and board.category(r2) == CONNECTOR and nl.components[r2].populated]
+                        if ends:
+                            far.extend(ends)
+                            via.append(r)
+            if far:
+                links.append({"from": f"{refdes}.{p.pin}", "net": p.net, "to": sorted(set(far)),
+                              **({"via": sorted(set(via))} if via else {})})
+    out = {}
+    if pins:
+        out["interface_pins"] = pins
+    if links:
+        out["connector_links"] = links[:MAX_CONTEXT_NETS]
+    return out
 
 
 def code_analysis(board: LoadedBoard, refs, rails) -> dict:

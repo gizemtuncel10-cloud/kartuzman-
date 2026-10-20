@@ -206,6 +206,13 @@ Uygulama notları (Aşama 4):
 
 Blok sınırlarının doğruluğu önemlidir. Sonucu kullanıcıya göstermek için basit bir blok önizleme ekranı (blok listesi + bileşenler) eklenir.
 
+**Blok ayırma iyileştirmeleri (kullanıcı isteği, 2026-10-20):**
+- Entegre sayısı sınırı varsayılan olarak yok (`block_max_ics = 0`; kayıtlı eski varsayılan 6 yüklemede 0'a çevrilir); kümeler yalnız token bütçesine göre bölünür.
+- `passthrough` bloğu "Konnektörler arası hatlar": entegreye dokunmayan, en az iki konnektöre giden pasif kümeleri ve yalnız konnektör–konnektör hatları taşıyan konnektörler.
+- `hub_io` blokları "U1 ↔ J5 hatları": merkez entegreden (FPGA/işlemci) bir konnektöre giden hatlar; konnektör ve aradaki entegresiz pasif kümesi, konnektör başına bir blok. Konnektör başka fonksiyonel bloklara da gidiyorsa eski kural (arayüz bloğu) geçerlidir.
+- Blok girdisinde (kod, `PROMPT_VERSION` 4) `interface_pins` (arayüz net'inin blok dışındaki entegre/ayrık/konnektör pinleri, datasheet adlarıyla, net başına en fazla 8) ve `connector_links` (bloktaki konnektörlerin başka konnektörlere doğrudan veya iki pinli pasif üzerinden giden hatları).
+- **Yapay zekâ kontrolü ve düzenleme** (`block_review.py`, `blocks.apply_block_edits`): blok önizlemede isteğe bağlı model çağrısı. Modele blok özeti gider (entegreler MPN/açıklama, konnektörler, pasif sayıları, arayüz net'leri ≤20/blok, bloklar arası ortak net sayıları, blok bütçesi); ham netlist gitmez. Cevap: `broken_context` (kopan bağlam: bloklar, net'ler, not) ve `suggestions` (`merge` / `move` (hedef blok veya `new`) / `rename`). Kod doğrular (blok ve parça var mı); düzenlemeler blok kimliğiyle değil çapa refdes'le tutulur, sırayla uygulanır, her parça tam bir blokta kalır, bütçeyi aşan düzenleme reddedilir. Kullanıcı önerileri işaretleyip uygular; ayrıca elle parça taşıma (var olan / yeni bloğa), blok birleştirme, ad verme ve geri alma. Onaylı düzenlemeler (`AppState.block_edits`) yeniden hesaplamada da uygulanır; netlist değişince silinir. Üretimde üç model de düzenlenmiş blokları görür (parmak izi blokları içerir).
+
 ### Adım 3. Uyumsuzluk raporu (modelsiz)
 Her datasheet'li parça için kod şunları kontrol eder:
 - Datasheet pin adı besleme/ground ise netlist'te besleme/ground'a bağlı mı (polarite dahil)?
