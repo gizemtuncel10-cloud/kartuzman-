@@ -22,7 +22,7 @@ SUMMARY_TITLES = [("executive", "Yönetici özeti"), ("technical", "Teknik açı
 
 OUTPUT_FILES = [
     "model1.json", "model2.json", "model3.json", "merged_best.json",
-    "scoring_log.md", "scoring_log.json", "test_plan.xlsx", "test_plan.csv",
+    "scoring_log.md", "scoring_log.json", "test_plan.xlsx", "test_plan.csv", "bloklar.md",
 ]
 PLAN_COLUMNS = ["id", "category", "block_id", "net", "point", "access", "expected_text", "min", "max",
                 "condition", "source", "note"]

@@ -479,3 +479,15 @@ def test_blocks_page_review_and_manual_edits(window, app):
     assert any(b.name == "Kontrol girişi" for b in window.state.blocks.blocks)
     page.undo_edits()
     assert not window.state.block_edits and not any(b.name == "Kontrol girişi" for b in window.state.blocks.blocks)
+
+
+def test_blocks_page_saves_markdown(window, app, tmp_path):
+    page = window.blocks_page
+    _load_small(window, app)
+    assert not page.save_md.isEnabled()
+    window.rails_page.confirm_rails()
+    _wait_for_tasks(app)
+    assert page.save_md.isEnabled()
+    path = page.save_markdown(str(tmp_path / "bloklar"))
+    assert path.endswith(".md") and "## B02" in open(path, encoding="utf-8").read()
+    assert "kaydedildi" in page.edit_status.text()

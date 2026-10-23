@@ -49,6 +49,8 @@ OUTPUT_SAFETY = 0.7                 # çıktı limitinin bu oranı aşılmasın
 Event = Callable[[dict], None]
 
 
+BLOCKS_MD = "bloklar.md"        # analizde kullanılan bloklar (okunur Markdown)
+
 # (ad, çıktı bütçesi oranı, her parça ayrı çağrıda mı)
 BLOCK_STRATEGIES = [("normal", 1.0, False), ("küçük parçalar", 0.5, False), ("parça parça", 0.25, True)]
 
@@ -496,8 +498,10 @@ def write_outputs(run: ProductionRun, results: dict[str, dict]) -> dict[str, dic
     """Her model için ``<çıktı>/<model_id>.json`` yazar; şema hatalarını döndürür."""
     from .assemble import assemble_model_json, validate_board_info
 
+    from ..blocks_report import write_blocks_markdown
     out = {}
     Path(run.out_dir).mkdir(parents=True, exist_ok=True)
+    write_blocks_markdown(Path(run.out_dir) / BLOCKS_MD, run.board, run.blocks, run.discrepancies, rails=run.rails)
     for model in run.models:
         result = results.get(model.model_id)
         if result is None:

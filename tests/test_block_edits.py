@@ -101,3 +101,28 @@ def test_review_runs_against_model():
         review = run_block_review(board, result, client)
         sent = srv.requests[-1]["body"]["messages"][1]["content"]
     assert review.suggestions[0].valid and "board_split" in sent and "connections" not in sent
+
+
+def test_blocks_markdown(tmp_path):
+    from pcb_analyzer.blocks_report import write_blocks_markdown
+    from pcb_analyzer.config import Patterns
+    from pcb_analyzer.discrepancy import find_discrepancies
+    board, rails, _ = small()
+    found = find_discrepancies(board, rails, Patterns())
+    result = split_blocks(board, rails, 60_000, discrepancies=found)
+    edited, applied, _ = apply_block_edits(board, rails, result, [{"op": "rename", "anchor": "U3",
+                                                                    "name": "TIA ölçüm kanalı", "source": "user"}],
+                                           discrepancies=found)
+    path = write_blocks_markdown(tmp_path / "b.md", board, edited, found, applied, rails)
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("# Blok ayırma: SYNBOARD-SMALL")
+    assert "| Blok | Ad | Tür |" in text and "TIA ölçüm kanalı" in text
+    assert "### Parçalar" in text and "| U3 | Entegre |" in text
+    assert "### Uyumsuzluklar" in text and "Besleme polaritesi" in text
+    assert "Ad: U3 bloğu → \"TIA ölçüm kanalı\" (kullanıcı)" in text
+    # Arayüzü olan kartta: yön, diğer bloklar ve blok dışındaki pinler.
+    from synthetic import fpga_board
+    fb, fr = board_and_rails(fpga_board)
+    text = write_blocks_markdown(tmp_path / "f.md", fb, split_blocks(fb, fr, 60_000), rails=fr).read_text(encoding="utf-8")
+    assert "### Arayüz" in text and "| Blok dışındaki pinler |" in text and "U1." in text
+    assert "U1 ↔ J1 hatları" in text

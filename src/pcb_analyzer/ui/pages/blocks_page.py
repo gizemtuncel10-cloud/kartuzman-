@@ -47,7 +47,14 @@ class BlocksPage(QWidget):
         self.info = QLabel()
         self.recompute = QPushButton("Yeniden hesapla")
         self.recompute.clicked.connect(self.start_split)
+        self.save_md = QPushButton("Blokları kaydet (.md)…")
+        self.save_md.setToolTip("Blok listesini (parçalar, raylar, arayüzler, blok dışı pinler, uyumsuzluklar, "
+                                "düzenlemeler) Markdown dosyasına yazar. Analizde çıktı klasörüne bloklar.md "
+                                "olarak da kaydedilir.")
+        self.save_md.clicked.connect(lambda: self.save_markdown())
+        self.save_md.setEnabled(False)
         top.addWidget(self.info, 1)
+        top.addWidget(self.save_md)
         top.addWidget(self.recompute)
         layout.addLayout(top)
 
@@ -164,6 +171,32 @@ class BlocksPage(QWidget):
         self._update_edit_buttons()
         return box
 
+    def save_markdown(self, path: str | None = None) -> str | None:
+        from pathlib import Path
+
+        from PySide6.QtWidgets import QFileDialog
+
+        from ...blocks_report import write_blocks_markdown
+        board, result = self.state.board, self.state.blocks
+        if board is None or result is None:
+            return None
+        if path is None:
+            name = (board.netlist.board.get("name") or "kart").replace("/", "_")
+            start = str(Path(self.config.output_dir or Path.home()) / f"{name}_bloklar.md")
+            path, _ = QFileDialog.getSaveFileName(self, "Blokları kaydet", start, "Markdown (*.md)")
+            if not path:
+                return None
+        if not path.lower().endswith(".md"):
+            path += ".md"
+        try:
+            write_blocks_markdown(Path(path), board, result, self.state.discrepancies, self.state.block_edits,
+                                  self.state.verified_rails)
+        except OSError as exc:
+            self.edit_status.setText(f"Kaydedilemedi: {exc}")
+            return None
+        self.edit_status.setText(f"Bloklar kaydedildi: {path}")
+        return path
+
     def refresh_models(self) -> None:
         from ...llm import usable_models
         current = self.review_model.currentData()
@@ -184,6 +217,7 @@ class BlocksPage(QWidget):
 
     def _update_edit_buttons(self) -> None:
         has = self.state.blocks is not None
+        self.save_md.setEnabled(has)
         bid, ref = self._selected() if has else (None, None)
         target = self.target_block.currentData()
         self.review_button.setEnabled(has and self.review_model.count() > 0 and self._review_task is None)

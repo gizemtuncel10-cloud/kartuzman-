@@ -175,6 +175,7 @@ Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hes
 - Önerileri işaretleyip **Seçili önerileri uygula** deyin. Hiçbir öneri kendiliğinden uygulanmaz.
 - **Elle düzenleme:** ağaçta bir parça seçip **Hedef blok**'a **taşıyın** ya da **yeni bloğa taşıyın** (ad kutusundaki adla); bir blok seçip hedef blokla **birleştirin**; seçili bloğa **ad verin**.
 - Her düzenlemede kod denetler: her parça yine tam bir blokta olmalı ve blok token bütçesini aşmamalı; aşan düzenleme gerekçesiyle reddedilir.
+- **Blokları kaydet (.md)…** blok listesini Markdown dosyasına yazar: özet tablo, her bloğun parçaları (sınıf, tür, değer, MPN, açıklama, datasheet var mı), raylar, arayüz net'leri (yön, diğer bloklar, blok dışındaki pinler), konnektörden konnektöre hatlar, uyumsuzluklar, onaylanan düzenlemeler ve ayırma notları. Analiz çalıştırıldığında aynı belge çıktı klasörüne `bloklar.md` olarak da yazılır.
 - Düzenlemeler parça adına bağlı tutulur; **Yeniden hesapla** veya ayar değişikliğinden sonra da uygulanır. **Düzenlemeleri geri al** kodun çıkardığı bloklara döner. Analizde üç model de aynı (düzenlenmiş) blokları görür.
 
 ---
@@ -225,6 +226,7 @@ Düğmeler:
 | `model1.json`, `model2.json`, `model3.json` | Her modelin kendi tam çıktısı (sonradan değiştirilmez) |
 | `merged_best.json` | Blok bazında en iyi versiyonlar + birleştirilmiş kart özeti. Her blokta `source_model`, `block_score`, `disputed`, `low_confidence` alanları bulunur |
 | `scoring_log.md` / `scoring_log.json` | Skorlama ve karar logu (okunur / makine okunur) |
+| `bloklar.md` | Analizde kullanılan bloklar (parçalar, raylar, arayüzler, uyumsuzluklar), okunur Markdown |
 | `test_plan.xlsx` / `test_plan.csv` | `merged_best.json` içindeki test planının Excel ve CSV hâli (CSV: `;` ayırıcı, ondalık virgül, Excel'de doğrudan açılır) |
 
 **Entegre ayrıntıları** (`components[]` içinde):
