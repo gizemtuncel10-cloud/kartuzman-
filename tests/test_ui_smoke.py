@@ -301,6 +301,13 @@ def test_type_inference_button(window, app):
     assert board.category("U6") == "passive" and "U6" not in board.missing_ics()
     assert page.untyped_count.text().startswith("0") and page.missing_table.rowCount() == 0
     assert "3 parçanın türü uygulandı" in page.type_status.text()
+    # Uygulamadan sonra kalan satırlar elle işaretlenince düğme yeniden etkin olur.
+    board.netlist.components["J1"].type = None
+    board.netlist.components["J1"].type_source = None
+    page.show_board(board)
+    assert page.missing_table.rowCount() == 1 and not page.apply_types_button.isEnabled()
+    page.missing_table.item(0, TC_APPLY).setCheckState(Qt.Checked)        # kullanıcı tıklar
+    assert page.apply_types_button.isEnabled() and "(1)" in page.apply_types_button.text()
 
 
 def test_run_page_runs_production_with_mock(window, app, tmp_path):

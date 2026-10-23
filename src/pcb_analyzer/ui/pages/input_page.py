@@ -128,6 +128,9 @@ class InputPage(QWidget):
         self.missing_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.missing_table.horizontalHeader().setStretchLastSection(True)
         self.missing_table.verticalHeader().setDefaultSectionSize(36)
+        # İşaret kutusuna elle tıklanınca da düğmeler güncellensin (yalnız tür kutusu değil).
+        self.missing_table.itemChanged.connect(
+            lambda item: self._update_type_buttons() if item.column() == TC_APPLY else None)
         self._suggestions: dict = {}           # refdes -> TypeInference (geçerli öneriler)
         self._type_rows: list[str] = []
         missing_tab = QWidget()
