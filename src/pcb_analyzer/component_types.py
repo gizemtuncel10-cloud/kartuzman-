@@ -2,9 +2,11 @@
 
 Sıra: netlist ``type`` -> datasheet "Tip" alanı (``loading.build_board``) -> model çıkarımı (burası).
 Modele yalnızca refdes, ``manufacturer_pn``, ``description`` ve ``manufacturer`` gider; bağlantı
-bilgisi gitmez. Model serbest metin değil, ``TYPE_VOCABULARY`` içinden seçim yapar; böylece seçilen
-tür pasif/entegre sınıflandırmasında doğrudan kullanılabilir. Emin olmadığında "Unknown" der,
-tür boş kalır ve belirsizlik listesine girer (uydurma yok).
+bilgisi gitmez. Model türü serbest yazar (``TYPE_VOCABULARY`` yalnız örnek/tercih edilen adlardır;
+listede olmayan "LED", "Buzzer" gibi türler de kabul edilir) ve parçanın sınıfını (entegre / pasif /
+ayrık / konnektör / test noktası / mekanik) ayrıca bildirir; sınıflandırma tür listede tanınmıyorsa
+bu sınıfa göre yapılır. Emin olmadığında "Unknown" der, tür boş kalır ve belirsizlik listesine girer
+(uydurma yok).
 """
 from __future__ import annotations
 
@@ -20,7 +22,8 @@ UNKNOWN = "Unknown"
 TYPE_VOCABULARY = [
     # Pasif / ayrık
     "Resistor", "Capacitor", "Inductor", "FerriteBead", "Diode", "Transformer", "Crystal", "Fuse",
-    "Transistor", "Relay", "TestPoint", "Connector",
+    "Transistor", "Relay", "LED", "Switch", "Potentiometer", "Varistor", "Thermistor", "Battery", "Buzzer",
+    "Optocoupler", "Resistor-Array", "TestPoint", "Connector", "Mechanical",
     # Entegre
     "Op-Amp", "Comparator", "Analog-Switch", "Multiplexer", "Regulator", "DC-DC-Converter",
     "Voltage-Reference", "ADC", "DAC", "Microcontroller", "FPGA", "Memory", "Logic", "Interface-IC",
@@ -28,6 +31,8 @@ TYPE_VOCABULARY = [
     UNKNOWN,
 ]
 CONFIDENCES = ("low", "medium", "high")
+CATEGORIES = ("ic", "passive", "discrete", "connector", "test_point", "mechanical")
+MAX_TYPE_LEN = 40
 _VOCAB = {norm_token(t): t for t in TYPE_VOCABULARY}
 
 # Kullanıcının Türkçe/kısaltma yazdığı türler -> listedeki ad (karşılaştırma aksansız, harf/rakam).
@@ -42,6 +47,16 @@ TYPE_SYNONYMS = {
     "Fuse": ["sigorta"],
     "Transistor": ["transistör", "mosfet", "fet", "bjt", "q"],
     "Relay": ["röle", "role"],
+    "LED": ["led", "ışık yayan diyot", "isik yayan diyot", "gösterge ledi"],
+    "Switch": ["buton", "düğme", "tuş", "anahtar (mekanik)", "dip switch", "sw"],
+    "Potentiometer": ["potansiyometre", "pot", "trimpot", "trimmer"],
+    "Varistor": ["varistör", "mov"],
+    "Thermistor": ["termistör", "ntc", "ptc"],
+    "Battery": ["pil", "batarya", "akü"],
+    "Buzzer": ["buzzer", "zil", "sesli uyarıcı"],
+    "Optocoupler": ["optokuplör", "opto", "optocoupler"],
+    "Resistor-Array": ["direnç dizisi", "rn", "resistor network"],
+    "Mechanical": ["mekanik", "montaj deliği", "fiducial", "vida"],
     "TestPoint": ["test noktası", "testnoktasi", "tp"],
     "Connector": ["konnektör", "konektör", "konnektor", "soket", "header", "conn"],
     "Op-Amp": ["opamp", "op amp", "işlemsel yükselteç", "yükselteç"],
@@ -74,13 +89,16 @@ def normalize_user_type(text: str | None) -> str | None:
     return _SYNONYMS.get(key, text)
 
 
-def apply_type(board: LoadedBoard, refdes: str, type_name: str, source: str, patterns: Patterns) -> None:
-    """Parçanın türünü yazar ve sınıflandırmasını (entegre/pasif/ayrık…) yeniler."""
+def apply_type(board: LoadedBoard, refdes: str, type_name: str, source: str, patterns: Patterns,
+               category: str | None = None) -> None:
+    """Parçanın türünü yazar ve sınıflandırmasını (entegre/pasif/ayrık…) yeniler. ``category``: modelin
+    bildirdiği sınıf; tür, pasif/ayrık/konnektör listelerinde tanınmıyorsa sınıflandırmada kullanılır."""
     comp = board.netlist.components[refdes]
     if comp.raw_type is None and comp.type and comp.type_source != source:
         comp.raw_type = comp.type
     comp.type = type_name
     comp.type_source = source
+    comp.category_hint = category if category in CATEGORIES else None
     has_ds = board.matches[refdes].status == "found"
     board.classes[refdes] = classify_component(comp, patterns, has_ds)
 
@@ -93,6 +111,7 @@ class TypeInference:
     reason: str | None
     accepted: bool
     note: str | None = None   # reddedilme gerekçesi (Türkçe)
+    category: str | None = None   # modelin bildirdiği sınıf (CATEGORIES)
 
 
 def inference_requests(board: LoadedBoard) -> list[dict]:
@@ -109,11 +128,17 @@ def inference_requests(board: LoadedBoard) -> list[dict]:
 
 
 def type_inference_prompt(requests: list[dict]) -> list[dict]:
-    """OpenAI uyumlu mesaj listesi. Cevap biçimi: {"types": [{"refdes", "type", "confidence", "reason"}]}."""
+    """OpenAI uyumlu mesaj listesi. Cevap biçimi:
+    {"types": [{"refdes", "type", "category", "confidence", "reason"}]}."""
     import json
     system = (
         "Sen elektronik kart test tasarımı uzmanısın. Sana parça numarası ve açıklaması verilen "
-        "elektronik parçaların türünü belirle. Yalnızca verilen listedeki türlerden birini seç. "
+        "elektronik parçaların türünü belirle. Türü serbestçe, kısa İngilizce bir adla yaz (ör. 'LED', 'Buzzer', "
+        "'TVS Diode', 'Potentiometer'). 'suggested_types' yalnız örnektir, bir kısıtlama DEĞİLDİR: uyan bir ad varsa "
+        "onu kullan, yoksa parçanın gerçek türünü yaz; listede yok diye benzer başka bir tür (ör. LED için "
+        "'Other-IC') seçme. Ayrıca 'category' alanında parçanın sınıfını belirt: ic (entegre), passive (direnç, "
+        "kondansatör, bobin, ferrit, diyot…), discrete (transistör, LED, kristal, sigorta, röle, anahtar…), "
+        "connector, test_point, mechanical (montaj deliği, vida, fiducial). "
         "Türü belirlerken ÖNCELİKLE 'description' alanını (BOM açıklaması) referans al: içindeki kısaltmalar "
         "(RES, CAP, IND, FB/FERRITE, DIODE/TVS, XTAL, FUSE, CONN/HDR, OPAMP, COMP, ASW/SWITCH, MUX, LDO/REG, "
         "DCDC, VREF, ADC, DAC, MCU, EEPROM/FLASH, OSC…) türü doğrudan söyler. 'manufacturer_pn' ve "
@@ -124,8 +149,10 @@ def type_inference_prompt(requests: list[dict]) -> list[dict]:
     )
     user = {
         "reference_field": "description",
-        "allowed_types": TYPE_VOCABULARY,
-        "response_format": {"types": [{"refdes": "", "type": "", "confidence": "low|medium|high", "reason": ""}]},
+        "suggested_types": TYPE_VOCABULARY,
+        "categories": list(CATEGORIES),
+        "response_format": {"types": [{"refdes": "", "type": "", "category": "|".join(CATEGORIES),
+                                       "confidence": "low|medium|high", "reason": ""}]},
         "parts": requests,
     }
     return [{"role": "system", "content": system},
@@ -137,7 +164,8 @@ def apply_inferred_types(board: LoadedBoard, response: dict, patterns: Patterns,
     """Model cevabını doğrular; ``apply`` ise geçerli önerileri parçalara yazar ve sınıflandırmayı yeniler.
     ``apply=False``: yalnız öneri listesi döner (arayüzde kullanıcı tek tek onaylar).
 
-    Geçerlilik koşulları: refdes istenmiş olmalı, tür listede olmalı ve "Unknown" olmamalı.
+    Geçerlilik koşulları: refdes istenmiş olmalı, tür boş ve "Unknown" olmamalı. Tür serbesttir: listede
+    karşılığı varsa (eş anlamlılar dahil) listedeki ad, yoksa modelin yazdığı ad kullanılır.
     """
     asked = {r["refdes"] for r in inference_requests(board)}
     items = response.get("types") if isinstance(response, dict) else None
@@ -150,21 +178,22 @@ def apply_inferred_types(board: LoadedBoard, response: dict, patterns: Patterns,
         raw_type = str(item.get("type") or "")
         conf = str(item.get("confidence") or "").lower() or None
         reason = item.get("reason") if isinstance(item.get("reason"), str) else None
-        canonical = _VOCAB.get(norm_token(raw_type))
+        raw_type = " ".join(raw_type.split())[:MAX_TYPE_LEN]
+        canonical = normalize_user_type(raw_type)
+        category = str(item.get("category") or "").strip().lower().replace("-", "_").replace(" ", "_") or None
+        category = category if category in CATEGORIES else None
         if refdes not in asked or refdes in seen:
             results.append(TypeInference(refdes, raw_type or None, conf, reason, False,
                                          "istenmeyen veya tekrarlanan parça"))
             continue
         seen.add(refdes)
-        if canonical is None:
-            results.append(TypeInference(refdes, raw_type or None, conf, reason, False, "tür listede yok"))
-            continue
-        if canonical == UNKNOWN:
+        if canonical is None or canonical == UNKNOWN or norm_token(canonical) in {"na", ""}:
             results.append(TypeInference(refdes, None, conf, reason, False, "model emin değil"))
             continue
         if apply:
-            apply_type(board, refdes, canonical, TYPE_FROM_MODEL, patterns)
-        results.append(TypeInference(refdes, canonical, conf if conf in CONFIDENCES else None, reason, True))
+            apply_type(board, refdes, canonical, TYPE_FROM_MODEL, patterns, category)
+        results.append(TypeInference(refdes, canonical, conf if conf in CONFIDENCES else None, reason, True,
+                                     category=category))
     for refdes in sorted(asked - seen):
         results.append(TypeInference(refdes, None, None, None, False, "cevapta yok"))
     return results

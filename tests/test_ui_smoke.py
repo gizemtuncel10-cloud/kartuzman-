@@ -282,6 +282,13 @@ def test_type_inference_button(window, app):
     j1 = rows.index("J1")
     assert page.missing_table.item(j1, TC_SUGGEST).text().startswith("Connector (yüksek)")
     assert not page.apply_types_button.isEnabled()
+    assert page.select_all_type_rows() == 2   # yalnız öneri gelenler
+    j2 = rows.index("J2")
+    page.missing_table.item(j2, TC_APPLY).setCheckState(Qt.Unchecked)    # beğenmediğini çıkarır
+    page._update_type_buttons()
+    assert "(1)" in page.apply_types_button.text()
+    page.clear_type_rows()
+    assert not page.apply_types_button.isEnabled()
     page.mark_suggestions()                                             # J1, J2 işaretlenir
     u6 = rows.index("U6")
     page.missing_table.cellWidget(u6, TC_TYPE).setCurrentText("kondansatör")   # kullanıcı yazar

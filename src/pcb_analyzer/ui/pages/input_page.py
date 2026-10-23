@@ -24,6 +24,8 @@ TYPE_SOURCE_LABELS = {"netlist": "netlist", "datasheet": "datasheet", "model": "
 CONF_LABELS = {"low": "düşük", "medium": "orta", "high": "yüksek"}
 # Tür tablosu sütunları
 TC_APPLY, TC_REF, TC_MPN, TC_DESC, TC_CURRENT, TC_SUGGEST, TC_TYPE, TC_REASON = range(8)
+CATEGORY_HINT_LABELS = {"ic": "entegre", "passive": "pasif", "discrete": "ayrık", "connector": "konnektör",
+                        "test_point": "test noktası", "mechanical": "mekanik"}
 
 
 def _table(headers: list[str]) -> QTableWidget:
@@ -132,7 +134,9 @@ class InputPage(QWidget):
         mt = QVBoxLayout(missing_tab)
         mt.setContentsMargins(0, 6, 0, 0)
         hint = QLabel("Türü yazmak için 'Tür' hücresine 'direnç', 'kondansatör', 'Resistor', 'Op-Amp'… yazın ya da "
-                      "listeden seçin; satır kendiliğinden işaretlenir. Yapay zekâ önerileri işaretlenmeden uygulanmaz.")
+                      "listeden seçin; satır kendiliğinden işaretlenir. Yapay zekâ önerileri işaretlenmeden uygulanmaz: "
+                      "'Tümünü seç' ile hepsini işaretleyip beğenmediklerinizi çıkarabilirsiniz. Datasheet'i olan "
+                      "parçalar bu listede yoktur; türleri datasheet'ten kendiliğinden gelir.")
         hint.setWordWrap(True)
         hint.setObjectName("pageDescription")
         mt.addWidget(hint)
@@ -141,10 +145,18 @@ class InputPage(QWidget):
         self.check_suggestions = QPushButton("Önerileri işaretle")
         self.check_suggestions.setToolTip("Yapay zekânın önerdiği tüm satırları işaretler (uygulamaz).")
         self.check_suggestions.clicked.connect(self.mark_suggestions)
+        self.select_all_types = QPushButton("Tümünü seç")
+        self.select_all_types.setToolTip("Tür hücresi dolu (öneri gelmiş veya yazılmış) tüm satırları işaretler; "
+                                         "beğenmediklerinizin işaretini kaldırıp 'Seçilenleri uygula'ya basın.")
+        self.select_all_types.clicked.connect(self.select_all_type_rows)
+        self.clear_type_selection = QPushButton("Seçimi kaldır")
+        self.clear_type_selection.clicked.connect(self.clear_type_rows)
         self.apply_types_button = theme.mark(QPushButton("Seçilenleri uygula"))
         self.apply_types_button.clicked.connect(lambda: self.apply_selected_types())
         self.type_status = QLabel()
         type_buttons.addWidget(self.type_status, 1)
+        type_buttons.addWidget(self.select_all_types)
+        type_buttons.addWidget(self.clear_type_selection)
         type_buttons.addWidget(self.check_suggestions)
         type_buttons.addWidget(self.apply_types_button)
         mt.addLayout(type_buttons)
@@ -305,7 +317,9 @@ class InputPage(QWidget):
             sug = self._suggestions.get(refdes)
             sug_text = "-"
             if sug:
-                sug_text = sug.type + (f" ({CONF_LABELS.get(sug.confidence, sug.confidence)})" if sug.confidence else "")
+                sug_text = sug.type + (f" [{CATEGORY_HINT_LABELS.get(sug.category, sug.category)}]"
+                                       if sug.category else "")
+                sug_text += f" ({CONF_LABELS.get(sug.confidence, sug.confidence)})" if sug.confidence else ""
                 sug_text += f" – {sug.reason}" if sug.reason else ""
             for col, value in ((TC_REF, refdes), (TC_MPN, c.mpn), (TC_DESC, c.description), (TC_CURRENT, current),
                                (TC_SUGGEST, sug_text), (TC_REASON, board.classes[refdes].reason)):
@@ -342,6 +356,27 @@ class InputPage(QWidget):
         self.apply_types_button.setText(f"Seçilenleri uygula ({n})" if n else "Seçilenleri uygula")
         self.apply_types_button.setEnabled(n > 0)
         self.check_suggestions.setEnabled(any(r in self._suggestions for r in self._type_rows))
+        has_rows = bool(self._type_rows)
+        self.select_all_types.setEnabled(has_rows)
+        self.clear_type_selection.setEnabled(n > 0)
+
+    def select_all_type_rows(self) -> int:
+        """Tür hücresi dolu satırları işaretler (öneri gelmiş ama hücresi boşalmış satıra öneri yazılır)."""
+        n = 0
+        for i, refdes in enumerate(self._type_rows):
+            combo = self.missing_table.cellWidget(i, TC_TYPE)
+            if not combo.currentText().strip() and refdes in self._suggestions:
+                combo.setCurrentText(self._suggestions[refdes].type)
+            if combo.currentText().strip():
+                self.missing_table.item(i, TC_APPLY).setCheckState(Qt.Checked)
+                n += 1
+        self._update_type_buttons()
+        return n
+
+    def clear_type_rows(self) -> None:
+        for i in range(self.missing_table.rowCount()):
+            self.missing_table.item(i, TC_APPLY).setCheckState(Qt.Unchecked)
+        self._update_type_buttons()
 
     def mark_suggestions(self) -> None:
         for i, refdes in enumerate(self._type_rows):
@@ -366,7 +401,8 @@ class InputPage(QWidget):
                 continue
             sug = self._suggestions.get(refdes)
             source = TYPE_FROM_MODEL if sug and sug.type == type_name else TYPE_FROM_USER
-            apply_type(board, refdes, type_name, source, self.config.patterns)
+            apply_type(board, refdes, type_name, source, self.config.patterns,
+                       sug.category if source == TYPE_FROM_MODEL else None)
             if source == TYPE_FROM_USER:
                 board.type_inference.append(TypeInference(refdes, type_name, None, "kullanıcı girdi", True))
             applied.append(f"{refdes} → {type_name}")

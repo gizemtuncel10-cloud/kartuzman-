@@ -6,7 +6,7 @@ from pcb_analyzer.component_types import (
 from pcb_analyzer.config import Patterns
 from pcb_analyzer.datasheets.loader import DatasheetIndex, parse_datasheet
 from pcb_analyzer.loading import build_board
-from pcb_analyzer.netlist.classify import IC, PASSIVE
+from pcb_analyzer.netlist.classify import CONNECTOR, DISCRETE, IC, PASSIVE
 from pcb_analyzer.netlist.loader import parse_netlist
 from synthetic import small_board
 
@@ -60,7 +60,7 @@ def test_apply_inferred_types_validates_and_reclassifies():
     assert board.category("R5") == PASSIVE             # önekten
     response = {"types": [
         {"refdes": "R5", "type": "resistor", "confidence": "high", "reason": "MPN direnç serisi"},
-        {"refdes": "D1", "type": "TVS Diode", "confidence": "medium"},          # listede yok
+        {"refdes": "D1", "type": "TVS Diode", "category": "passive", "confidence": "medium"},  # listede yok: serbest
         {"refdes": "U6", "type": "Memory", "confidence": "high", "reason": "EEPROM açıklaması"},
         {"refdes": "Y1", "type": "Unknown", "confidence": "low"},
         {"refdes": "U99", "type": "ADC"},                                        # istenmedi
@@ -69,13 +69,14 @@ def test_apply_inferred_types_validates_and_reclassifies():
     results = {(r.refdes, r.accepted): r for r in apply_inferred_types(board, response, Patterns())}
     assert results[("R5", True)].type == "Resistor"
     assert board.netlist.components["R5"].type_source == "model"
-    assert results[("D1", False)].note == "tür listede yok"
+    assert results[("D1", True)].type == "TVS Diode" and results[("D1", True)].category == "passive"
+    assert board.category("D1") == PASSIVE
     assert results[("Y1", False)].note == "model emin değil"
     assert results[("U99", False)].note == "istenmeyen veya tekrarlanan parça"
     u6 = board.netlist.components["U6"]
     assert (u6.type, u6.type_source) == ("Memory", "model") and board.category("U6") == IC
     assert board.netlist.components["R5"].type == "Resistor"                 # tekrar eden cevap yok sayıldı
-    assert set(board.untyped()) == {"D1", "TP7", "Y1", "J1", "J2"}
+    assert set(board.untyped()) == {"TP7", "Y1", "J1", "J2"}
 
 
 def test_missing_answers_reported():
@@ -119,3 +120,31 @@ def test_prompt_uses_description_as_reference():
     system, user = type_inference_prompt(inference_requests(board))
     assert "ÖNCELİKLE 'description'" in system["content"]
     assert '"reference_field": "description"' in user["content"]
+
+
+def test_free_form_type_uses_model_category():
+    board = board_with(mutate_unknowns)
+    response = {"types": [
+        {"refdes": "U6", "type": "LED", "category": "ic", "confidence": "high"},        # LED ayrık listesinde
+        {"refdes": "Y1", "type": "Buzzer", "category": "discrete", "confidence": "high"},
+        {"refdes": "J1", "type": "Pin Header 2x5", "category": "connector"},
+        {"refdes": "J2", "type": "Thick Film Chip", "category": "bilinmiyor"},          # geçersiz sınıf
+        {"refdes": "R5", "type": "Mounting Bracket", "category": "mechanical"},
+    ]}
+    results = {r.refdes: r for r in apply_inferred_types(board, response, Patterns())}
+    assert all(r.accepted for r in results.values() if r.note != "cevapta yok")
+    assert results["U6"].type == "LED" and board.category("U6") == DISCRETE
+    assert board.category("Y1") == DISCRETE and "yapay zekâ sınıfı" in board.classes["Y1"].reason
+    assert board.netlist.components["J1"].type == "Pin Header 2x5" and board.category("J1") == CONNECTOR
+    assert board.category("R5") == DISCRETE                                # mekanik: entegre sayılmaz
+    assert results["J2"].category is None and board.category("J2") == CONNECTOR   # refdes öneki
+    # Kullanıcı türü yazınca modelin sınıfı silinir.
+    from pcb_analyzer.component_types import apply_type
+    apply_type(board, "Y1", "Crystal", "user", Patterns())
+    assert board.netlist.components["Y1"].category_hint is None
+
+
+def test_prompt_does_not_restrict_types():
+    system, user = type_inference_prompt([{"refdes": "D9", "description": "LED RED 0603"}])
+    assert "suggested_types" in user["content"] and "allowed_types" not in user["content"]
+    assert "DEĞİLDİR" in system["content"] and '"category"' in user["content"]

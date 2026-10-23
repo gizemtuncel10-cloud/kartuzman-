@@ -3,6 +3,7 @@
 Gerçek netlist'te entegrelerin ``type`` alanı yok (SPEC 4.1); bu yüzden sıra:
   1. ``type`` alanı (TestPoint, Connector, pasif türleri, diğer türler -> entegre)
   2. refdes öneki (TP, J/P/CN, R/C/L/FB/D ...)
+  2b. tür tamamlamada modelin bildirdiği sınıf (tür pasif/ayrık listelerinde tanınmıyorsa)
   3. ayrık parça (transistör, kristal, sigorta, röle, LED, direnç dizisi…: tür veya önek) ve hiç
      bağlantısı olmayan parça (fiducial, montaj deliği) -> "ayrık", entegre sayılmaz
   4. datasheet'i bulunan parça -> entegre
@@ -27,6 +28,9 @@ CATEGORY_LABELS = {IC: "Entegre", PASSIVE: "Pasif", DISCRETE: "Ayrık parça", C
 
 _TEST_POINT_TYPES = {"testpoint", "tp"}
 _CONNECTOR_TYPES = {"connector", "header", "socket"}
+# Tür tamamlamada modelin bildirdiği sınıf -> kategori (mekanik parça ayrık sayılır, entegre değildir).
+_HINTS = {"ic": IC, "passive": PASSIVE, "discrete": DISCRETE, "connector": CONNECTOR, "test_point": TEST_POINT,
+          "mechanical": DISCRETE}
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,9 @@ def classify_component(comp: Component, patterns: Patterns, has_datasheet: bool)
         return Classification(CONNECTOR, f"refdes öneki: {prefix}")
     if type_token and type_token in discrete_types:
         return Classification(DISCRETE, f"tür: {comp.type}")
+    hint = _HINTS.get(comp.category_hint or "")
+    if hint and type_token and type_token not in discrete_types:
+        return Classification(hint, f"tür: {comp.type} (yapay zekâ sınıfı: {CATEGORY_LABELS[hint].lower()})")
     if not type_token and prefix in discrete_prefixes:
         return Classification(DISCRETE, f"refdes öneki: {prefix}")
     if not any(p.net for p in comp.pins):
