@@ -503,5 +503,6 @@ def test_blocks_page_saves_markdown(window, app, tmp_path):
     _wait_for_tasks(app)
     assert page.save_md.isEnabled()
     path = page.save_markdown(str(tmp_path / "bloklar"))
-    assert path.endswith(".md") and "## B02" in open(path, encoding="utf-8").read()
-    assert "kaydedildi" in page.edit_status.text()
+    files = sorted(p.name for p in (tmp_path / "bloklar").iterdir())
+    assert files[0] == "00_ozet.md" and any(f.startswith("B02") for f in files)
+    assert "ayrı .md dosyası olarak kaydedildi" in page.edit_status.text()

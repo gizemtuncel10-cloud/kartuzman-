@@ -351,8 +351,8 @@ class InputPage(QWidget):
         self._update_type_buttons()
 
     def _checked_rows(self) -> list[int]:
-        return [i for i in range(self.missing_table.rowCount())
-                if self.missing_table.item(i, TC_APPLY).checkState() == Qt.Checked]
+        items = (self.missing_table.item(i, TC_APPLY) for i in range(self.missing_table.rowCount()))
+        return [i for i, item in enumerate(items) if item is not None and item.checkState() == Qt.Checked]
 
     def _update_type_buttons(self) -> None:
         n = len(self._checked_rows())

@@ -113,16 +113,29 @@ def test_blocks_markdown(tmp_path):
     edited, applied, _ = apply_block_edits(board, rails, result, [{"op": "rename", "anchor": "U3",
                                                                     "name": "TIA ölçüm kanalı", "source": "user"}],
                                            discrepancies=found)
-    path = write_blocks_markdown(tmp_path / "b.md", board, edited, found, applied, rails)
-    text = path.read_text(encoding="utf-8")
-    assert text.startswith("# Blok ayırma: SYNBOARD-SMALL")
-    assert "| Blok | Ad | Tür |" in text and "TIA ölçüm kanalı" in text
-    assert "### Parçalar" in text and "| U3 | Entegre |" in text
-    assert "### Uyumsuzluklar" in text and "Besleme polaritesi" in text
-    assert "Ad: U3 bloğu → \"TIA ölçüm kanalı\" (kullanıcı)" in text
+    paths = write_blocks_markdown(tmp_path / "bl", board, edited, found, applied, rails)
+    names = [p.name for p in paths]
+    assert names[0] == "00_ozet.md" and len(names) == len(edited.blocks) + 1
+    index = paths[0].read_text(encoding="utf-8")
+    assert index.startswith("# Blok ayırma: SYNBOARD-SMALL")
+    assert "| Blok | Ad | Tür |" in index and "TIA ölçüm kanalı" in index
+    assert "Ad: U3 bloğu → \"TIA ölçüm kanalı\" (kullanıcı)" in index
+    tia_file = next(p for p in paths if "TIA" in p.name)
+    assert tia_file.name.endswith("_TIA_ölçüm_kanalı.md")
+    text = tia_file.read_text(encoding="utf-8")
+    assert text.startswith("# B") and "[Tüm bloklar](00_ozet.md)" in text
+    assert "## Parçalar" in text and "| U3 | Entegre |" in text
+    assert "## Uyumsuzluklar" in text and "Besleme polaritesi" in text
+    # Yeniden kaydetmede eski blok dosyaları silinir, başka dosyalara dokunulmaz.
+    (tmp_path / "bl" / "B99_eski.md").write_text("x", encoding="utf-8")
+    (tmp_path / "bl" / "notlarim.md").write_text("x", encoding="utf-8")
+    write_blocks_markdown(tmp_path / "bl", board, result, found, rails=rails)
+    left = {p.name for p in (tmp_path / "bl").iterdir()}
+    assert "B99_eski.md" not in left and "notlarim.md" in left
     # Arayüzü olan kartta: yön, diğer bloklar ve blok dışındaki pinler.
     from synthetic import fpga_board
     fb, fr = board_and_rails(fpga_board)
-    text = write_blocks_markdown(tmp_path / "f.md", fb, split_blocks(fb, fr, 60_000), rails=fr).read_text(encoding="utf-8")
-    assert "### Arayüz" in text and "| Blok dışındaki pinler |" in text and "U1." in text
+    text = "".join(p.read_text(encoding="utf-8")
+                   for p in write_blocks_markdown(tmp_path / "f", fb, split_blocks(fb, fr, 60_000), rails=fr))
+    assert "## Arayüz" in text and "| Blok dışındaki pinler |" in text and "U1." in text
     assert "U1 ↔ J1 hatları" in text

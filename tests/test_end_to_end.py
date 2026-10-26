@@ -79,7 +79,7 @@ def test_export_and_clear(small_outputs, tmp_path):
     out, _, _ = small_outputs
     copied = export_outputs(out, tmp_path / "paylas", split=True)
     names = {p.relative_to(tmp_path / "paylas").as_posix() for p in copied}
-    assert ALL_FILES <= names and "merged_blocks/index.json" in names
+    assert ALL_FILES <= names and "merged_blocks/index.json" in names and "bloklar/00_ozet.md" in names
     assert not (tmp_path / "paylas" / ".pcb_run").exists()                # ham cevaplar kopyalanmaz
     with pytest.raises(ValueError):
         export_outputs(out, out)

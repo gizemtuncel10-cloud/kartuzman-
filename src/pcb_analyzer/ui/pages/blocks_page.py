@@ -49,8 +49,9 @@ class BlocksPage(QWidget):
         self.recompute.clicked.connect(self.start_split)
         self.save_md = QPushButton("Blokları kaydet (.md)…")
         self.save_md.setToolTip("Blok listesini (parçalar, raylar, arayüzler, blok dışı pinler, uyumsuzluklar, "
-                                "düzenlemeler) Markdown dosyasına yazar. Analizde çıktı klasörüne bloklar.md "
-                                "olarak da kaydedilir.")
+                                "düzenlemeler) seçilen klasöre her blok ayrı bir Markdown dosyası olacak şekilde "
+                                "yazar (00_ozet.md + B01_….md). Analizde çıktı klasöründe bloklar/ altına da "
+                                "kaydedilir.")
         self.save_md.clicked.connect(lambda: self.save_markdown())
         self.save_md.setEnabled(False)
         top.addWidget(self.info, 1)
@@ -172,6 +173,7 @@ class BlocksPage(QWidget):
         return box
 
     def save_markdown(self, path: str | None = None) -> str | None:
+        import re
         from pathlib import Path
 
         from PySide6.QtWidgets import QFileDialog
@@ -181,20 +183,19 @@ class BlocksPage(QWidget):
         if board is None or result is None:
             return None
         if path is None:
-            name = (board.netlist.board.get("name") or "kart").replace("/", "_")
-            start = str(Path(self.config.output_dir or Path.home()) / f"{name}_bloklar.md")
-            path, _ = QFileDialog.getSaveFileName(self, "Blokları kaydet", start, "Markdown (*.md)")
-            if not path:
+            parent = QFileDialog.getExistingDirectory(self, "Blokların kaydedileceği klasör",
+                                                      str(self.config.output_dir or Path.home()))
+            if not parent:
                 return None
-        if not path.lower().endswith(".md"):
-            path += ".md"
+            name = re.sub(r"[^\w-]+", "_", str(board.netlist.board.get("name") or "kart")).strip("_") or "kart"
+            path = str(Path(parent) / f"{name}_bloklar")
         try:
-            write_blocks_markdown(Path(path), board, result, self.state.discrepancies, self.state.block_edits,
-                                  self.state.verified_rails)
+            files = write_blocks_markdown(Path(path), board, result, self.state.discrepancies, self.state.block_edits,
+                                          self.state.verified_rails)
         except OSError as exc:
             self.edit_status.setText(f"Kaydedilemedi: {exc}")
             return None
-        self.edit_status.setText(f"Bloklar kaydedildi: {path}")
+        self.edit_status.setText(f"{len(files) - 1} blok ayrı .md dosyası olarak kaydedildi: {path}")
         return path
 
     def refresh_models(self) -> None:

@@ -11,7 +11,8 @@ import shutil
 from pathlib import Path
 
 OUTPUT_FILES = ["model1.json", "model2.json", "model3.json", "merged_best.json",
-                "scoring_log.md", "scoring_log.json", "test_plan.xlsx", "test_plan.csv", "bloklar.md"]
+                "scoring_log.md", "scoring_log.json", "test_plan.xlsx", "test_plan.csv"]
+OUTPUT_DIRS = ["bloklar"]          # blok başına Markdown
 
 
 def split_by_block(doc: dict) -> dict[str, dict]:
@@ -93,6 +94,10 @@ def export_outputs(src: Path, dst: Path, split: bool = False) -> list[Path]:
         if (src / name).exists():
             shutil.copy2(src / name, dst / name)
             copied.append(dst / name)
+    for name in OUTPUT_DIRS:
+        if (src / name).is_dir():
+            shutil.copytree(src / name, dst / name, dirs_exist_ok=True)
+            copied += [p for p in (dst / name).rglob("*") if p.is_file()]
     if split and (src / "merged_best.json").exists():
         doc = json.loads((src / "merged_best.json").read_text(encoding="utf-8"))
         copied += write_split(doc, dst / "merged_blocks")

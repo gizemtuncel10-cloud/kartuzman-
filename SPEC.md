@@ -212,7 +212,7 @@ Blok sınırlarının doğruluğu önemlidir. Sonucu kullanıcıya göstermek i�
 - `hub_io` blokları "U1 ↔ J5 hatları": merkez entegreden (FPGA/işlemci) bir konnektöre giden hatlar; konnektör ve aradaki entegresiz pasif kümesi, konnektör başına bir blok. Konnektör başka fonksiyonel bloklara da gidiyorsa eski kural (arayüz bloğu) geçerlidir.
 - Blok girdisinde (kod, `PROMPT_VERSION` 4) `interface_pins` (arayüz net'inin blok dışındaki entegre/ayrık/konnektör pinleri, datasheet adlarıyla, net başına en fazla 8) ve `connector_links` (bloktaki konnektörlerin başka konnektörlere doğrudan veya iki pinli pasif üzerinden giden hatları).
 - **Yapay zekâ kontrolü ve düzenleme** (`block_review.py`, `blocks.apply_block_edits`): blok önizlemede isteğe bağlı model çağrısı. Modele blok özeti gider (entegreler MPN/açıklama, konnektörler, pasif sayıları, arayüz net'leri ≤20/blok, bloklar arası ortak net sayıları, blok bütçesi); ham netlist gitmez. Cevap: `broken_context` (kopan bağlam: bloklar, net'ler, not) ve `suggestions` (`merge` / `move` (hedef blok veya `new`) / `rename`). Kod doğrular (blok ve parça var mı); düzenlemeler blok kimliğiyle değil çapa refdes'le tutulur, sırayla uygulanır, her parça tam bir blokta kalır, bütçeyi aşan düzenleme reddedilir. Kullanıcı önerileri işaretleyip uygular; ayrıca elle parça taşıma (var olan / yeni bloğa), blok birleştirme, ad verme ve geri alma. Onaylı düzenlemeler (`AppState.block_edits`) yeniden hesaplamada da uygulanır; netlist değişince silinir. Üretimde üç model de düzenlenmiş blokları görür (parmak izi blokları içerir).
-- **Blokları Markdown'a kaydetme (kullanıcı isteği, 2026-10-23):** `blocks_report.py`; blok önizlemede "Blokları kaydet (.md)…" ve `write_outputs` ile çıktı klasöründe `bloklar.md` (özet tablo; blok başına parçalar, raylar, arayüz + blok dışı pinler, konnektör hatları, uyumsuzluklar; düzenlemeler; ayırma notları). Dışa aktarmaya dahildir.
+- **Blokları Markdown'a kaydetme (kullanıcı isteği, 2026-10-23; blok başına dosya 2026-10-26):** `blocks_report.py`; blok önizlemede "Blokları kaydet (.md)…" (klasör seçilir, içinde `<kart>_bloklar/`) ve `write_outputs` ile çıktı klasöründe `bloklar/`. Her blok ayrı dosyadır: `B03_<blok_adı>.md` (parçalar, raylar, arayüz + blok dışı pinler, konnektör hatları, uyumsuzluklar, özete bağlantı); `00_ozet.md` blok tablosu (dosyalara bağlantılı), düzenlemeler ve ayırma notları. Yeniden kaydetmede klasördeki eski blok dosyaları silinir, başka dosyalara dokunulmaz. Dışa aktarmaya dahildir.
 
 ### Adım 3. Uyumsuzluk raporu (modelsiz)
 Her datasheet'li parça için kod şunları kontrol eder:
@@ -442,7 +442,7 @@ Kurallar:
 
 Skor logu şeması (`scoring_log.json`): `mode`, `rounds[]` (block_id, candidate, judge, scores, code_validation_score, comment, evidence, low_confidence), `block_results[]` (block_id, winner, avg_score, disputed), `overall_winner`, `merged_vs_best_single`, `user_rail_edits`, `decision_comment`.
 
-Çıktı dosyaları: `model1.json`, `model2.json`, `model3.json`, `merged_best.json`, `scoring_log.md`, `scoring_log.json`, `test_plan.xlsx`, `test_plan.csv`, `bloklar.md`.
+Çıktı dosyaları: `model1.json`, `model2.json`, `model3.json`, `merged_best.json`, `scoring_log.md`, `scoring_log.json`, `test_plan.xlsx`, `test_plan.csv`, `bloklar/` (blok başına `.md`).
 
 ---
 
