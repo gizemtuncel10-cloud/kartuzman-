@@ -166,13 +166,13 @@ def test_type_inference_end_to_end():
     board = build_board(parse_netlist(netlist), index, Patterns())
     with MockLLMServer(responder=responder) as srv:
         results, errors = run_type_inference(board, client_for(srv), Patterns(), batch_size=2)
-        assert len(srv.requests) == 2              # 3 parça, grup başına 2
+        assert len(srv.requests) == 1              # J1/J2 açıklama kuralıyla (HEADER + J), yalnız U6 sorulur
         sent = json.dumps([r["body"] for r in srv.requests])
         assert "SDA" not in sent and "GND" not in sent   # bağlantı bilgisi gitmez
     assert errors == []
     assert {r.refdes for r in results if r.accepted} == {"U6", "J1", "J2"}
     assert board.netlist.components["U6"].type_source == "model"
-    assert board.category("J1") == "connector"
+    assert board.category("J1") == "connector" and board.netlist.components["J1"].type_source == "description"
 
 
 def test_type_inference_batch_error_does_not_stop_others():
@@ -180,7 +180,9 @@ def test_type_inference_batch_error_does_not_stop_others():
     board = build_board(parse_netlist(netlist), DatasheetIndex(), Patterns())
     with MockLLMServer() as srv:      # "bad_json": her grup ayrıştırma hatası
         results, errors = run_type_inference(board, client_for(srv, "bad_json"), Patterns(), batch_size=4)
-    assert results == [] and len(errors) == len(srv.requests) >= 2
+    assert not [r for r in results if r.accepted and r.source == "model"]
+    assert {r.note for r in results if not r.accepted} == {"cevap alınamadı"}
+    assert len(errors) == len(srv.requests) >= 1
     assert errors[0].startswith("Grup 1")
 
 

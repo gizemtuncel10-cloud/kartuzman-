@@ -20,6 +20,7 @@ UNKNOWN_TYPES = {"unknown", "undefined", "none", "null", "n/a", "na", "?", "-", 
 TYPE_FROM_NETLIST = "netlist"
 TYPE_FROM_DATASHEET = "datasheet"
 TYPE_FROM_MODEL = "model"
+TYPE_FROM_DESCRIPTION = "description"   # açıklama kuralı (CAP, RES… sözcüğü), modelsiz
 TYPE_FROM_USER = "user"         # kullanıcı girdi ekranında elle yazdı / öneriyi onayladı
 
 
@@ -38,7 +39,7 @@ class Pin:
 class Component:
     refdes: str
     type: str | None = None
-    type_source: str | None = None     # netlist | datasheet | model | None (bilinmiyor)
+    type_source: str | None = None     # netlist | datasheet | description | model | user | None
     raw_type: str | None = None        # netlist'teki ham değer ("unknown" dahil)
     category_hint: str | None = None   # modelin bildirdiği sınıf (tür listede tanınmıyorsa sınıflandırmada)
     part_number: str | None = None

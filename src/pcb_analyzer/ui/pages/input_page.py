@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QListWidget, QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
+    QLineEdit, QListWidget, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
     QWidget,
 )
 
@@ -19,7 +19,8 @@ from ..widgets import PageHeader, summary_label
 from ..workers import BackgroundTask
 
 METHOD_LABELS = {"exact": "birebir", "base": "kök", "prefix": "önek (kontrol edin)"}
-TYPE_SOURCE_LABELS = {"netlist": "netlist", "datasheet": "datasheet", "model": "yapay zekâ", "user": "kullanıcı",
+TYPE_SOURCE_LABELS = {"netlist": "netlist", "datasheet": "datasheet", "description": "açıklama kuralı",
+                      "model": "yapay zekâ", "user": "kullanıcı",
                       None: "bilinmiyor"}
 CONF_LABELS = {"low": "düşük", "medium": "orta", "high": "yüksek"}
 # Tür tablosu sütunları
@@ -74,9 +75,14 @@ class InputPage(QWidget):
         load_row = QHBoxLayout()
         self.load_button = theme.mark(QPushButton("Yükle ve kontrol et"))
         self.load_button.clicked.connect(self.start_load)
+        # Durum metni uzun olabilir (model hataları): ayrı satırda, satır kaydırarak gösterilir; aksi halde
+        # pencere genişler ve düğmeler ekran dışına itilir.
         self.load_status = QLabel()
+        self.load_status.setWordWrap(True)
+        self.load_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.load_status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         load_row.addWidget(self.load_button)
-        load_row.addWidget(self.load_status, 1)
+        load_row.addStretch(1)
         self.infer_types = QPushButton("Eksik türler için yapay zekâya sor")
         self.infer_types.setToolTip("Türü netlist'te ve datasheet'te olmayan parçaları seçili modele sorar; modele "
                                     "yalnız açıklama (esas alınır), parça numarası ve üretici gider, bağlantı bilgisi "
@@ -88,6 +94,7 @@ class InputPage(QWidget):
         load_row.addWidget(self.infer_types)
         self._infer_task: BackgroundTask | None = None
         form.addRow(load_row)
+        form.addRow(self.load_status)
         layout.addWidget(files)
 
         summary = QGroupBox("Yükleme özeti")
@@ -157,6 +164,8 @@ class InputPage(QWidget):
         self.apply_types_button = theme.mark(QPushButton("Seçilenleri uygula"))
         self.apply_types_button.clicked.connect(lambda: self.apply_selected_types())
         self.type_status = QLabel()
+        self.type_status.setWordWrap(True)
+        self.type_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         type_buttons.addWidget(self.type_status, 1)
         type_buttons.addWidget(self.select_all_types)
         type_buttons.addWidget(self.clear_type_selection)
@@ -248,9 +257,9 @@ class InputPage(QWidget):
         self._update_infer_button()
 
     def _update_infer_button(self) -> None:
-        from ...component_types import inference_requests
+        from ...component_types import candidates
         board = self.state.board
-        pending = len(inference_requests(board)) if board else 0
+        pending = len(candidates(board)) if board else 0
         has_model = self.infer_model.count() > 0
         self.infer_types.setEnabled(bool(pending and has_model) and self._infer_task is None)
         if not has_model:
@@ -285,11 +294,15 @@ class InputPage(QWidget):
         self._fill_type_table(board)
         self.tabs.setCurrentIndex(0)
         valid = sum(r.accepted for r in results)
-        text = (f"Yapay zekâ {valid} parça için tür önerdi, {len(results) - valid} parçada emin değil. "
-                "Tabloda kontrol edip işaretleyin, sonra 'Seçilenleri uygula'.")
+        by_rule = sum(r.accepted and r.source == "description" for r in results)
+        text = (f"{valid} parça için tür önerildi ({by_rule} açıklama kuralıyla, {valid - by_rule} yapay zekâ), "
+                f"{len(results) - valid} parçada öneri yok. Tabloda kontrol edip işaretleyin, sonra "
+                "'Seçilenleri uygula'.")
         if errors:
-            text += f" {len(errors)} grup başarısız: {errors[0]}"
+            first = errors[0] if len(errors[0]) <= 200 else errors[0][:197] + "…"
+            text += f" {len(errors)} grup başarısız: {first}"
         self._status(text, ok=not errors)
+        self.load_status.setToolTip("\n".join(errors))
 
     # --- tür tablosu ---
     def _fill_type_table(self, board: LoadedBoard) -> None:
@@ -320,8 +333,8 @@ class InputPage(QWidget):
             sug = self._suggestions.get(refdes)
             sug_text = "-"
             if sug:
-                sug_text = sug.type + (f" [{CATEGORY_HINT_LABELS.get(sug.category, sug.category)}]"
-                                       if sug.category else "")
+                sug_text = sug.type + (f" ← {sug.model_type}" if sug.model_type else "")
+                sug_text += f" [{CATEGORY_HINT_LABELS.get(sug.category, sug.category)}]" if sug.category else ""
                 sug_text += f" ({CONF_LABELS.get(sug.confidence, sug.confidence)})" if sug.confidence else ""
                 sug_text += f" – {sug.reason}" if sug.reason else ""
             for col, value in ((TC_REF, refdes), (TC_MPN, c.mpn), (TC_DESC, c.description), (TC_CURRENT, current),
@@ -391,7 +404,7 @@ class InputPage(QWidget):
     def apply_selected_types(self) -> int:
         """İşaretli satırların türünü uygular. Öneriyle aynıysa kaynak 'yapay zekâ', değilse 'kullanıcı'."""
         from ...component_types import TypeInference, apply_type, normalize_user_type
-        from ...netlist.loader import TYPE_FROM_MODEL, TYPE_FROM_USER
+        from ...netlist.loader import TYPE_FROM_USER
         board = self.state.board
         if board is None:
             return 0
@@ -403,9 +416,9 @@ class InputPage(QWidget):
                 skipped.append(refdes)
                 continue
             sug = self._suggestions.get(refdes)
-            source = TYPE_FROM_MODEL if sug and sug.type == type_name else TYPE_FROM_USER
+            source = sug.source if sug and sug.type == type_name else TYPE_FROM_USER
             apply_type(board, refdes, type_name, source, self.config.patterns,
-                       sug.category if source == TYPE_FROM_MODEL else None)
+                       sug.category if source != TYPE_FROM_USER else None)
             if source == TYPE_FROM_USER:
                 board.type_inference.append(TypeInference(refdes, type_name, None, "kullanıcı girdi", True))
             applied.append(f"{refdes} → {type_name}")

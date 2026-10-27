@@ -274,13 +274,13 @@ def test_type_inference_button(window, app):
         _wait_for_tasks(app)
         sent = json.loads(srv.requests[-1]["body"]["messages"][1]["content"])
         assert sent["reference_field"] == "description" and "description" in srv.requests[-1]["body"]["messages"][0]["content"]
-    assert "2 parça için tür önerdi" in page.load_status.text()
+    assert "2 parça için tür önerildi" in page.load_status.text()
     board = window.state.board
     assert board.netlist.components["J1"].type_source is None          # henüz uygulanmadı
     rows = page._type_rows
     assert set(rows) == {"U6", "J1", "J2"}
     j1 = rows.index("J1")
-    assert page.missing_table.item(j1, TC_SUGGEST).text().startswith("Connector (yüksek)")
+    assert page.missing_table.item(j1, TC_SUGGEST).text().startswith("Connector [konnektör] (yüksek)")
     assert not page.apply_types_button.isEnabled()
     assert page.select_all_type_rows() == 2   # yalnız öneri gelenler
     j2 = rows.index("J2")
@@ -296,7 +296,7 @@ def test_type_inference_button(window, app):
     assert "(3)" in page.apply_types_button.text()
     assert page.apply_selected_types() == 3
     comps = board.netlist.components
-    assert (comps["J1"].type, comps["J1"].type_source) == ("Connector", "model")
+    assert comps["J1"].type == "Connector" and comps["J1"].type_source in ("model", "description")
     assert (comps["U6"].type, comps["U6"].type_source) == ("Capacitor", "user")
     assert board.category("U6") == "passive" and "U6" not in board.missing_ics()
     assert page.untyped_count.text().startswith("0") and page.missing_table.rowCount() == 0

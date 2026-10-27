@@ -5,18 +5,25 @@ Modele yalnızca refdes, ``manufacturer_pn``, ``description`` ve ``manufacturer`
 bilgisi gitmez. Model türü serbest yazar (``TYPE_VOCABULARY`` yalnız örnek/tercih edilen adlardır;
 listede olmayan "LED", "Buzzer" gibi türler de kabul edilir) ve parçanın sınıfını (entegre / pasif /
 ayrık / konnektör / test noktası / mekanik) ayrıca bildirir; sınıflandırma tür listede tanınmıyorsa
-bu sınıfa göre yapılır. Emin olmadığında "Unknown" der, tür boş kalır ve belirsizlik listesine girer
-(uydurma yok).
+bu sınıfa göre yapılır. Serbest yazılan tür listedeki bir ada açıkça karşılık geliyorsa
+("Ceramic Capacitor", "MLCC" -> Capacitor) listedeki ad kullanılır, modelin yazdığı ayrıca saklanır.
+Emin olmadığında "Unknown" der, tür boş kalır ve belirsizlik listesine girer (uydurma yok).
+
+Açıklama kuralı (modelsiz): açıklamada tek bir türü söyleyen kısaltma (CAP, RES, IND, FERRITE,
+DIODE, LED, XTAL, FUSE, CONN…) varsa ve entegre sözcüğü (DRIVER, CONTROLLER, IC, REGULATOR…) yoksa
+kod türü kendisi önerir (``type_source: "description"``). Refdes öneki de aynı türü gösteriyorsa
+(C + CAP) parça modele sorulmaz; göstermiyorsa kural yalnız modelin cevap veremediği parçada kullanılır.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from .config import Patterns
 from .loading import LoadedBoard
 from .netlist.classify import classify_component
-from .netlist.loader import TYPE_FROM_MODEL, TYPE_FROM_USER
-from .text import fold, norm_token
+from .netlist.loader import TYPE_FROM_DESCRIPTION, TYPE_FROM_MODEL, TYPE_FROM_USER
+from .text import fold, norm_token, refdes_prefix
 
 UNKNOWN = "Unknown"
 TYPE_VOCABULARY = [
@@ -38,7 +45,8 @@ _VOCAB = {norm_token(t): t for t in TYPE_VOCABULARY}
 # Kullanıcının Türkçe/kısaltma yazdığı türler -> listedeki ad (karşılaştırma aksansız, harf/rakam).
 TYPE_SYNONYMS = {
     "Resistor": ["direnç", "direnc", "res", "rezistör", "rezistans", "r"],
-    "Capacitor": ["kondansatör", "kondansator", "kapasitör", "kapasitor", "kapasite", "cap", "c"],
+    "Capacitor": ["kondansatör", "kondansator", "kapasitör", "kapasitor", "kapasite", "cap", "c", "mlcc",
+                  "capacitors", "elko"],
     "Inductor": ["bobin", "endüktans", "indüktör", "ind", "l"],
     "FerriteBead": ["ferrit", "ferrite", "fb", "boncuk"],
     "Diode": ["diyot", "diot", "tvs", "zener", "d"],
@@ -67,7 +75,7 @@ TYPE_SYNONYMS = {
     "DC-DC-Converter": ["dcdc", "dc dc", "çevirici", "dönüştürücü", "buck", "boost"],
     "Voltage-Reference": ["referans", "gerilim referansı", "vref"],
     "Microcontroller": ["mikrodenetleyici", "mcu", "işlemci", "cpu"],
-    "Memory": ["bellek", "hafıza", "eeprom", "flash", "ram"],
+    "Memory": ["bellek", "hafıza", "eeprom", "flash", "ram", "sram", "sdram", "ddr"],
     "Logic": ["lojik", "mantık kapısı"],
     "Oscillator": ["osilatör", "osc"],
     "Sensor": ["sensör", "algılayıcı"],
@@ -87,6 +95,87 @@ def normalize_user_type(text: str | None) -> str | None:
     if key in _VOCAB:
         return _VOCAB[key]
     return _SYNONYMS.get(key, text)
+
+
+# Serbest metinde türü taşıyan sözcük taranırken kullanılmaz: tek harfler ve genel "entegre" adları.
+_SCAN_SKIP = {"Other-IC", UNKNOWN}
+
+
+def canonical_type(text: str | None) -> str | None:
+    """Modelin serbest yazdığı türü listedeki ada çevirir; karşılığı yoksa metni olduğu gibi döndürür.
+    'Ceramic Capacitor' -> 'Capacitor', 'TVS Diode' -> 'Diode', 'LED' -> 'LED', 'Mounting Bracket' -> aynı.
+    Birden çok sözcük eşleşirse sondaki esas alınır (İngilizcede baş sözcük sondadır: 'LED Driver' -> Driver)."""
+    whole = normalize_user_type(text)
+    if whole is None or whole in TYPE_VOCABULARY:
+        return whole
+    found = None
+    for word in re.findall(r"[A-Za-z]+", text or ""):
+        key = norm_token(fold(word))
+        if len(key) < 2:
+            continue
+        hit = _VOCAB.get(key) or _SYNONYMS.get(key)
+        if hit and hit not in _SCAN_SKIP:
+            found = hit
+    return found or whole
+
+
+# Açıklama kuralı: sözcük -> (tür, sınıf). Sözcükler büyük harf, açıklama sözcüklere bölünerek karşılaştırılır.
+DESCRIPTION_RULES = {
+    "Capacitor": (("CAP", "CAPS", "CAPACITOR", "MLCC", "TANTALUM", "ELECTROLYTIC"), "passive"),
+    "Resistor": (("RES", "RESISTOR", "RESISTANCE"), "passive"),
+    "Inductor": (("IND", "INDUCTOR", "CHOKE"), "passive"),
+    "FerriteBead": (("FERRITE", "BEAD"), "passive"),
+    "Diode": (("DIODE", "TVS", "ZENER", "SCHOTTKY", "RECTIFIER"), "passive"),
+    "LED": (("LED",), "discrete"),
+    "Crystal": (("XTAL", "CRYSTAL"), "discrete"),
+    "Fuse": (("FUSE", "POLYFUSE"), "discrete"),
+    "Relay": (("RELAY",), "discrete"),
+    "Transistor": (("TRANSISTOR", "MOSFET", "BJT", "NPN", "PNP"), "discrete"),
+    "Connector": (("CONN", "CONNECTOR", "HEADER", "HDR", "SOCKET", "RECEPTACLE"), "connector"),
+    "TestPoint": (("TESTPOINT",), "test_point"),
+}
+_RULE_WORDS = {w: t for t, (words, _cat) in DESCRIPTION_RULES.items() for w in words}
+# Bu sözcükler varsa açıklama bir entegreyi anlatıyor olabilir ("LED DRIVER", "CAP SENSE CONTROLLER"): kural yok.
+_IC_WORDS = {"IC", "DRIVER", "CONTROLLER", "REGULATOR", "LDO", "CONVERTER", "AMP", "AMPLIFIER", "OPAMP",
+             "COMPARATOR", "MCU", "MICROCONTROLLER", "ADC", "DAC", "MUX", "MULTIPLEXER", "SENSOR", "TRANSCEIVER",
+             "PHY", "FPGA", "MEMORY", "EEPROM", "FLASH", "LOGIC", "GATE", "BUFFER", "OSCILLATOR", "OSC", "SUPERVISOR",
+             "ISOLATOR", "OPTOCOUPLER", "MODULE", "ARRAY", "NETWORK"}
+# Refdes öneki -> beklenen tür (kural ile önek aynı türü gösteriyorsa öneri kesindir).
+_PREFIX_TYPES = {"C": "Capacitor", "R": "Resistor", "L": "Inductor", "FB": "FerriteBead", "D": "Diode",
+                 "LED": "LED", "Y": "Crystal", "X": "Crystal", "F": "Fuse", "K": "Relay", "Q": "Transistor",
+                 "J": "Connector", "P": "Connector", "CN": "Connector", "TP": "TestPoint"}
+
+
+@dataclass(frozen=True)
+class RuleMatch:
+    type: str
+    category: str
+    word: str
+    prefix_agrees: bool
+
+
+def description_rule(comp) -> RuleMatch | None:
+    """Açıklamadan modelsiz tür: tek bir türü gösteren sözcük varsa ve entegre sözcüğü yoksa."""
+    words = re.findall(r"[A-Z]+", fold(comp.description or "").upper())
+    if not words or _IC_WORDS & set(words):
+        return None
+    hits = {(_RULE_WORDS[w], w) for w in words if w in _RULE_WORDS}
+    types = {t for t, _w in hits}
+    if len(types) != 1:
+        return None
+    (type_name,) = types
+    word = next(w for t, w in sorted(hits))
+    return RuleMatch(type_name, DESCRIPTION_RULES[type_name][1], word,
+                     _PREFIX_TYPES.get(refdes_prefix(comp.refdes)) == type_name)
+
+
+def _rule_inference(comp, rule: RuleMatch, extra: str | None = None) -> "TypeInference":
+    reason = (f"açıklamada '{rule.word}' geçiyor" + (f", refdes öneki {refdes_prefix(comp.refdes)}"
+                                                      if rule.prefix_agrees else "") + " (kod kuralı)")
+    if extra:
+        reason += f"; {extra}"
+    return TypeInference(comp.refdes, rule.type, "high" if rule.prefix_agrees else "medium", reason, True,
+                         category=rule.category, source=TYPE_FROM_DESCRIPTION)
 
 
 def apply_type(board: LoadedBoard, refdes: str, type_name: str, source: str, patterns: Patterns,
@@ -112,15 +201,34 @@ class TypeInference:
     accepted: bool
     note: str | None = None   # reddedilme gerekçesi (Türkçe)
     category: str | None = None   # modelin bildirdiği sınıf (CATEGORIES)
+    source: str = TYPE_FROM_MODEL  # öneriyi kim yaptı: model | description (kod kuralı) | user
+    model_type: str | None = None  # modelin yazdığı tür, listedeki ada çevrildiyse ('Ceramic Capacitor')
 
 
-def inference_requests(board: LoadedBoard) -> list[dict]:
-    """Modele gidecek kayıtlar. MPN ve açıklaması da olmayan parçalar sorulmaz (çıkarım yapılamaz)."""
+def candidates(board: LoadedBoard) -> list[str]:
+    """Türü tamamlanabilecek parçalar: türü yok ve MPN ya da açıklaması var."""
+    comps = board.netlist.components
+    return [r for r in board.untyped() if comps[r].mpn or comps[r].description]
+
+
+def rule_suggestions(board: LoadedBoard) -> dict[str, "TypeInference"]:
+    """Açıklama kuralının kesin (refdes öneki de aynı türü gösteren) önerileri; bunlar modele sorulmaz."""
+    out = {}
+    for refdes in candidates(board):
+        rule = description_rule(board.netlist.components[refdes])
+        if rule and rule.prefix_agrees:
+            out[refdes] = _rule_inference(board.netlist.components[refdes], rule)
+    return out
+
+
+def inference_requests(board: LoadedBoard, skip: set[str] | None = None) -> list[dict]:
+    """Modele gidecek kayıtlar. MPN ve açıklaması da olmayan parçalar sorulmaz (çıkarım yapılamaz);
+    ``skip`` (kuralla kesinleşen parçalar) da sorulmaz."""
     out = []
-    for refdes in board.untyped():
-        comp = board.netlist.components[refdes]
-        if not (comp.mpn or comp.description):
+    for refdes in candidates(board):
+        if skip and refdes in skip:
             continue
+        comp = board.netlist.components[refdes]
         item = {"refdes": refdes, "manufacturer_pn": comp.mpn, "description": comp.description,
                 "manufacturer": comp.manufacturer}
         out.append({k: v for k, v in item.items() if v})
@@ -160,14 +268,14 @@ def type_inference_prompt(requests: list[dict]) -> list[dict]:
 
 
 def apply_inferred_types(board: LoadedBoard, response: dict, patterns: Patterns,
-                         apply: bool = True) -> list[TypeInference]:
+                         apply: bool = True, skip: set[str] | None = None) -> list[TypeInference]:
     """Model cevabını doğrular; ``apply`` ise geçerli önerileri parçalara yazar ve sınıflandırmayı yeniler.
     ``apply=False``: yalnız öneri listesi döner (arayüzde kullanıcı tek tek onaylar).
 
     Geçerlilik koşulları: refdes istenmiş olmalı, tür boş ve "Unknown" olmamalı. Tür serbesttir: listede
     karşılığı varsa (eş anlamlılar dahil) listedeki ad, yoksa modelin yazdığı ad kullanılır.
     """
-    asked = {r["refdes"] for r in inference_requests(board)}
+    asked = {r["refdes"] for r in inference_requests(board, skip)}
     items = response.get("types") if isinstance(response, dict) else None
     results: list[TypeInference] = []
     seen: set[str] = set()
@@ -179,7 +287,7 @@ def apply_inferred_types(board: LoadedBoard, response: dict, patterns: Patterns,
         conf = str(item.get("confidence") or "").lower() or None
         reason = item.get("reason") if isinstance(item.get("reason"), str) else None
         raw_type = " ".join(raw_type.split())[:MAX_TYPE_LEN]
-        canonical = normalize_user_type(raw_type)
+        canonical = canonical_type(raw_type)
         category = str(item.get("category") or "").strip().lower().replace("-", "_").replace(" ", "_") or None
         category = category if category in CATEGORIES else None
         if refdes not in asked or refdes in seen:
@@ -193,7 +301,7 @@ def apply_inferred_types(board: LoadedBoard, response: dict, patterns: Patterns,
         if apply:
             apply_type(board, refdes, canonical, TYPE_FROM_MODEL, patterns, category)
         results.append(TypeInference(refdes, canonical, conf if conf in CONFIDENCES else None, reason, True,
-                                     category=category))
+                                     category=category, model_type=raw_type if raw_type != canonical else None))
     for refdes in sorted(asked - seen):
         results.append(TypeInference(refdes, None, None, None, False, "cevapta yok"))
     return results
@@ -201,32 +309,52 @@ def apply_inferred_types(board: LoadedBoard, response: dict, patterns: Patterns,
 
 def run_type_inference(board: LoadedBoard, client, patterns: Patterns, batch_size: int = 40,
                        report=None, token=None, apply: bool = True) -> tuple[list[TypeInference], list[str]]:
-    """Türü bilinmeyen parçaları gruplar hâlinde modele sorar; ``apply`` ise geçerli önerileri uygular
-    (arayüz ``apply=False`` ile çağırır, kullanıcı önerileri tek tek onaylar).
+    """Türü bilinmeyen parçaları tamamlar; ``apply`` ise geçerli önerileri uygular (arayüz ``apply=False``
+    ile çağırır, kullanıcı önerileri tek tek onaylar).
+
+    1. Açıklama kuralı refdes önekiyle örtüşüyorsa (C + CAP) öneri koddan gelir, parça modele sorulmaz.
+    2. Kalanlar gruplar hâlinde modele sorulur.
+    3. Modelin emin olmadığı / cevap vermediği parçada açıklama kuralı (önek örtüşmese de) kullanılır.
 
     (sonuçlar, hata mesajları) döndürür. Bir grubun hatası diğer grupları durdurmaz.
     """
     from .llm.client import JSONParseError, LLMError, parse_json_response
 
-    requests = inference_requests(board)
+    comps = board.netlist.components
+    rules = rule_suggestions(board)
+    requests = inference_requests(board, skip=set(rules))
     batches = [requests[i:i + batch_size] for i in range(0, len(requests), batch_size)]
-    results: list[TypeInference] = []
+    results: list[TypeInference] = list(rules.values())
     errors: list[str] = []
     for i, batch in enumerate(batches):
         if token is not None and token.cancelled:
             break
         if report:
             report(i, len(batches), f"Tür tamamlama: grup {i + 1}/{len(batches)}")
+        asked = {r["refdes"] for r in batch}
         try:
             answer = client.chat(type_inference_prompt(batch), json_mode=True)
             response = parse_json_response(answer.content)
         except (LLMError, JSONParseError) as exc:
             errors.append(f"Grup {i + 1}: {exc}")
+            results.extend(TypeInference(r, None, None, None, False, "cevap alınamadı") for r in sorted(asked))
             continue
-        asked = {r["refdes"] for r in batch}
         items = [it for it in response.get("types", []) if isinstance(it, dict) and it.get("refdes") in asked]
-        results.extend(r for r in apply_inferred_types(board, {"types": items}, patterns, apply=apply)
+        results.extend(r for r in apply_inferred_types(board, {"types": items}, patterns, apply=False,
+                                                       skip=set(rules))
                        if r.refdes in asked)
+    final: list[TypeInference] = []
+    for r in results:
+        rule = description_rule(comps[r.refdes]) if r.refdes in comps and r.source == TYPE_FROM_MODEL else None
+        if rule and not r.accepted:
+            r = _rule_inference(comps[r.refdes], rule, f"yapay zekâ: {r.note}")
+        elif rule and r.type != rule.type:
+            r.reason = ((r.reason + "; ") if r.reason else "") + f"açıklama kuralına göre {rule.type}"
+        final.append(r)
+    if apply:
+        for r in final:
+            if r.accepted:
+                apply_type(board, r.refdes, r.type, r.source, patterns, r.category)
     if report:
         report(len(batches), len(batches), "Tür tamamlama bitti")
-    return results, errors
+    return final, errors

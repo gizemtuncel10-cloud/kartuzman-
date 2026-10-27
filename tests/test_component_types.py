@@ -69,7 +69,8 @@ def test_apply_inferred_types_validates_and_reclassifies():
     results = {(r.refdes, r.accepted): r for r in apply_inferred_types(board, response, Patterns())}
     assert results[("R5", True)].type == "Resistor"
     assert board.netlist.components["R5"].type_source == "model"
-    assert results[("D1", True)].type == "TVS Diode" and results[("D1", True)].category == "passive"
+    d1 = results[("D1", True)]
+    assert (d1.type, d1.model_type, d1.category) == ("Diode", "TVS Diode", "passive")   # listedeki ada çevrilir
     assert board.category("D1") == PASSIVE
     assert results[("Y1", False)].note == "model emin değil"
     assert results[("U99", False)].note == "istenmeyen veya tekrarlanan parça"
@@ -135,7 +136,8 @@ def test_free_form_type_uses_model_category():
     assert all(r.accepted for r in results.values() if r.note != "cevapta yok")
     assert results["U6"].type == "LED" and board.category("U6") == DISCRETE
     assert board.category("Y1") == DISCRETE and "yapay zekâ sınıfı" in board.classes["Y1"].reason
-    assert board.netlist.components["J1"].type == "Pin Header 2x5" and board.category("J1") == CONNECTOR
+    assert board.netlist.components["J1"].type == "Connector" and board.category("J1") == CONNECTOR
+    assert results["J1"].model_type == "Pin Header 2x5"
     assert board.category("R5") == DISCRETE                                # mekanik: entegre sayılmaz
     assert results["J2"].category is None and board.category("J2") == CONNECTOR   # refdes öneki
     # Kullanıcı türü yazınca modelin sınıfı silinir.
@@ -148,3 +150,62 @@ def test_prompt_does_not_restrict_types():
     system, user = type_inference_prompt([{"refdes": "D9", "description": "LED RED 0603"}])
     assert "suggested_types" in user["content"] and "allowed_types" not in user["content"]
     assert "DEĞİLDİR" in system["content"] and '"category"' in user["content"]
+
+
+def test_canonical_type_maps_free_text():
+    from pcb_analyzer.component_types import canonical_type
+    assert canonical_type("Ceramic Capacitor") == "Capacitor"
+    assert canonical_type("MLCC") == "Capacitor"
+    assert canonical_type("Capacitor, ceramic") == "Capacitor"
+    assert canonical_type("LED") == "LED"
+    assert canonical_type("LED Driver IC") == "Driver"               # baş sözcük sonda; "IC" genel ad
+    assert canonical_type("Mounting Bracket") == "Mounting Bracket"  # karşılığı yok: olduğu gibi
+
+
+def _comp(refdes, desc):
+    from pcb_analyzer.netlist.loader import Component
+    return Component(refdes=refdes, description=desc)
+
+
+def test_description_rule():
+    from pcb_analyzer.component_types import description_rule
+    r = description_rule(_comp("C12", "CAP CER 100NF 50V X7R 0603"))
+    assert (r.type, r.word, r.prefix_agrees) == ("Capacitor", "CAP", True)
+    assert description_rule(_comp("R3", "RES 10K 1% 0402")).type == "Resistor"
+    assert description_rule(_comp("U9", "LED DRIVER 4CH")) is None          # entegre sözcüğü
+    assert description_rule(_comp("U9", "CAP SENSE CONTROLLER")) is None
+    assert description_rule(_comp("X1", "CAP RES NETWORK")) is None         # iki tür: belirsiz
+    weak = description_rule(_comp("U7", "CAPACITOR 10UF"))
+    assert weak.type == "Capacitor" and not weak.prefix_agrees
+
+
+def test_rule_parts_are_not_sent_to_model_and_fallback_is_used():
+    from pcb_analyzer.component_types import run_type_inference
+
+    def mutate(nl):
+        mutate_unknowns(nl)
+        comp(nl, "R5")["description"] = "RES 49.9R 1% 0603"            # R + RES: kesin, modele gitmez
+        comp(nl, "U6")["description"] = "CAPACITOR 10UF 0805"          # önek örtüşmüyor: yalnız yedek
+    board = board_with(mutate)
+
+    class Client:
+        sent = []
+
+        def chat(self, messages, json_mode=False):
+            import json as _json
+            from types import SimpleNamespace
+            parts = _json.loads(messages[1]["content"])["parts"]
+            Client.sent += [p["refdes"] for p in parts]
+            return SimpleNamespace(content=_json.dumps({"types": [
+                {"refdes": p["refdes"], "type": "Unknown"} for p in parts]}))
+
+    results, errors = run_type_inference(board, Client(), Patterns(), apply=False)
+    by = {r.refdes: r for r in results}
+    assert "R5" not in Client.sent and "U6" in Client.sent and not errors
+    assert (by["R5"].type, by["R5"].source, by["R5"].confidence) == ("Resistor", "description", "high")
+    assert "'RES'" in by["R5"].reason and "kod kuralı" in by["R5"].reason
+    assert (by["U6"].type, by["U6"].source, by["U6"].confidence) == ("Capacitor", "description", "medium")
+    assert "yapay zekâ: model emin değil" in by["U6"].reason
+    assert board.netlist.components["R5"].type is None                       # apply=False: yalnız öneri
+    run_type_inference(board, Client(), Patterns(), apply=True)
+    assert board.netlist.components["R5"].type_source == "description" and board.category("R5") == PASSIVE
