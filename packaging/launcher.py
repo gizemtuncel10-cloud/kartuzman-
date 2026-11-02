@@ -104,14 +104,46 @@ def _pipeline_check() -> bool:
         return False
 
 
+def _start_trace():
+    """Her açılışta ayar klasörüne ``baslatma_gunlugu.log`` yazılır: hangi aşamaya kadar gelindiği ve
+    Python'un yakalayamadığı çökmeler (Qt/sürücü kaynaklı) ile 60 sn'yi aşan donmalarda iş parçacığı
+    dökümü (faulthandler). Dosya yoksa .exe hiç çalışmamıştır (virüs koruması, SmartScreen)."""
+    import faulthandler
+    import time
+    try:
+        from pcb_analyzer.config import config_dir
+        folder = config_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        log = open(folder / "baslatma_gunlugu.log", "w", encoding="utf-8", buffering=1)  # noqa: SIM115
+    except Exception:  # noqa: BLE001
+        return lambda msg: None
+    faulthandler.enable(log, all_threads=True)
+    faulthandler.dump_traceback_later(60, repeat=False, file=log)
+
+    def trace(msg: str) -> None:
+        try:
+            log.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
+            if msg.startswith("pencere açıldı"):
+                faulthandler.cancel_dump_traceback_later()
+        except Exception:  # noqa: BLE001
+            pass
+    import platform
+    trace(f"başladı: {platform.platform()}, Python {platform.python_version()}, {sys.executable}")
+    return trace
+
+
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
         sys.exit(self_test())
+    trace = _start_trace()
     sys.excepthook = _report
     try:
         from pcb_analyzer.__main__ import main
-        code = main()
+        trace("modüller yüklendi")
+        code = main(trace)
+        trace(f"kapandı (çıkış kodu {code})")
     except Exception:  # noqa: BLE001
+        trace("hata: " + "".join(traceback.format_exception(*sys.exc_info()))[-2000:])
         _report(*sys.exc_info())
         code = 1
     sys.exit(code)

@@ -4,7 +4,10 @@ from __future__ import annotations
 import sys
 
 
-def main() -> int:
+def main(trace=None) -> int:
+    """``trace``: .exe başlatma günlüğüne aşama yazar (packaging/launcher.py)."""
+    trace = trace or (lambda msg: None)
+    from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
     from .config import load_config
@@ -12,8 +15,13 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("PCB Kart Analizi")
-    window = MainWindow(load_config())
+    trace("Qt başlatıldı")
+    config = load_config()
+    trace("ayarlar okundu")
+    window = MainWindow(config)
+    trace("ana pencere kuruldu")
     window.show()
+    QTimer.singleShot(0, lambda: trace("pencere açıldı ve çiziliyor"))
     return app.exec()
 
 
