@@ -52,6 +52,16 @@ def run_all(netlist: Path, datasheets: Path | None, out_dir: Path, config: AppCo
 
     results = run.run(on_event)
     outputs = write_outputs(run, results)
+    if len(model_ids) == 1:
+        # Tek model: çapraz skorlama ve birleştirme yapılmaz; modelin JSON'u ve test planı sonuçtur.
+        import json
+
+        from .pipeline.test_plan import write_test_plan
+        doc = json.loads(outputs[model_ids[0]]["path"].read_text(encoding="utf-8"))
+        plan_paths = write_test_plan(doc, out_dir)
+        log(f"Bitti (tek model: {model_ids[0]}). Çapraz skorlama ve birleştirme yapılmadı.")
+        log(f"Çıktılar: {out_dir} ({outputs[model_ids[0]]['path'].name}, {', '.join(p.name for p in plan_paths)})")
+        return {"board": board, "outputs": outputs, "score": None, "final": None}
     score = ScoringRun(run, results).run(on_event)
     final = finalize(run, results, score, [], writer)
     log(f"Bitti. {final['log']['decision_comment']}")
@@ -70,8 +80,8 @@ def main(argv: list[str] | None = None) -> int:
 
     config = load_config()
     ids = args.models.split(",") if args.models else [m.model_id for m in usable_models(config)]
-    if not 2 <= len(ids) <= 3:
-        parser.error("2 veya 3 model gerekli (ayarlardan adres/model adı girin ya da --models verin).")
+    if not 1 <= len(ids) <= 3:
+        parser.error("1, 2 veya 3 model gerekli (ayarlardan adres/model adı girin ya da --models verin).")
     try:
         run_all(args.netlist, args.datasheets, args.out, config, ids, writer=args.writer)
     except Exception as exc:  # noqa: BLE001 - komut satırında Türkçe özetle çık

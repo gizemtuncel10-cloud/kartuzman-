@@ -257,8 +257,8 @@ class ProductionRun:
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
-        if not 2 <= len(self.model_ids) <= 3:
-            raise ValueError("2 veya 3 model seçilmeli.")
+        if not 1 <= len(self.model_ids) <= 3:
+            raise ValueError("1, 2 veya 3 model seçilmeli.")
         self.models = [self.config.model(m) for m in self.model_ids]
         self.rail_nets = {r["net"] for r in self.rails}
         self.fingerprint = run_fingerprint(self.board, self.rails, self.blocks, self.discrepancies, self.models)

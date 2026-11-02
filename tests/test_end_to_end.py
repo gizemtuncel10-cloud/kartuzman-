@@ -134,3 +134,17 @@ def test_hub_board_end_to_end(tmp_path):
     assert hub["name"] and "U30" not in hub["components"]
     u1 = BoardKnowledge(merged, result["board"]).component_context("U1", with_datasheet=True)
     assert len(u1["datasheet"]["pins"]) < 484 and "omitted_pins" in u1["datasheet"]
+
+
+def test_cli_single_model(tmp_path):
+    from fake_llm import responder
+    from mock_llm_server import MockLLMServer
+    from synthetic import small_board
+    nl, ds = write_board(tmp_path / "kart", small_board)
+    with MockLLMServer(responder=responder) as srv:
+        logs = []
+        result = cli.run_all(nl, ds, tmp_path / "out", config_for(srv.url), ["model1"], log=logs.append)
+    assert result["score"] is None and result["final"] is None
+    names = {p.name for p in (tmp_path / "out").iterdir()}
+    assert {"model1.json", "test_plan.xlsx", "test_plan.csv", "bloklar"} <= names and "merged_best.json" not in names
+    assert any("tek model: model1" in line for line in logs)

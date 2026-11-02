@@ -239,7 +239,7 @@ Uygulama notları (Aşama 5) — `kind` değerleri:
 - Her kayda `block_id` yazılır ve kayıt o bloğun model girdisine eklenir. Arayüzde 4. ekranda "Uyumsuzluklar" sekmesinde listelenir.
 
 ### Adım 4. Üretim (3 model, her biri ayrı JSON)
-- Hangi modellerin çalışacağı baştan seçilir (2 veya 3). **2 model seçilirse üçüncü model hiç çağrılmaz.**
+- Hangi modellerin çalışacağı baştan seçilir (1, 2 veya 3). **Seçilmeyen model hiç çağrılmaz.** **Tek model (kullanıcı isteği, 2026-11-02):** yalnız üretim yapılır; çapraz skorlama, birleştirme ve birleştirilmiş özet yoktur (karşılaştırılacak ikinci model yok). Sonuç `modelN.json` (kendi `board_summary`'si ile), `test_plan.xlsx/csv` ve `bloklar/`; sonuç ve soru-cevap ekranları bu belgeyi kullanır. CLI de `--models model1` kabul eder.
 - Her model, her blok için aynı girdiyle çalışır: blok bağlantı özeti, ilgili datasheet'ler, uyumsuzluklar, verified_rails.
 - Model yalnızca yorum alanlarını yazar: `function`, `summary`, `signal_flow`, `claims`, bileşen `role`/`key_specs`/`expected_operation`, uyumsuzluk kararı, `test_knowledge`, `fault_hints`. **Bağlantı verisini (pin-net) yeniden yazmaz.** Bu çıktı token'ını azaltır ve uydurma riskini düşürür.
 - Her model kendi tam çıktısını verir: `model1.json`, `model2.json`, `model3.json`. Bunlar sonradan değiştirilmez.
@@ -454,7 +454,7 @@ Adım adım ilerleyen pencereler:
 2. **Girdi:** netlist dosyası ve datasheet klasörü seçimi, yükleme özeti, eşleşmeyen datasheet listesi.
 3. **Ray onayı:** bölüm 5 Adım 1 listesi.
 4. **Blok önizleme:** kodla çıkan bloklar, bileşen sayıları, tahmini token.
-5. **Çalıştırma:** hangi modeller çalışacak (2/3 seçimi), ilerleme (blok/model bazında), tahmini ve gerçek token kullanımı, iptal/devam etme. Uzun işlerde ilerleme diske kaydedilir, uygulama kapanırsa kaldığı yerden devam eder.
+5. **Çalıştırma:** hangi modeller çalışacak (1/2/3 seçimi), ilerleme (blok/model bazında), tahmini ve gerçek token kullanımı, iptal/devam etme. Uzun işlerde ilerleme diske kaydedilir, uygulama kapanırsa kaldığı yerden devam eder.
 6. **Sonuç:** skor tablosu, tartışmalı bloklar, kazanan, birleştirilmiş JSON ile tek model kazananının karşılaştırması, log görüntüleme, dosyaları dışa aktarma.
 7. **Soru-cevap:** kart hakkında serbest soru (bkz. 5 Adım 9).
 

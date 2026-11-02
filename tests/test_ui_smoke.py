@@ -515,3 +515,35 @@ def test_blocks_page_saves_markdown(window, app, tmp_path):
     files = sorted(p.name for p in (tmp_path / "bloklar").iterdir())
     assert files[0] == "00_ozet.md" and any(f.startswith("B02") for f in files)
     assert "ayrı .md dosyası olarak kaydedildi" in page.edit_status.text()
+
+
+def test_run_page_single_model(window, app, tmp_path):
+    """Tek model seçilebilir: üretim + test planı, çapraz skorlama ve birleştirme yok."""
+    from fake_llm import responder
+    from mock_llm_server import MockLLMServer
+    with MockLLMServer(responder=responder) as srv:
+        for m in window.config.models:
+            m.api_url, m.model_name, m.max_retries = srv.url, "good", 0
+        window.input_page.output_dir.setText(str(tmp_path))
+        page = window.run_page
+        _load_small(window, app)
+        window.rails_page.confirm_rails()
+        _wait_for_tasks(app)
+        page.refresh_models()
+        page.model_checks["model2"].setChecked(False)
+        page.model_checks["model3"].setChecked(False)
+        assert page.start_button.isEnabled() and "Mod: 1 model" in page.mode_label.text()
+        page.model_checks["model1"].setChecked(False)
+        assert not page.start_button.isEnabled() and "En az 1 model" in page.plan_label.text()
+        page.model_checks["model1"].setChecked(True)
+        assert page.start()
+        _wait_for_tasks(app)
+        judge_calls = [r for r in srv.requests if "candidates" in r["body"]["messages"][-1]["content"]]
+    prod = window.state.production
+    assert prod["single"] == "model1" and prod["single_reason"] == "selected" and prod["score"] is None
+    assert (tmp_path / "model1.json").exists() and not (tmp_path / "merged_best.json").exists()
+    assert (tmp_path / "test_plan.xlsx").exists() and (tmp_path / "bloklar" / "00_ozet.md").exists()
+    assert not judge_calls
+    assert "tek model: model1" in page.stage_label.text()
+    assert window.results_page.comment.text().startswith("Tek model (model1) çalıştırıldı.")
+    assert window.results_page.plan_table.rowCount() > 5

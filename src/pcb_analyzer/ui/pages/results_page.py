@@ -129,9 +129,10 @@ class ResultsPage(QWidget):
             self.writer_combo.clear()
             self.rewrite_button.setEnabled(False)
             if prod and prod.get("single"):
-                self.comment.setText(f"Bitenlerle bitirildi: yalnız {prod['single']} tamamlandı. Tek modelle çapraz "
-                                     f"skorlama ve birleştirme yapılmaz; sonuç {prod['single']}.json ve test planı "
-                                     "dosyalarıdır.")
+                lead = (f"Tek model ({prod['single']}) çalıştırıldı." if prod.get("single_reason") == "selected"
+                        else f"Bitenlerle bitirildi: yalnız {prod['single']} tamamlandı.")
+                self.comment.setText(f"{lead} Tek modelle çapraz skorlama ve birleştirme yapılmaz; sonuç "
+                                     f"{prod['single']}.json, test planı ve blok dosyalarıdır.")
                 self._show_plan((prod.get("single_doc") or {}).get("test_knowledge", {}).get("test_plan", []))
             return
         mv = log["merged_vs_best_single"]

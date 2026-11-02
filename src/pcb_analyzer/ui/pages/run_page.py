@@ -44,7 +44,8 @@ class RunPage(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
             "5. Çalıştırma",
-            "Çalışacak modelleri seçin (2 veya 3). 2 model seçilirse üçüncü model hiç çağrılmaz. "
+            "Çalışacak modelleri seçin (1, 2 veya 3). Seçilmeyen model hiç çağrılmaz; tek modelde çapraz skorlama "
+            "ve birleştirme yapılmaz. "
             "Her cevap anında diske yazılır; durdurup yeniden başlatınca yalnız eksik bloklar çalışır.",
         ))
 
@@ -147,8 +148,8 @@ class RunPage(QWidget):
             return "Önce 3. adımda rayları onaylayın."
         if self.state.blocks is None or self.state.discrepancies is None:
             return "Bloklar henüz hesaplanmadı (4. adım)."
-        if not 2 <= len(self.selected_models()) <= 3:
-            return "En az 2 model seçmelisiniz."
+        if not 1 <= len(self.selected_models()) <= 3:
+            return "En az 1 model seçmelisiniz."
         return None
 
     def _update_mode(self) -> None:
@@ -157,8 +158,11 @@ class RunPage(QWidget):
             text = "Mod: 3 model. Her model diğer ikisini skorlar."
         elif n == 2:
             text = "Mod: 2 model. Modeller birbirini skorlar; skorlar düşük güvenli işaretlenir."
+        elif n == 1:
+            text = ("Mod: 1 model. Çapraz skorlama ve birleştirme yapılmaz (karşılaştırılacak ikinci model yok); "
+                    "sonuç bu modelin JSON'u, test planı ve blok dosyalarıdır.")
         else:
-            text = "En az 2 model seçmelisiniz."
+            text = "En az 1 model seçmelisiniz."
         self.mode_label.setText(text)
         reason = self._ready_reason()
         blocks = self.state.blocks
@@ -208,16 +212,22 @@ class RunPage(QWidget):
         stop = self._stop = CancelToken()
         self._finished_models = []
         self._single = None
+        self._single_reason = None
 
         def work(_report, token):
             results = run.run(task.emit_event, token, stop)
             if token.cancelled:
+                return results, None, None
+            if len(run.model_ids) == 1:                # tek model: skorlama/birleştirme yok
+                self._single = run.model_ids[0]
+                self._single_reason = "selected"
                 return results, None, None
             if stop.cancelled:
                 finished = [m for m in run.model_ids if results.get(m, {}).get("complete")]
                 write_outputs(run, results)            # durdurulanların yarım JSON'ları da yazılsın
                 if len(finished) < 2:
                     self._single = finished[0] if finished else None
+                    self._single_reason = "finished_early"
                     return {m: results[m] for m in finished}, None, None
                 stopped = [m for m in run.model_ids if m not in finished]
                 task.emit_event({"type": "phase", "message": f"Bitenlerle devam: {', '.join(finished)} "
@@ -313,7 +323,8 @@ class RunPage(QWidget):
         single = getattr(self, "_single", None) if final is None and score is None else None
         self.state.production = {"results": results, "outputs": outputs, "out_dir": run.out_dir,
                                  "model_ids": run.model_ids, "run": run, "score": score, "log": log,
-                                 "log_paths": paths, "final": final, "single": single}
+                                 "log_paths": paths, "final": final, "single": single,
+                                 "single_reason": getattr(self, "_single_reason", None) if single else None}
         self._finish_common()
         if single:
             import json
@@ -343,6 +354,8 @@ class RunPage(QWidget):
         failed = sum(info["blocks_total"] - info["blocks_ok"] for info in outputs.values())
         done = ("Tamamlandı: üretim, skorlama, birleştirme ve kart özeti." if final is not None else
                 "Üretim ve skorlama tamamlandı." if score is not None else
+                f"Tamamlandı (tek model: {single}): {single}.json, test planı ve blok dosyaları yazıldı; çapraz "
+                "skorlama ve birleştirme tek modelde yapılmaz." if single and self._single_reason == "selected" else
                 f"Bitenlerle bitirildi: yalnız {single} tamamlandı; skorlama/birleştirme yapılmadı. Diğer modeller "
                 "'Başlat / devam et' ile kaldığı yerden sürdürülebilir." if single else "Üretim tamamlandı.")
         self.stage_label.setText(done + (f" {failed} başarısız blok var; "

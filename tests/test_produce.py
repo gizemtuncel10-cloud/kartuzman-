@@ -214,8 +214,9 @@ def test_two_model_mode_never_calls_third(tmp_path):
         models = {r["body"]["model"] for r in srv.requests}
     assert models == {"good", "flaky"}
     assert not (tmp_path / "model3.json").exists()
+    make_run(tmp_path, cfg, ("model1",))                  # tek model de seçilebilir
     with pytest.raises(ValueError):
-        make_run(tmp_path, cfg, ("model1",))
+        make_run(tmp_path, cfg, ())
 
 
 def test_small_output_limit_splits_passives(tmp_path):

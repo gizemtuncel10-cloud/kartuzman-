@@ -1,6 +1,6 @@
 # Kullanım Kılavuzu
 
-Bu uygulama bir kartın `netlist.json` dosyasını ve datasheet JSON klasörünü okur. Şirket içi 2 veya 3 dil modeliyle kartı blok blok analiz eder ve test amaçlı **kart bilgi JSON'u** üretir. Ayrıntılı tanım için [SPEC.md](../SPEC.md) dosyasına bakın.
+Bu uygulama bir kartın `netlist.json` dosyasını ve datasheet JSON klasörünü okur. Şirket içi 1, 2 veya 3 dil modeliyle kartı blok blok analiz eder ve test amaçlı **kart bilgi JSON'u** üretir. Ayrıntılı tanım için [SPEC.md](../SPEC.md) dosyasına bakın.
 
 Kısa akış: **Ayarlar → Girdi → Ray onayı → Blok önizleme → Çalıştırma → Sonuç → Soru-cevap**. Pencerenin altındaki `← Geri` / `İleri →` düğmeleriyle veya soldaki adım listesinden ilerlenir.
 
@@ -185,7 +185,7 @@ Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hes
 
 ![Çalıştırma](screenshots/5_calistirma.png)
 
-1. Çalışacak modelleri seçin (2 veya 3). Seçilmeyen model hiçbir aşamada çağrılmaz.
+1. Çalışacak modelleri seçin (1, 2 veya 3). Seçilmeyen model hiçbir aşamada çağrılmaz. **Tek model** seçilirse yalnız analiz yapılır: çapraz skorlama ve birleştirme olmaz (karşılaştırılacak ikinci model yok). Sonuç `modelN.json`, test planı ve `bloklar/` klasörüdür; sonuç ve soru-cevap ekranları bu sonucu kullanır. Güvenilirlik için 2-3 model önerilir.
 2. **Başlat / devam et** düğmesine basın. Aşamalar sırasıyla şöyledir:
    - **Üretim:** Her model her bloğu ayrı analiz eder. Modeller paralel çalışır, bir modelin içinde bloklar sırayla gider. Şemaya uymayan cevap için en fazla 3 düzeltme turu, kesilen cevap için en fazla 2 devam turu yapılır. Model cevabındaki küçük JSON bozuklukları (dizgi içinde ham satır sonu, yorum, sondaki virgül, yarım kalmış son satır) kendiliğinden onarılır. Turlar bittiğinde cevap hâlâ kod kontrolünü geçmiyorsa blok düşürülmez: geçersiz kısımlar (blokta olmayan parça, kartta olmayan pin/net, bozuk sınır kaydı) atılır, kalan kabul edilir ve atılanlar `uncertainties` listesine "repaired_block" olarak yazılır. Bir blok yine de alınamazsa sırayla daha küçük cevaplar isteyen planlar denenir: önce yarım çıktı bütçesi (pasifler ayrı gruplarda), sonra **parça parça** (her entegre ayrı çağrıda). Model bütün blokları bitirince hâlâ başarısız olan bloklar beklemeli turlarla kendiliğinden yeniden denenir (varsayılan 2 tur: 20 sn ve 60 sn sonra; Ayarlar → Eşikler). Yetki (401/403) veya adres (404) hatasında bu denemeler yapılmaz, çünkü sorun ayardadır.
    - **Çapraz skorlama:** Her hakem diğer modellerin bloklarını model adını görmeden ("Aday A / Aday B") puanlar. Buna kodla hesaplanan doğrulama skoru eklenir.
@@ -318,7 +318,7 @@ pcb-analyzer-cli --netlist kart.json --datasheets datasheetler/ --out cikti/ --m
 
 - Model bilgileri arayüzde kaydedilen ayarlardan okunur.
 - Ray onayı adımında tespitin **varsayılan işaretli** satırları olduğu gibi kabul edilir. Uyarılı satırlar loga `UYARI` olarak yazılır. İlk gerçek kartta rayları arayüzden kontrol etmeniz önerilir.
-- `--models` verilmezse ayarlarda kullanılabilir olan modeller çalışır. 2 veya 3 model gerekir.
+- `--models` verilmezse ayarlarda kullanılabilir olan modeller çalışır. 1, 2 veya 3 model gerekir (tek modelde skorlama/birleştirme yapılmaz).
 - Hata olursa çıkış kodu 1 olur ve hata `HATA:` önekiyle yazılır.
 
 ---
