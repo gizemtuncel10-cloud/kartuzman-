@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
+    QAbstractScrollArea, QFrame, QListView, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
     QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -97,13 +97,21 @@ class BlocksPage(QWidget):
         side_layout.addWidget(self._edit_box(), 3)
         side_layout.addWidget(QLabel("Seçili blok"))
         self.detail = QTextBrowser()
+        self.detail.setMinimumHeight(140)
         side_layout.addWidget(self.detail, 2)
         side_layout.addWidget(QLabel("Ayırma notları"))
         self.notes = QListWidget()
         self.notes.setWordWrap(True)
         self.notes.setMaximumHeight(110)
         side_layout.addWidget(self.notes, 1)
-        splitter.addWidget(side)
+        # Sağ panel pencereye sığmazsa öğeler sıkıştırılıp üst üste binmesin (düğme son öneriyi örtüyordu):
+        # panel kaydırılabilir bir alanda durur.
+        side_scroll = QScrollArea()
+        side_scroll.setWidgetResizable(True)
+        side_scroll.setFrameShape(QFrame.NoFrame)
+        side_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        side_scroll.setWidget(side)
+        splitter.addWidget(side_scroll)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
         layout.addWidget(splitter, 1)
@@ -131,7 +139,14 @@ class BlocksPage(QWidget):
         lay.addLayout(row)
         self.suggestion_list = QListWidget()
         self.suggestion_list.setWordWrap(True)
-        self.suggestion_list.setMinimumHeight(130)
+        self.suggestion_list.setMinimumHeight(160)
+        # Uzun öneriler satır kaydırır; boyutlar genişlik değişince yeniden hesaplanır ve kaydırma piksel
+        # piksel yapılır (son öneri yarım kalmasın).
+        self.suggestion_list.setResizeMode(QListView.Adjust)
+        self.suggestion_list.setUniformItemSizes(False)
+        self.suggestion_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.suggestion_list.setSizeAdjustPolicy(QAbstractScrollArea.AdjustToContents)
+        self.suggestion_list.setMaximumHeight(420)
         self.suggestion_list.itemChanged.connect(lambda _i: self._update_edit_buttons())
         lay.addWidget(self.suggestion_list)
         self.apply_suggestions_button = QPushButton("Seçili önerileri uygula")

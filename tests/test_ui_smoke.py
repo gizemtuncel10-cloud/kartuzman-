@@ -473,6 +473,15 @@ def test_blocks_page_review_and_manual_edits(window, app):
         _wait_for_tasks(app)
     texts = [page.suggestion_list.item(i).text() for i in range(page.suggestion_list.count())]
     assert texts[0].startswith("⚠ Kopan bağlam") and texts[2].startswith("✗")
+    # Düğme listenin üstüne binmez (alçak pencerede panel kaydırılır, öğeler sıkıştırılmaz).
+    from PySide6.QtCore import QPoint
+    window.setMaximumHeight(700)
+    window.resize(1200, 700)
+    window.stack.setCurrentWidget(page)
+    window.show()
+    app.processEvents()
+    lst, btn = page.suggestion_list, page.apply_suggestions_button
+    assert lst.mapTo(window, QPoint(0, lst.height())).y() <= btn.mapTo(window, QPoint(0, 0)).y()
     page.suggestion_list.item(1).setCheckState(Qt.Checked)
     assert page.apply_suggestions()
     named = next(b for b in window.state.blocks.blocks if "U3" in b.components)
