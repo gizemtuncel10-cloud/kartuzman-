@@ -125,7 +125,7 @@ class ScoringRun:
         return out
 
     def _order(self, judge: str, block_id: str, cands: list[str]) -> list[str]:
-        seed = int(hashlib.sha256(f"{self.p.fingerprint}|{judge}|{block_id}".encode()).hexdigest()[:8], 16)
+        seed = int(hashlib.sha256(f"{self.p.store.key}|{judge}|{block_id}".encode()).hexdigest()[:8], 16)
         order = list(cands)
         random.Random(seed).shuffle(order)
         return order

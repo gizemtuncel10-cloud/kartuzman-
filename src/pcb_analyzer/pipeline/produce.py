@@ -86,7 +86,8 @@ class ModelStats:
 
 def run_fingerprint(board: LoadedBoard, rails: list[dict], blocks: BlockResult,
                     discrepancies: list[Discrepancy], models: list[ModelConfig]) -> str:
-    """Girdi aynı kaldıkça aynı kalır; değişirse eski ilerleme kullanılmaz."""
+    """Tüm çalışmanın özeti (yalnız bilgi amaçlı ve skor loguna yazılır). Kayıtların yeniden kullanımı buna
+    bağlı değildir: her model×blok kaydı kendi girdi anahtarıyla doğrulanır (``ProductionRun.block_key``)."""
     data = {
         "prompt": PROMPT_VERSION,
         "netlist": board.netlist.sha256,
@@ -96,16 +97,42 @@ def run_fingerprint(board: LoadedBoard, rails: list[dict], blocks: BlockResult,
         "discrepancies": [[d.id, d.refdes, d.kind, d.pins] for d in discrepancies],
         "models": {m.model_id: [m.api_url, m.model_name] for m in models},
     }
-    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+    return _digest(data)
+
+
+def _digest(data) -> str:
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:16]
+
+
+# Blok girdisinin parçaları (kayıt neden kullanılamadı açıklaması için).
+INPUT_PART_LABELS = {
+    "prompt": "istem sürümü", "model": "model adresi/adı", "components": "bloğun parçaları veya türleri",
+    "rails": "onaylı raylar", "datasheets": "datasheet'ler", "discrepancies": "uyumsuzluklar",
+    "interfaces": "blok arayüzü", "dnp": "DNP parçaları", "analysis": "kod çözümlemesi (DC, devre)",
+    "other": "blok bilgisi",
+}
+
+
+def changed_parts(old: dict | None, new: dict) -> list[str]:
+    """İki girdi parça özetinin farkı, Türkçe etiketlerle."""
+    if not old:
+        return ["önceki sürümün kaydı (girdi bilgisi yok)"]
+    return [INPUT_PART_LABELS.get(k, k) for k in new if old.get(k) != new[k]] or ["blok girdisi"]
 
 
 class RunStore:
-    """Çıktı klasöründe ``.pcb_run/<parmak izi>/`` altında model×blok cevapları (ham metin dahil)."""
+    """Çıktı klasöründe ``.pcb_run/<netlist özeti>/<model>/<blok>.json``: model×blok cevapları (ham metin dahil).
 
-    def __init__(self, out_dir: Path, fingerprint: str) -> None:
+    Klasör yalnız netlist dosyasına bağlıdır. Her kayıt ``input_key`` (o bloğun modele giden girdisinin
+    özeti) taşır; kayıt yalnız anahtar aynıysa kullanılır. Böylece bir rayın gerilimi, bir parçanın türü
+    veya bir blok düzenlemesi yalnız etkilediği blokları yeniden çalıştırır; tamamlanan diğerleri korunur.
+    """
+
+    def __init__(self, out_dir: Path, key: str) -> None:
         self.base = Path(out_dir) / ".pcb_run"
-        self.root = self.base / fingerprint
-        self.fingerprint = fingerprint
+        self.root = self.base / key
+        self.key = key
+        self.fingerprint = key
 
     def _path(self, model_id: str, name: str) -> Path:
         return self.root / model_id / f"{name}.json"
@@ -123,11 +150,27 @@ class RunStore:
         tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(path)
 
+    def by_input_key(self, model_id: str) -> dict[str, dict]:
+        """Modelin başarılı blok kayıtları, girdi anahtarına göre (blok numarası değişse de bulunur)."""
+        out = {}
+        folder = self.root / model_id
+        for path in sorted(folder.glob("*.json")) if folder.exists() else []:
+            if path.name.startswith("_"):
+                continue
+            try:
+                rec = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if rec.get("status") == "ok" and rec.get("input_key"):
+                out.setdefault(rec["input_key"], rec)
+        return out
+
     def has_any(self) -> bool:
         return self.root.exists() and any(self.root.rglob("*.json"))
 
     def stale_runs(self) -> list[Path]:
-        return [p for p in self.base.iterdir() if p.is_dir() and p.name != self.fingerprint] if self.base.exists() else []
+        """Başka netlist'lere veya önceki sürümün (girdi anahtarsız) kayıtlarına ait klasörler."""
+        return [p for p in self.base.iterdir() if p.is_dir() and p.name != self.key] if self.base.exists() else []
 
     def clear(self) -> None:
         shutil.rmtree(self.root, ignore_errors=True)
@@ -219,7 +262,7 @@ class ProductionRun:
         self.models = [self.config.model(m) for m in self.model_ids]
         self.rail_nets = {r["net"] for r in self.rails}
         self.fingerprint = run_fingerprint(self.board, self.rails, self.blocks, self.discrepancies, self.models)
-        self.store = RunStore(Path(self.out_dir), self.fingerprint)
+        self.store = RunStore(Path(self.out_dir), self.board.netlist.sha256.removeprefix("sha256:")[:16])
         self.dnp_by_block = assign_dnp(self.board, self.blocks.blocks, self.rail_nets)
         self.disc_by_block: dict[str, list[Discrepancy]] = {}
         for d in self.discrepancies:
@@ -234,6 +277,29 @@ class ProductionRun:
     def block_input(self, block) -> dict:
         discs = [d.to_dict() for d in self.disc_by_block.get(block.block_id, [])]
         return block_payload(self.board, block, {r["net"]: r for r in self.rails}, discs)
+
+    def block_input_parts(self, model: ModelConfig, block) -> dict[str, str]:
+        """Modele giden blok girdisinin parça parça özeti. Hepsi aynıysa kayıtlı cevap yeniden kullanılır."""
+        payload = dict(self.block_input(block))
+        dnp = [dnp_entry(self.board, r) for r in self.dnp_by_block.get(block.block_id, [])]
+        parts = {
+            "prompt": _digest(PROMPT_VERSION),
+            "model": _digest([model.api_url, model.model_name]),
+            "components": _digest(payload.pop("components", None)),
+            "rails": _digest(self.rails),
+            "datasheets": _digest(payload.pop("datasheets", None)),
+            "discrepancies": _digest(payload.pop("discrepancies", None)),
+            "interfaces": _digest([payload.pop("interfaces", None), payload.pop("interface_pins", None),
+                                   payload.pop("connector_links", None)]),
+            "dnp": _digest(dnp),
+            "analysis": _digest([payload.pop("code_analysis", None), payload.pop("dc_voltages", None)]),
+        }
+        parts["other"] = _digest(payload)        # blok numarası, türü, raylar
+        return parts
+
+    def block_key(self, model: ModelConfig, block) -> tuple[str, dict[str, str]]:
+        parts = self.block_input_parts(model, block)
+        return _digest(parts), parts
 
     def plan_components(self, block, max_output_tokens: int,
                         split_all: bool = False) -> tuple[list[str], list[str], list[list[str]]]:
@@ -294,10 +360,13 @@ class ProductionRun:
     def run(self, on_event: Event | None = None, token=None, stop=None) -> dict[str, dict]:
         """``token``: iptal (her şey durur). ``stop``: bitmemiş modelleri durdur, bitenlerle devam edilecek."""
         emit = on_event or (lambda e: None)
-        for stale in self.store.stale_runs():
-            emit({"type": "log", "message": f"Girdi değiştiği için eski ilerleme kullanılmıyor: {stale.name}"})
+        legacy = [p.name for p in self.store.stale_runs() if len(p.name) == 16]
+        if legacy and not self.store.has_any():
+            emit({"type": "log", "message": "Çıktı klasöründe başka bir netlist'e ya da programın önceki sürümüne ait "
+                                            f"kayıtlar var ({', '.join(legacy[:3])}); bu netlist için kullanılmıyor."})
         if self.store.has_any():
-            emit({"type": "log", "message": "Kayıtlı ilerleme bulundu, eksik bloklardan devam ediliyor."})
+            emit({"type": "log", "message": "Kayıtlı ilerleme bulundu: girdisi değişmeyen bloklar kayıttan alınır, "
+                                            "yalnız eksik veya girdisi değişen bloklar çalışır."})
         results: dict[str, dict] = {}
         with ThreadPoolExecutor(max_workers=len(self.models)) as pool:
             futures = {m.model_id: pool.submit(self._run_model, m, emit, _Either(token, stop)) for m in self.models}
@@ -311,6 +380,7 @@ class ProductionRun:
         stats = self.stats[model.model_id]
         total = len(self.blocks.blocks)
         block_records: dict[str, dict] = {}
+        cached = self.store.by_input_key(model.model_id)
 
         def on_call(info):
             with self._lock:
@@ -324,17 +394,24 @@ class ProductionRun:
             if token is not None and token.cancelled:
                 emit({"type": "log", "model": model.model_id, "message": "Durduruldu."})
                 break
-            saved = self.store.load(model.model_id, block.block_id)
-            if saved and saved.get("status") == "ok":
+            key, parts = self.block_key(model, block)
+            saved = cached.get(key)
+            if saved is not None and saved.get("block_id") == block.block_id:
                 block_records[block.block_id] = saved
                 stats.blocks_done += 1
                 emit({"type": "block", "model": model.model_id, "block": block.block_id, "done": i + 1,
                       "total": total, "status": "cached", "message": f"{block.block_id}: kayıttan alındı"})
                 continue
+            old = self.store.load(model.model_id, block.block_id)
+            if old and old.get("status") == "ok":
+                emit({"type": "log", "model": model.model_id,
+                      "message": f"{block.block_id}: girdisi değişti ({', '.join(changed_parts(old.get('input_parts'), parts))}), "
+                                 "yeniden üretilecek"})
             emit({"type": "log", "model": model.model_id, "message": f"{block.block_id} başladı"})
             record = self._produce_block(client, model, block, calibrator, on_call, token)
             if token is not None and token.cancelled and record["status"] != "ok":
                 break
+            record.update(input_key=key, input_parts=parts)
             self.store.save(model.model_id, block.block_id, record)
             block_records[block.block_id] = record
             if record["status"] == "ok":
@@ -355,9 +432,12 @@ class ProductionRun:
 
         summary = None
         if not (token is not None and token.cancelled):
+            info = self._summary_info(block_records)
+            digest = _digest([info, model.api_url, model.model_name, PROMPT_VERSION])
             summary = self.store.load(model.model_id, "_summary")
-            if not summary or summary.get("status") != "ok":
-                summary = self._produce_summary(client, model, block_records, calibrator, on_call, token)
+            if not summary or summary.get("status") != "ok" or summary.get("input_hash") != digest:
+                summary = self._produce_summary(client, info, calibrator, on_call, token)
+                summary["input_hash"] = digest
                 self.store.save(model.model_id, "_summary", summary)
             emit({"type": "log", "model": model.model_id,
                   "message": "Kart özeti yazıldı" if summary["status"] == "ok" else f"Kart özeti başarısız: {summary['error']}"})
@@ -391,6 +471,8 @@ class ProductionRun:
                 if token is not None and token.cancelled and record["status"] != "ok":
                     return
                 record["retry_pass"] = pass_no
+                key, parts = self.block_key(model, block)
+                record.update(input_key=key, input_parts=parts)
                 self.store.save(model.model_id, block.block_id, record)
                 block_records[block.block_id] = record
                 if record["status"] == "ok":
@@ -469,7 +551,7 @@ class ProductionRun:
         record["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         return record
 
-    def _produce_summary(self, client, model: ModelConfig, block_records: dict, calibrator, on_call, token) -> dict:
+    def _summary_info(self, block_records: dict) -> dict:
         blocks = []
         for b in self.blocks.blocks:
             rec = block_records.get(b.block_id)
@@ -481,7 +563,9 @@ class ProductionRun:
                 entry["discrepancy_decisions"] = [
                     {k: d.get(k) for k in ("id", "model_decision", "severity")} for d in resp["discrepancy_decisions"]]
             blocks.append(entry)
-        info = {"name": self.board.netlist.board.get("name"), "verified_rails": self.rails, "blocks": blocks}
+        return {"name": self.board.netlist.board.get("name"), "verified_rails": self.rails, "blocks": blocks}
+
+    def _produce_summary(self, client, info: dict, calibrator, on_call, token) -> dict:
         record = {"status": "ok", "response": None, "error": None, "raw": []}
         try:
             resp, rec = ask_json(client, summary_messages(info), lambda o: schema_errors(o, SUMMARY_SCHEMA),

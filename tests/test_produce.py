@@ -163,7 +163,30 @@ def test_resume_skips_finished_blocks_and_input_change_restarts(tmp_path):
         events = []
         make_run(tmp_path, cfg, prepared=(board, rails, blocks, found)).run(events.append)
         assert len(srv.requests) == 2 * first                   # girdi değişti: baştan
-        assert any("eski ilerleme" in e.get("message", "") for e in events)
+        assert any("girdisi değişti (onaylı raylar)" in e.get("message", "") for e in events)
+
+
+def test_resume_reruns_only_blocks_whose_input_changed(tmp_path):
+    prepared = prepare()
+    board, rails, blocks, found = prepared
+    n = len(blocks.blocks)
+    with MockLLMServer(responder=responder) as srv:
+        cfg = config_for(srv.url)
+        make_run(tmp_path, cfg, prepared=prepared).run()
+        # Model seçimi değişince ortak modellerin kayıtları korunur.
+        events = []
+        before = len(srv.requests)
+        make_run(tmp_path, cfg, ("model1", "model2"), prepared).run(events.append)
+        assert len(srv.requests) == before and sum(e.get("status") == "cached" for e in events) == 2 * n
+        # Bir parçanın türü değişince yalnız o parçanın bloğu yeniden üretilir.
+        target = blocks.block_of["R7"]
+        board.netlist.components["R7"].type = "Resistor-Array"
+        events = []
+        make_run(tmp_path, cfg, prepared=prepared).run(events.append)
+    cached = [e for e in events if e.get("status") == "cached"]
+    assert len(cached) == 3 * (n - 1) and all(e["block"] != target for e in cached)
+    msgs = [e["message"] for e in events if e.get("type") == "log" and "girdisi değişti" in e.get("message", "")]
+    assert len(msgs) == 3 and all(m.startswith(f"{target}: girdisi değişti (bloğun parçaları veya türleri)") for m in msgs)
 
 
 def test_cancel_stops_and_resume_finishes(tmp_path):

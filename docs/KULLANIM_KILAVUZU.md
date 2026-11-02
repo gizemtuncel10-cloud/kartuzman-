@@ -196,7 +196,7 @@ Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hes
    - Yalnız 1 model bitmişse çapraz skorlama yapılamaz; o modelin JSON'u (`model1.json` gibi) ve test planı yazılır, soru-cevap ekranı bu dosyayı kullanır.
    - Durdurulan modellerin bitirdiği bloklar kayıtlıdır; **Başlat / devam et** ile kaldığı yerden sürdürülebilir.
 
-**Kaldığı yerden devam:** Her cevap çıktı klasöründeki `.pcb_run/` altına hemen kaydedilir. Uygulama kapanırsa ya da iptal edilirse **Başlat / devam et** düğmesi yalnız eksik ve başarısız blokları çalıştırır. Netlist, türler, raylar, bloklar, model adresi/adı veya istem sürümü değişirse eski kayıt kullanılmaz. **Baştan başlat** düğmesi onay aldıktan sonra bu girdiye ait kayıtlı ilerlemeyi silip her şeyi yeniden çalıştırır.
+**Kaldığı yerden devam:** Her cevap çıktı klasöründeki `.pcb_run/` altına hemen kaydedilir. Uygulama kapanırsa ya da iptal edilirse **Başlat / devam et** düğmesi yalnız eksik ve başarısız blokları çalıştırır. Kayıtlar **blok blok** doğrulanır: bir bloğun modele giden girdisi (parçaları ve türleri, onaylı raylar, datasheet'ler, uyumsuzluklar, arayüz, model adresi/adı) aynıysa kayıttan alınır, değiştiyse yalnız o blok yeniden çalışır ve logda nedeni yazar (ör. "B03: girdisi değişti (bloğun parçaları veya türleri), yeniden üretilecek"). Bir parçanın türünü değiştirmek yalnız o parçanın bloğunu etkiler; bir rayın gerilimi tüm bloklara gittiği için hepsini yeniler. Model sayısını 3'ten 2'ye indirmek kalan modellerin kayıtlarını bozmaz. Netlist dosyası değişirse kayıtlar kullanılmaz. **Baştan başlat** düğmesi onay aldıktan sonra bu girdiye ait kayıtlı ilerlemeyi silip her şeyi yeniden çalıştırır.
 
 ---
 
