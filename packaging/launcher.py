@@ -46,11 +46,62 @@ def self_test() -> int:
         "sema": len(validate_board_info({})) > 0,
         "ssl": not isinstance(ssl_verify(AppConfig().models[0]), bool),
         "keyring": _keyring()[0] is not None,
+        "analiz": _pipeline_check(),
     }
     window.close()
     for name, ok in checks.items():
         print(f"{name}: {'tamam' if ok else 'HATA'}")
     return 0 if all(checks.values()) else 1
+
+
+def _pipeline_check() -> bool:
+    """Modelsiz hat .exe içinde çalışıyor mu: küçük bir kart yüklenir, raylar, bloklar, uyumsuzluklar,
+    DC çözümü, test planı ve blok Markdown dosyaları üretilir (yalnız içeri aktarma değil, gerçek çalışma)."""
+    import tempfile
+    import traceback
+    from pathlib import Path
+    try:
+        from pcb_analyzer.blocks import split_blocks
+        from pcb_analyzer.blocks_report import write_blocks_markdown
+        from pcb_analyzer.chat import BoardKnowledge
+        from pcb_analyzer.config import Patterns
+        from pcb_analyzer.datasheets.loader import DatasheetIndex
+        from pcb_analyzer.dc_analysis import analysis_for
+        from pcb_analyzer.discrepancy import find_discrepancies
+        from pcb_analyzer.loading import build_board
+        from pcb_analyzer.netlist.loader import parse_netlist
+        from pcb_analyzer.pipeline.test_plan import build_test_plan, write_csv, write_xlsx
+        from pcb_analyzer.rails import detect_rails, verified_rails
+
+        def comp(refdes, typ, pins, value=None):
+            return {"refdes": refdes, "type": typ, "value": value, "populated": True,
+                    "pins": [{"pin": str(i), "net": n} for i, n in enumerate(pins, 1)]}
+        comps = [comp("R1", "Resistor", ["+5V", "MID"], "10k"), comp("R2", "Resistor", ["MID", "GND"], "10k"),
+                 comp("C1", "Capacitor", ["MID", "GND"], "0.1μF"), comp("J1", "Connector", ["+5V", "GND", "MID"]),
+                 comp("U1", None, ["+5V", "GND", "OUT"]), comp("TP1", "TestPoint", ["MID"])]
+        members = {}
+        for c in comps:
+            for p in c["pins"]:
+                members.setdefault(p["net"], []).append({"refdes": c["refdes"], "pin": p["pin"]})
+        nl = {"board": {"name": "OZ-DENETIM"}, "components": comps, "warnings": [],
+              "nets": [{"name": n, "class": "ground" if n == "GND" else "power" if n == "+5V" else "signal",
+                        "connections": v} for n, v in members.items()]}
+        board = build_board(parse_netlist(nl), DatasheetIndex([]), Patterns())
+        cands = detect_rails(board, Patterns(), 3)
+        rails = verified_rails(cands, cands)
+        found = find_discrepancies(board, rails, Patterns())
+        blocks = split_blocks(board, rails, 60_000, discrepancies=found)
+        dc = analysis_for(board, {r["net"]: r for r in rails})
+        plan = build_test_plan(dc, dc.power_tree(), blocks.block_of, [])
+        with tempfile.TemporaryDirectory() as tmp:
+            files = write_blocks_markdown(Path(tmp) / "bloklar", board, blocks, found, rails=rails)
+            write_csv(plan, Path(tmp) / "p.csv")
+            write_xlsx(plan, Path(tmp) / "p.xlsx")
+        BoardKnowledge({"components": [{"refdes": "U1", "pins": []}], "blocks": [], "verified_rails": []})
+        return abs(dc.dc["MID"].voltage - 2.5) < 1e-6 and len(files) == len(blocks.blocks) + 1
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        return False
 
 
 if __name__ == "__main__":
