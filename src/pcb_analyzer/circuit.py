@@ -33,40 +33,99 @@ _OPAMP_PIN = [
     (re.compile(rf"^(?:IN|INPUT){_CH}\+$"), "ninv"),
     (re.compile(r"^([1-4])IN\+$"), "ninv"),
 ]
-_VALUE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([RKMΩ]|KΩ|MΩ|OHM)?\s*(\d+)?\s*(?:Ω|OHM)?\s*$", re.IGNORECASE)
-_MULT = {"": 1.0, "R": 1.0, "Ω": 1.0, "OHM": 1.0, "K": 1e3, "KΩ": 1e3, "M": 1e6, "MΩ": 1e6}
-_CAP = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([pnuµm])?\s*(\d+)?\s*F?\s*$", re.IGNORECASE)
-_CAP_MULT = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "": 1.0}
+_R_VALUE = re.compile(r"^(\d+(?:[.,]\d+)?)(R|K|M|MEG|G|m|Ω|OHM|E)?(\d+)?(?:Ω|OHMS?|R)?$", re.IGNORECASE)
+_R_MULT = {"": 1.0, "R": 1.0, "Ω": 1.0, "OHM": 1.0, "K": 1e3, "M": 1e6, "MEG": 1e6, "G": 1e9, "m": 1e-3}
+_C_VALUE = re.compile(r"^(\d+(?:[.,]\d+)?)([pnum])(\d+)?F?$|^(\d+(?:[.,]\d+)?)F$", re.IGNORECASE)
+_C_MULT = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3}
+# Değerin ardından gelebilen tolerans, gerilim, kılıf ve tür sözcükleri: "10K 1% 0402", "4.7uF/16V X7R".
+_SPLIT = re.compile(r"[\s/;]+")
+_LEAD_WORDS = {"RES", "RESISTOR", "CAP", "CAPACITOR", "CER", "CERAMIC", "MLCC", "SMD", "THICK", "THIN", "FILM",
+               "TANT", "TANTALUM", "ELEC", "CHIP"}
 
 
-def parse_resistance(text: str | None) -> float | None:
-    """'10k' -> 10000, '4k7' -> 4700, '49.9R' / '49R9' -> 49.9, '0R' -> 0, '1M' -> 1e6. Okunamazsa None."""
-    if not text:
-        return None
-    m = _VALUE.match(text.replace(" ", ""))
+def _normalize(text: str) -> str:
+    # µ (U+00B5, mikro işareti) ve μ (U+03BC, Yunanca mu) -> u
+    return text.replace("µ", "u").replace("μ", "u").replace("Ω", "Ω").strip()
+
+
+def _candidates(text: str):
+    """Önce bütün metin (boşluksuz), sonra rakam içeren ilk sözcük ve gerekirse ardından gelen birim
+    sözcüğüyle birlikte. Daha sonraki sözcüklere (kılıf "0402", gerilim "50V") bakılmaz: değer
+    okunamazsa tahmin yapılmaz."""
+    yield text.replace(" ", "")
+    words = [w for w in _SPLIT.split(text) if w]
+    for i, w in enumerate(words):
+        if any(ch.isdigit() for ch in w):
+            yield w
+            if i + 1 < len(words):
+                yield w + words[i + 1]
+            return
+        if w.upper() not in _LEAD_WORDS:      # "DNP 0402": değer değil, kılıf
+            return
+
+
+def _resistance(text: str) -> float | None:
+    m = _R_VALUE.match(text)
     if not m:
         return None
-    number, unit, frac = m.group(1).replace(",", "."), (m.group(2) or "").upper(), m.group(3)
+    number, unit, frac = m.group(1).replace(",", "."), m.group(2) or "", m.group(3)
+    if unit == "m":
+        # küçük m: yalnız "10mR", "22mΩ", "10mOhm" miliohm; tek başına "10m" belirsiz (miliohm mu, megaohm mu?)
+        if not re.search(r"m(R|Ω|OHM)", text, re.IGNORECASE):
+            return None
+        mult = 1e-3
+    elif unit.upper() == "E":
+        # "470E" (Avrupa BOM'larında ohm) kabul; "4E7" bilimsel gösterimle karışır, okunmaz
+        if frac:
+            return None
+        mult = 1.0
+    else:
+        mult = _R_MULT.get(unit.upper() if unit.upper() != "OHM" else "OHM", _R_MULT.get(unit, 1.0))
     if frac:   # 4k7, 49R9: birim harfi ondalık ayırıcı
         if "." in number or not unit:
             return None
         number = f"{number}.{frac}"
-    return float(number) * _MULT.get(unit, 1.0)
+    return float(number) * mult
+
+
+def _capacitance(text: str) -> float | None:
+    m = _C_VALUE.match(text)
+    if not m:
+        return None
+    if m.group(4):                                  # "1F"
+        return float(m.group(4).replace(",", "."))
+    number, unit, frac = m.group(1).replace(",", "."), m.group(2), m.group(3)
+    if unit == "M":
+        return None                                  # "10MF": eski "MF" = mikrofarad mı, milifarad mı? belirsiz
+    if frac:
+        if "." in number:
+            return None
+        number = f"{number}.{frac}"
+    return float(number) * _C_MULT[unit.lower()]
+
+
+def parse_resistance(text: str | None) -> float | None:
+    """'10k' -> 10000, '4k7' -> 4700, '49.9R' / '49R9' -> 49.9, '0R' -> 0, '1M' -> 1e6, '10mR' -> 0.01,
+    '10K 1% 0402' -> 10000. Okunamazsa veya belirsizse ('10m') None."""
+    if not text:
+        return None
+    for cand in _candidates(_normalize(text)):
+        value = _resistance(cand)
+        if value is not None:
+            return value
+    return None
 
 
 def parse_capacitance(text: str | None) -> float | None:
-    """'10pF' -> 1e-11, '100nF' -> 1e-7, '4n7' -> 4.7e-9, '10uF' -> 1e-5."""
+    """'10pF' -> 1e-11, '100nF' -> 1e-7, '4n7' -> 4.7e-9, '10uF' / '10µF' / '10μF' -> 1e-5,
+    '4.7uF 10% 16V' -> 4.7e-6. Birimsiz sayı ('100') ve belirsiz '10MF' None."""
     if not text:
         return None
-    m = _CAP.match(text.replace(" ", ""))
-    if not m:
-        return None
-    number, unit, frac = m.group(1).replace(",", "."), m.group(2) or "", m.group(3)
-    if frac:
-        if "." in number or not unit:
-            return None
-        number = f"{number}.{frac}"
-    return float(number) * _CAP_MULT["µ" if unit == "µ" else unit.lower()]
+    for cand in _candidates(_normalize(text)):
+        value = _capacitance(cand)
+        if value is not None:
+            return value
+    return None
 
 
 def format_ohm(value: float) -> str:

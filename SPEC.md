@@ -178,6 +178,7 @@ Sonuç `verified_rails` olarak kaydedilir ve tüm modellerin istemine "kullanıc
 
 **Sağlamlık iyileştirmeleri (2026-10-13, sentetik zorlama testleriyle bulundu):**
 - Varsayılan desenler gerçek kartlardaki ad çeşitlerini kapsar: `P3V3`, `VCC_3V3_IO`, `+1V8_PLL`, `VDDIO`, `VCCINT`, `V_BAT`, `24V_IN`, `N5V`, `GND_ISO`, `GNDA`, `AGND1`, `VSSA`, `0V_ISO`, `PE`, `SHIELD`… "Ray sayılmayacak adlar" listesi (`signal_exclude`) `_EN`, `_PG`, `_SENSE`, `_FB`, `_SW`… ekli adları (VCC_EN, VDD_PG, VIN_SENSE) ray saymaz. Kayıtlı ayardaki desen listesi eski varsayılanla aynıysa yüklemede yeni varsayılana yükseltilir; kullanıcının değiştirdiği listeye dokunulmaz.
+- `filtered_branch` (2026-11-02): yalnız entegre besleme pinlerine giden net ferrit/bobin/0 Ω ile aynı türde işaretli bir raya bağlıysa işaretli gelir, gerilimi o raydan alınır.
 - `supply_pins_only`: datasheet'i olan en az iki entegre bağlıysa ve hepsinin bu net'teki pini aynı türde besleme/ground pini ise (ferritten sonraki adsız "N$77" gibi yerel besleme) net işaretli gelir. Tanınmazsa kanallar tek bloğa yapışır ve yanlış uyumsuzluk çıkar.
 
 **Yapay zekâ önerisi (kullanıcı isteği, 2026-10-13):** Ekrandaki "Yapay zekâya sor" düğmesiyle, isteğe bağlı olarak, seçili modele kodun kaçırdığı besleme/ground net'leri sorulur (`rail_inference.py`). Analiz modelleri yine ray onayından sonra çalışır; bu yalnız kullanıcının başlattığı bir öneri çağrısıdır.
@@ -474,6 +475,18 @@ Uygulama notları (Aşama 10):
 - `mock_llm_server.py`: OpenAI uyumlu, iyi/kötü/bozuk JSON/kesilmiş çıktı/zaman aşımı senaryoları, farklı `usage` değerleri.
 - Birim testleri: loader tutarlılığı, MPN eşleştirme, regex ray tespiti, entegre sayımı, blok ayırma, uyumsuzluk tespiti, skor hesabı (hibrit, beraberlik, 2 model modu), birleştirme tutarlılık kontrolü, şema doğrulama.
 - Uçtan uca test: mock sunucularla tüm pipeline.
+
+**Senaryo kartları (2026-11-02, kullanıcı isteği: "birkaç kart oluştur, test et, hata bul")** (`tests/scenario_boards.py`, `tests/test_board_scenarios.py`): A buck+MCU+EEPROM, B analog ön kat, C röle kartı (entegresiz), D bozuk netlist; ayrıca FPGA ve 2130 parçalı büyük kart. Bulunup düzeltilenler:
+- Değer okuma: Yunanca μ (U+03BC) çöküyordu; "10K 1%", "4.7uF 10% 16V", "RES 10K 1% 0402" okunuyor; "10mR" miliohm, tek başına "10m" ve "10MF" belirsiz (`null`), "DNP 0402" kılıf sayılmaz.
+- "Geri besleme gerilimi (VFB)" besleme aralığı sanılıyordu (yanlış `supply_out_of_range`); "besleme akımı", PSRR de hariç.
+- Negatif besleme pini (V-, VEE) ground'da: tek beslemeli kullanım, `supply_polarity` ve ray uyarısı yok.
+- Datasheet'te "Normalde kapalı uç" yazan NC pini `nc_pin_connected` sayılmaz ("bağlantısız" yazıyorsa sayılır).
+- Ray: ferrit/bobin/0 Ω arkasındaki, yalnız entegre besleme pinlerine giden net (tek entegreli VDDA) işaretli gelir, gerilim kaynak raydan (`filtered_branch`, `filtered_from`). Ad parçalarından gerilim: VIN_24V, VREF_2V5, P3V3, N5V, AVDD_1P8.
+- Netlist: `populated` metin/sayı ("false", "0", "DNP") anlaşılır; aynı sorun tek satırda "(N kez)".
+- Test planı: doğrudan raya bağlı kontrol pinleri (WP/A0 → GND) satır üretmez; aynı net'teki kontrol pinleri tek satır.
+- Bloklar: transistör/röle içeren entegresiz küme "konnektörler arası hat" değil, kendi işlevsel bloğu ("K1, Q1 çevresi"). Bölme tahmini tam blok girdisinden küçük kaldığında (büyük kartta 101k > 60k token) bölme düzeltilmiş katsayıyla tekrarlanır; düzenleme bütçe kontrolü de bu oranı kullanır.
+- 64 pinden büyük parçada netlist'in yalnız bağlı pinleri listelemesi `pin_count_mismatch` değildir.
+- Soru-cevap: "CHASSIS_R1", "U2.A" gibi refdes'ler bütün olarak bulunur (önce "R1" sanılıyordu).
 
 ---
 

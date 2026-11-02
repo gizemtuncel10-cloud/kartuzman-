@@ -19,6 +19,7 @@ from .tokens import estimate_tokens
 _REFDES = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,4})(\d{1,5})(?!\d)")          # soruda: "U11in" de olur
 _REFDES_STRICT = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,4})(\d{1,5})(?![A-Za-z0-9])")  # cevapta: "C0G" değil
 _BLOCK = re.compile(r"^B\d{2,}$")
+_PLAIN_REFDES = re.compile(r"^[A-Za-z]{1,4}\d{1,5}$")
 
 # Soru konuları: katlanmış (aksansız, küçük harf) anahtar kelimeler.
 TOPICS = {
@@ -94,6 +95,11 @@ class BoardKnowledge:
         self.blocks = {b["block_id"]: b for b in doc["blocks"]}
         self.rails = {r["net"]: r for r in doc["verified_rails"]}
         self.prefixes = {refdes_prefix(r) for r in self.comps}
+        # Harf+rakam dışındaki refdes'ler ("CHASSIS_R1", "U2.A"): önce bütün olarak aranır, yoksa içlerindeki
+        # "R1" / "U2" başka bir parça sanılır.
+        self._special_refdes = [
+            (re.compile(r"(?<![A-Za-z0-9_])" + re.escape(r) + r"(?![A-Za-z0-9_])", re.IGNORECASE), r)
+            for r in sorted(self.comps, key=len, reverse=True) if not _PLAIN_REFDES.match(r)]
         self.net_members: dict[str, list[tuple[str, str]]] = {}
         for c in doc["components"]:
             for p in c["pins"]:
@@ -114,9 +120,24 @@ class BoardKnowledge:
 
     # --- soru çözümleme ---------------------------------------------------------------
 
+    def _special_spans(self, text: str) -> list[tuple[tuple[int, int], str]]:
+        out: list[tuple[tuple[int, int], str]] = []
+        for pattern, refdes in self._special_refdes:
+            for match in pattern.finditer(text or ""):
+                span = match.span()
+                if not any(s <= span[0] and span[1] <= e for (s, e), _ in out):
+                    out.append((span, refdes))
+        return sorted(out)
+
     def find_mentions(self, question: str) -> Mentions:
         m = Mentions()
-        for letters, digits in _REFDES.findall(question):
+        special = self._special_spans(question)
+        for _, refdes in special:
+            _add(m.refdes, refdes)
+        for match in _REFDES.finditer(question):
+            if any(s <= match.start() < e for (s, e), _ in special):
+                continue
+            letters, digits = match.groups()
             token = (letters + digits).upper()
             if token in self.upper:
                 _add(m.refdes, self.upper[token])
@@ -317,7 +338,11 @@ class BoardKnowledge:
         """Cevapta geçen, kartın refdes önekleriyle başlayan ama kartta olmayan adlar."""
         nets_upper = {net_short(n).upper() for n in self.net_members}
         out = []
-        for letters, digits in _REFDES_STRICT.findall(text or ""):
+        special = self._special_spans(text)
+        for match in _REFDES_STRICT.finditer(text or ""):
+            if any(s <= match.start() < e for (s, e), _ in special):
+                continue
+            letters, digits = match.groups()
             token = (letters + digits).upper()
             if (letters.upper() in self.prefixes and letters.isupper() and token not in self.upper
                     and token not in self.blocks and token not in nets_upper and not _BLOCK.match(token)):

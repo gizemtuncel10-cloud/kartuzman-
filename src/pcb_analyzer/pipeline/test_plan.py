@@ -61,6 +61,7 @@ def build_test_plan(dc: BoardAnalysis, power_tree: list[dict], block_of: dict[st
         row.update(kw)
         row["refs"] = list(row.get("refs") or [])
         rows.append(row)
+        return row
 
     def block_for(net):
         return next((block_of[r] for r, _ in dc.populated_members(net) if r in block_of), None)
@@ -88,11 +89,19 @@ def build_test_plan(dc: BoardAnalysis, power_tree: list[dict], block_of: dict[st
             source="verified_rail", refs=[r for r in (source, item.get("input_rail")) if r],
             note=" ".join(notes) or None)
 
-    # 2. kontrol pinleri
-    controlled: set[str] = set()
+    # 2. kontrol pinleri. Doğrudan raya bağlı pinler (WP, A0 -> GND) ayrı satır olmaz: o ray 1. bölümde
+    # ölçülür. Aynı net'e bağlı birden çok kontrol pini tek satırda toplanır.
+    controlled: dict[str, dict] = {}
     for refdes in sorted(dc.controls, key=natural_key):
         for c in dc.controls[refdes]:
             if c["voltage"] is None or c["state"] not in ("HIGH", "LOW", "ara seviye"):
+                continue
+            if c["net"] in dc.rails:
+                continue
+            if c["net"] in controlled:
+                row = controlled[c["net"]]
+                row["refs"].append(c["pin"])
+                row["expected_text"] += f", {c['pin']} {c['name'] or ''}".rstrip()
                 continue
             th = c["thresholds"]
             if c["state"] == "HIGH" and th["vih"] is not None:
@@ -102,8 +111,7 @@ def build_test_plan(dc: BoardAnalysis, power_tree: list[dict], block_of: dict[st
             else:
                 (lo, hi), tol = _band(c["voltage"]), f"±%{DEFAULT_TOLERANCE * 100:g} (varsayılan)"
             point, access = _point(dc, c["net"], c["pin"])
-            controlled.add(c["net"])
-            add(category="kontrol", block_id=block_of.get(refdes), net=c["net"], point=point, access=access,
+            controlled[c["net"]] = add(category="kontrol", block_id=block_of.get(refdes), net=c["net"], point=point, access=access,
                 expected=c["voltage"], expected_text=f"{c['state']} ({c['voltage']:g} V) — {c['pin']} {c['name'] or ''}".strip(),
                 min=lo, max=hi, tolerance=tol, condition=c["condition"] or "Kart beslemeli",
                 source={"rail": "rail_tie"}.get(c["basis"], c["basis"]), refs=[c["pin"], *c["via"]],

@@ -93,6 +93,26 @@ class Netlist:
         return [c for c in self.components.values() if not c.populated]
 
 
+_TRUE = {"true", "1", "yes", "y", "evet", "e", "dizili", "populated", "fit"}
+_FALSE = {"false", "0", "no", "n", "hayir", "hayır", "dnp", "dnf", "nf", "nofit", "not populated", "dizilmez",
+          "dizilmiyor"}
+
+
+def _parse_populated(value) -> bool | None:
+    """True/False; dönüştürücü metin ya da sayı yazmışsa ("false", "0", "DNP", 1) de anlaşılır."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v in _TRUE:
+            return True
+        if v in _FALSE:
+            return False
+    return None
+
+
 def _opt_str(value) -> str | None:
     if value is None:
         return None
@@ -158,6 +178,20 @@ def parse_netlist(data) -> Netlist:
 
     netlist = Netlist(components=components, nets=nets, board=board, warnings=warnings, issues=issues)
     _check_stats(netlist, issues)
+    # Aynı sorun birden çok kez çıkabilir (ör. üç kez tanımlı refdes): tek satır, sayısıyla.
+    counts: dict[tuple[str, str], int] = {}
+    for i in issues:
+        counts[(i.kind, i.message)] = counts.get((i.kind, i.message), 0) + 1
+    unique, seen = [], set()
+    for i in issues:
+        key = (i.kind, i.message)
+        if key in seen:
+            continue
+        seen.add(key)
+        if counts[key] > 1:
+            i = NetlistIssue(i.kind, f"{i.message} ({counts[key]} kez)", i.refs)
+        unique.append(i)
+    issues[:] = unique
     return netlist
 
 
@@ -169,9 +203,10 @@ def _parse_component(raw, index: int, issues: list[NetlistIssue]) -> Component |
     if refdes is None:
         issues.append(NetlistIssue("missing_refdes", f"components[{index}] refdes içermiyor, atlandı."))
         return None
-    populated = raw.get("populated", True)
-    if not isinstance(populated, bool):
-        issues.append(NetlistIssue("bad_populated", f"{refdes}: 'populated' değeri anlaşılamadı, dizili kabul edildi.", [refdes]))
+    populated = _parse_populated(raw.get("populated", True))
+    if populated is None:
+        issues.append(NetlistIssue("bad_populated", f"{refdes}: 'populated' değeri ({raw.get('populated')!r}) "
+                                                    "anlaşılamadı, dizili kabul edildi.", [refdes]))
         populated = True
     comp = Component(
         refdes=refdes,

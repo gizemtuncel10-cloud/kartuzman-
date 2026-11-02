@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 import networkx as nx
 
 from .loading import LoadedBoard
-from .netlist.classify import CONNECTOR, IC, TEST_POINT
+from .netlist.classify import CONNECTOR, DISCRETE, IC, TEST_POINT
 from .payload import block_payload, compact_datasheet, component_entry, connected_pins
 from .rails import GROUND
 from .text import natural_key
@@ -113,6 +113,9 @@ class _Splitter:
                 self.net_members[n].add(r)
         self._comp_cost = {r: estimate_tokens(component_entry(board, r, self.rail_nets), self.cpt) for r in self.populated}
         self._ds_cost: dict[str, int] = {}
+        # Bölme sırasındaki tahmin bloğun tam girdisinden (arayüz pinleri, kod çözümlemesi, DC gerilimleri…)
+        # küçüktür; tam girdi bütçeyi aşarsa split_blocks bu katsayıyı büyütüp yeniden böler.
+        self.factor = 1.0
 
     # --- maliyet ---
     def cost(self, refs) -> int:
@@ -127,7 +130,7 @@ class _Splitter:
                     pins = connected_pins(self.board, users, ds)
                     self._ds_cost[ds.key_mpn] = estimate_tokens(compact_datasheet(ds, pins), self.cpt)
                 total += self._ds_cost[ds.key_mpn]
-        return total + 200  # blok başlığı, raylar, arayüz için pay
+        return int((total + 200) * self.factor)  # blok başlığı, raylar, arayüz için pay
 
     def ics(self, refs) -> list[str]:
         return [r for r in refs if self.cat[r] == IC]
@@ -159,7 +162,10 @@ class _Splitter:
                 key = sorted(conns, key=natural_key)[0]
                 self.hub_io.setdefault(key, set()).update(cluster)
                 self.hub_io_hub[key] = hub
-            elif not self.ics(cluster) and not hub and len(conns) >= 2 and not self._touches_ic(cluster):
+            elif not self.ics(cluster) and not hub and len(conns) >= 2 and not self._touches_ic(cluster) \
+                    and not any(self.cat[r] == DISCRETE for r in cluster):
+                # Yalnız pasifler: konnektörler arası hat. Transistör/röle sürücüsü gibi ayrık aktif parçalı
+                # küme işlevsel bir devredir, kendi bloğu olur.
                 self.passthrough |= cluster
             elif self._is_converter(cluster):
                 power.extend(cluster)
@@ -369,7 +375,8 @@ class _Splitter:
         return [(k, refs) for k, refs in groups if refs]
 
 
-def _name(kind: str, refs: list[str], ic_refs: list[str], hubs: list[str] = (), hub_io_hub: dict | None = None) -> str:
+def _name(kind: str, refs: list[str], ic_refs: list[str], hubs: list[str] = (), hub_io_hub: dict | None = None,
+          discrete_refs=None) -> str:
     if kind == POWER:
         return "Güç kaynağı ve dekuplaj"
     if kind == INTERFACE:
@@ -385,6 +392,10 @@ def _name(kind: str, refs: list[str], ic_refs: list[str], hubs: list[str] = (), 
         return f"{hub} merkez entegre ve çevresi"
     if ic_refs:
         shown = ", ".join(ic_refs[:4]) + (f" … (+{len(ic_refs) - 4})" if len(ic_refs) > 4 else "")
+        return f"{shown} çevresi"
+    actives = [r for r in refs if r in (discrete_refs or ())]
+    if actives:
+        shown = ", ".join(actives[:4]) + (f" … (+{len(actives) - 4})" if len(actives) > 4 else "")
         return f"{shown} çevresi"
     return f"Pasif devre ({refs[0]})"
 
@@ -407,14 +418,34 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
     """``discrepancies`` (Aşama 5) verilirse her kaydın ``block_id`` alanı doldurulur ve
     bloğun token tahmini kendi uyumsuzluklarını da içerir."""
     rail_types = {r["net"]: r["type"] for r in verified_rails}
-    splitter = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components,
-                         hub_min_nets, hub_min_ics)
-    groups = splitter.run()
+    factor, result = 1.0, None
+    for _round in range(4):
+        splitter = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components,
+                             hub_min_nets, hub_min_ics)
+        splitter.factor = factor
+        result = _split_once(board, verified_rails, splitter, budget, chars_per_token, discrepancies)
+        # Tam girdisi bütçeyi aşan, bölünebilir (çok parçalı) blok varsa tahmin katsayısını büyütüp yeniden böl.
+        over = [b for b in result.blocks if b.est_tokens > budget and len(b.components) > 1]
+        if not over:
+            break
+        ratios = [b.est_tokens / max(1, splitter.cost(b.components) / factor) for b in over]
+        new_factor = max(ratios) * 1.05
+        if new_factor <= factor * 1.01:
+            break
+        factor = new_factor
+    if factor > 1.0:
+        result.notes.append(f"Blokların tam girdisi bölme tahmininden büyük çıktı; bölme {factor:.2f} katsayıyla "
+                            "yeniden yapıldı.")
+    return result
 
+
+def _split_once(board, verified_rails, splitter, budget, chars_per_token, discrepancies) -> "BlockResult":
+    groups = splitter.run()
     # 7. Bütçeyi aşan grupları paketleyerek böl.
     final: list[tuple[str, list[str], str]] = []
     for kind, refs in groups:
-        name = _name(kind, refs, splitter.ics(refs), splitter.hubs, splitter.hub_io_hub)
+        name = _name(kind, refs, splitter.ics(refs), splitter.hubs, splitter.hub_io_hub,
+                     [r for r in refs if splitter.cat.get(r) == DISCRETE])
         if len(refs) > 1 and splitter.cost(refs) > budget:
             chunks = _pack(splitter, refs)
             splitter.notes.append(f"{KIND_LABELS[kind]} grubu ({refs[0]}…) bütçeyi aştığı için {len(chunks)} parçaya bölündü.")
@@ -486,6 +517,9 @@ def apply_block_edits(board: LoadedBoard, verified_rails: list[dict], result: Bl
     budget = result.budget
     rail_types = {r["net"]: r["type"] for r in verified_rails}
     sp = _Splitter(board, rail_types, budget, chars_per_token, 0, 3)
+    # Bütçe kontrolü bloğun tam girdisine göre: mevcut blokların tam tahmini / bölme tahmini oranı.
+    ratios = [b.est_tokens / max(1, sp.cost(b.components)) for b in result.blocks if b.est_tokens]
+    sp.factor = max(1.0, max(ratios, default=1.0))
     groups = [{"kind": b.kind, "refs": list(b.components), "name": b.name} for b in result.blocks]
     applied, rejected = [], []
 

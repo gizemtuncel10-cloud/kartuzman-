@@ -114,11 +114,18 @@ class _Ctx:
         return f"{net} ({kind}" + (f", {v:g} V)" if v is not None else ")")
 
 
+# Anahtar/röle uçları: "NC" burada "normalde kapalı" (Normally Closed) demektir, bağlantısız değil.
+_NORMALLY_CLOSED_TEXT = ("normalde kapali", "normally closed", "normally-closed")
+
+
 def _is_nc(pin: DatasheetPin) -> bool:
+    text = fold(" ".join(filter(None, (pin.function, pin.connection))))
+    says_unconnected = any(t in text for t in _NC_TEXT)
+    if any(t in text for t in _NORMALLY_CLOSED_TEXT) and not says_unconnected:
+        return False
     if pin.name and fold(pin.name).strip() in _NC_NAMES:
         return True
-    text = fold(" ".join(filter(None, (pin.function, pin.connection))))
-    return any(t in text for t in _NC_TEXT)
+    return says_unconnected
 
 
 def _is_input(pin: DatasheetPin) -> bool:
@@ -153,10 +160,16 @@ def parse_voltage_range(text: str) -> tuple[float, float, bool] | None:
     return None
 
 
+# "besleme" geçen ama besleme gerilim aralığı olmayan alanlar: "Geri besleme gerilimi (VFB)", "Besleme akımı",
+# "Besleme gerilimi reddi (PSRR)".
+_SPEC_EXCLUDE = ("geri besleme", "feedback", "akim", "current", "reddi", "rejection", "psrr")
+
+
 def _spec(ds: Datasheet, *needles: str) -> tuple[str, str] | None:
     for key, value in ds.specs.items():
         k = fold(str(key))
-        if any(n in k for n in needles) and isinstance(value, (str, int, float)):
+        if any(n in k for n in needles) and not any(x in k for x in _SPEC_EXCLUDE) \
+                and isinstance(value, (str, int, float)):
             return str(key), str(value)
     return None
 
@@ -167,7 +180,10 @@ def _check_part(ctx: _Ctx, refdes: str, ds: Datasheet) -> None:
     ds_pins = {p.number: p for p in ds.pins if p.number}
 
     # Pin sayısı ve bilinmeyen pinler
-    if ds_pins and len(ds_pins) != len(pins):
+    # Büyük kılıflarda (BGA/FPGA) netlist çoğu kez yalnız bağlı pinleri listeler: pinleri datasheet'te olan
+    # ve sayısı az olan 64 pinden büyük parça uyumsuzluk sayılmaz (fazla/bilinmeyen pin yine bildirilir).
+    subset = all(p in ds_pins for p in pins)
+    if ds_pins and len(ds_pins) != len(pins) and not (subset and len(pins) < len(ds_pins) and len(ds_pins) > 64):
         ctx.add(refdes, "pin_count_mismatch", [],
                 f"Datasheet {len(ds_pins)} pin listeliyor.", f"Netlist'te {len(pins)} pin var.")
     unknown = sorted((p for p in pins if p not in ds_pins), key=natural_key)
@@ -196,8 +212,11 @@ def _check_part(ctx: _Ctx, refdes: str, ds: Datasheet) -> None:
         if kind:
             if net and net in ctx.rails:
                 rail_kind = ctx.rails[net]["type"]
+                # VSS hem ground hem negatif raya; negatif besleme pini (V-, VEE) ground'a da bağlanabilir
+                # (tek beslemeli kullanım). Pozitif besleme pininin ground'da olması ise hatadır.
                 ok = rail_kind == kind or (dsp.name and dsp.name.strip().upper() in _AMBIGUOUS_SUPPLY
-                                           and rail_kind in (GROUND, NEGATIVE))
+                                           and rail_kind in (GROUND, NEGATIVE)) \
+                    or (kind == NEGATIVE and rail_kind == GROUND)
                 if not ok:
                     ctx.add(refdes, "supply_polarity", [tag],
                             f"{label}: {dsp.function or kind}", f"{tag} -> {ctx.rail_desc(net)}")

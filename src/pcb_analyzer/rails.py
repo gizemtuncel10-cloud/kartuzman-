@@ -39,6 +39,7 @@ SOURCE_LABELS = {
     "name_regex": "ad", "net_class": "net sınıfı", "datasheet_pin": "datasheet pini",
     "pintype": "pintype", "ic_count": "entegre sayısı", "user": "kullanıcı", "model": "yapay zekâ",
     "supply_pins_only": "tüm IC pinleri besleme",
+    "filtered_branch": "filtre sonrası yerel besleme",
 }
 
 MAIN = "main"
@@ -121,7 +122,21 @@ def parse_voltage(net_name: str) -> float | None:
     if m:
         value = float(m.group(2))
         return -value if m.group(1) == "-" else value
-    return None
+    # Ad parçalarından: 'VIN_24V' -> 24, 'VREF_2V5' -> 2.5, 'VCC_3V3_IO' -> 3.3, 'P3V3' -> 3.3, 'N5V' -> -5,
+    # 'AVDD_1P8' -> 1.8. Birden çok gerilim geçen adda ('5V_TO_3V3') karar verilmez.
+    found = {v for token in name.split("_") if (v := _token_voltage(token)) is not None}
+    return found.pop() if len(found) == 1 else None
+
+
+_TOKEN_VOLTAGE = re.compile(r"^([PN+-]?)(?:(\d+)[VP](\d+)|(\d+(?:\.\d+)?)V)$", re.IGNORECASE)
+
+
+def _token_voltage(token: str) -> float | None:
+    m = _TOKEN_VOLTAGE.match(token)
+    if not m:
+        return None
+    value = float(f"{m.group(2)}.{m.group(3)}") if m.group(2) else float(m.group(4))
+    return -value if m.group(1).upper() in ("N", "-") else value
 
 
 def default_ground_kind(net_name: str) -> str | None:
@@ -150,6 +165,7 @@ class RailCandidate:
     warning: str | None = None
     pin_evidence: dict[str, list[str]] = field(default_factory=dict)  # tür -> ["U4.4 (V+)"]
     model_note: str | None = None   # yapay zekâ önerisi ve gerekçesi
+    filtered_from: str | None = None  # filtre sonrası yerel besleme: "kaynak ray (seri eleman)"
 
     def to_verified(self, user_changed: bool) -> dict:
         """SPEC 8 ``verified_rails`` kaydı."""
@@ -162,6 +178,8 @@ class RailCandidate:
         }
         if self.model_note:
             record["model_note"] = self.model_note
+        if self.filtered_from:
+            record["filtered_from"] = self.filtered_from
         return record
 
 
@@ -176,6 +194,7 @@ def detect_rails(board: LoadedBoard, patterns: Patterns, ic_threshold: int) -> l
     matcher = RailMatcher.from_patterns(patterns)
     netlist = board.netlist
     candidates: list[RailCandidate] = []
+    branch_nets: set[str] = set()     # yalnız entegre besleme pinlerine giden net'ler (filtre sonrası yerel besleme adayı)
 
     for net in netlist.nets.values():
         ic_pins: list[str] = []
@@ -219,8 +238,10 @@ def detect_rails(board: LoadedBoard, patterns: Patterns, ic_threshold: int) -> l
         over_threshold = len(ic_refs) > ic_threshold
         if over_threshold:
             detected_by.append("ic_count")
-        supply_only = (len(ds_ics) >= 2 and len(pin_evidence) == 1
-                       and len(next(iter(pin_evidence.values()))) == ds_pin_count)
+        all_supply = (len(pin_evidence) == 1 and len(next(iter(pin_evidence.values()))) == ds_pin_count)
+        supply_only = len(ds_ics) >= 2 and all_supply
+        if ds_ics and all_supply:
+            branch_nets.add(net.name)
         if supply_only:
             detected_by.append("supply_pins_only")
         if not detected_by:
@@ -256,8 +277,49 @@ def detect_rails(board: LoadedBoard, patterns: Patterns, ic_threshold: int) -> l
             pin_evidence=pin_evidence,
         ))
 
+    _mark_filtered_branches(board, candidates, branch_nets)
     candidates.sort(key=lambda c: (c.section != MAIN, not c.checked, RAIL_KINDS.index(c.kind), -c.ic_count, c.net))
     return candidates
+
+
+def _is_series_short(comp) -> bool:
+    """İki pinli ferrit / bobin / 0 Ω: DC'de rayı olduğu gibi geçirir."""
+    from .circuit import parse_resistance
+    from .text import norm_token, refdes_prefix
+    if len([p for p in comp.pins if p.net]) != 2:
+        return False
+    t = norm_token(comp.type or "")
+    if t in ("ferrite", "ferritebead", "inductor", "bead") or (not t and refdes_prefix(comp.refdes) in ("FB", "L")):
+        return True
+    return (t == "resistor" or (not t and refdes_prefix(comp.refdes) == "R")) and parse_resistance(comp.value) == 0
+
+
+def _mark_filtered_branches(board: LoadedBoard, candidates: list[RailCandidate], branch_nets: set[str]) -> None:
+    """Ferrit/bobin/0 Ω arkasındaki yerel besleme (MCU'nun VDDA'sı gibi tek entegreli adsız "N$12"): net'te
+    yalnız entegre besleme pinleri varsa ve seri elemanla aynı türde işaretli bir raya bağlıysa işaretli gelir,
+    gerilimi o raydan alınır (``filtered_branch``). Tanınmazsa yanlış "besleme pini raya bağlı değil" çıkar."""
+    nl = board.netlist
+    by_net = {c.net: c for c in candidates}
+    changed = True
+    while changed:                     # zincir: rail -> FB1 -> N$1 -> L2 -> N$2
+        changed = False
+        for c in candidates:
+            if c.checked or c.net not in branch_nets or c.kind not in (POSITIVE, NEGATIVE):
+                continue
+            for refdes, _pin in nl.nets[c.net].members:
+                comp = nl.components[refdes]
+                if not comp.populated or not _is_series_short(comp):
+                    continue
+                other = next((p.net for p in comp.pins if p.net and p.net != c.net), None)
+                src = by_net.get(other)
+                if src is not None and src.checked and src.kind == c.kind:
+                    c.checked, c.section = True, MAIN
+                    c.detected_by.append("filtered_branch")
+                    if c.nominal_voltage is None:
+                        c.nominal_voltage = src.nominal_voltage
+                    c.filtered_from = f"{src.net} ({refdes})"
+                    changed = True
+                    break
 
 
 def _majority(pin_evidence: dict[str, list[str]]) -> str | None:
@@ -275,7 +337,8 @@ def _warning(net_name: str, name_kind, class_kind, pin_evidence: dict[str, list[
         notes.append(f"ad {KIND_LABELS[name_kind].lower()} diyor, net sınıfı {KIND_LABELS[class_kind].lower()}")
     if name_kind:
         for kind, pins in pin_evidence.items():
-            if kind != name_kind:
+            # Negatif besleme pini (V-, VEE) ground'da: tek beslemeli kullanım, çelişki değil.
+            if kind != name_kind and not (name_kind == GROUND and kind == NEGATIVE):
                 notes.append(f"{KIND_LABELS[kind].lower()} pinine bağlı: {', '.join(pins)}")
     elif len(pin_evidence) > 1:
         notes.append("datasheet pinleri farklı türler gösteriyor: " +
