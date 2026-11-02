@@ -459,6 +459,7 @@ Adım adım ilerleyen pencereler:
 7. **Soru-cevap:** kart hakkında serbest soru (bkz. 5 Adım 9).
 
 UI iş parçacıklarında çalışır (arayüz donmaz), tüm ağ çağrıları arka planda.
+- **Arka plan işleri (kullanıcı bildirimi 2026-11-02, "Signal source has been deleted" çökmesi, tür tamamlamada):** sonuçlar işin kendi sinyal nesnesiyle değil, uygulama boyunca yaşayan tek bir aktarıcıyla ana iş parçacığına iletilir; çalışan işler bitene kadar tutulur, pencere kapanırken iptal edilir (`ui/workers.py`). .exe her açılışta ayar klasörüne `baslatma_gunlugu.log` yazar (aşamalar, faulthandler).
 
 Uygulama notları (Aşama 10):
 - Sonuç ekranı: "Dışa aktar…" çıktı dosyalarını seçilen klasöre kopyalar (`.pcb_run` hariç, kaynakla aynı klasör reddedilir); istenirse `merged_best.json` blok başına `merged_blocks/<blok>.json` + `index.json` olarak bölünür (`pipeline/export.py`). Blok dosyasında bloğun parçaları, uyumsuzlukları, rayları, test bilgisi ve ilgili belirsizlikler bulunur; DNP etkisi, bloğun ray dışı net'lerine dokunan DNP parçalarından seçilir.

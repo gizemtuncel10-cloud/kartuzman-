@@ -13,8 +13,11 @@ def main(trace=None) -> int:
     from .config import load_config
     from .ui.main_window import MainWindow
 
+    from .ui.workers import shutdown
+
     app = QApplication(sys.argv)
     app.setApplicationName("PCB Kart Analizi")
+    app.aboutToQuit.connect(shutdown)      # pencere kapanırken süren arka plan işleri iptal edilir
     trace("Qt başlatıldı")
     config = load_config()
     trace("ayarlar okundu")

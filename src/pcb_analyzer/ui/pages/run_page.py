@@ -210,7 +210,7 @@ class RunPage(QWidget):
         self._single = None
 
         def work(_report, token):
-            results = run.run(task.signals.event.emit, token, stop)
+            results = run.run(task.emit_event, token, stop)
             if token.cancelled:
                 return results, None, None
             if stop.cancelled:
@@ -220,15 +220,15 @@ class RunPage(QWidget):
                     self._single = finished[0] if finished else None
                     return {m: results[m] for m in finished}, None, None
                 stopped = [m for m in run.model_ids if m not in finished]
-                task.signals.event.emit({"type": "phase", "message": f"Bitenlerle devam: {', '.join(finished)} "
+                task.emit_event({"type": "phase", "message": f"Bitenlerle devam: {', '.join(finished)} "
                                                                     f"(durdurulan: {', '.join(stopped)})."})
                 run.restrict_models(finished)
                 results = {m: results[m] for m in finished}
-            task.signals.event.emit({"type": "phase", "message": "Çapraz skorlama başladı."})
-            score = ScoringRun(run, results).run(task.signals.event.emit, token)
+            task.emit_event({"type": "phase", "message": "Çapraz skorlama başladı."})
+            score = ScoringRun(run, results).run(task.emit_event, token)
             if token.cancelled:
                 return results, score, None
-            task.signals.event.emit({"type": "phase", "message": "Birleştirme ve kart özeti…"})
+            task.emit_event({"type": "phase", "message": "Birleştirme ve kart özeti…"})
             final = finalize(run, results, score, list(rail_edits), None, token)
             return results, score, final
 
