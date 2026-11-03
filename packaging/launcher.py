@@ -138,8 +138,9 @@ if __name__ == "__main__":
         # bkz. tests/conftest.py) öz-denetimi yanlışlıkla başarısız göstermesin diye Qt temizlenmeden çıkılır.
         import os
         code = self_test()
-        sys.stdout.flush()
-        sys.stderr.flush() if sys.stderr else None
+        for stream in (sys.stdout, sys.stderr):   # konsolsuz .exe'de ikisi de None
+            if stream is not None:
+                stream.flush()
         os._exit(code)
     trace = _start_trace()
     sys.excepthook = _report
