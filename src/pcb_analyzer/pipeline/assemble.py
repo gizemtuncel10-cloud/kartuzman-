@@ -167,6 +167,7 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
             "default_state": model.get("default_state"),
             "datasheet_purpose": ds.purpose if ds else None,
             "datasheet_specs": _prune(ds.specs) if ds else {},
+            "datasheet_notes": _prune(ds.notes) if ds else {},
         })
 
     out_disc = []

@@ -729,6 +729,10 @@
           "datasheet_specs": {
             "type": "object"
           },
+          "datasheet_notes": {
+            "type": "object",
+            "description": "Datasheet'in 1-4 dışındaki bölümleri (ör. test mühendisliği notları) ve pin bölümü ekleri (pin dizilimi, çalışma özeti)."
+          },
           "regulator_analysis": {
             "type": [
               "object",

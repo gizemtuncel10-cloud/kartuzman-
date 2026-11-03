@@ -21,7 +21,7 @@ from .discrepancy import _is_input, _is_nc, parse_voltage_range
 from .loading import LoadedBoard
 from .netlist.classify import CONNECTOR, DISCRETE, IC, PASSIVE, TEST_POINT
 from .rails import GROUND, NEGATIVE, POSITIVE
-from .text import fold, natural_key
+from .text import fold, key_fold, natural_key
 
 MAX_SOLVE_NODES = 80
 DEFAULT_TOLERANCE = 0.05          # direnç/ray toleransı bilinmediğinde ±%5
@@ -65,7 +65,7 @@ def _is_diode(comp) -> bool:
 
 def _spec_value(ds, needles) -> tuple[str, str] | None:
     for key, value in ds.specs.items():
-        k = fold(str(key))
+        k = key_fold(key)
         if any(n in k for n in needles) and isinstance(value, (str, int, float)):
             return str(key), str(value)
     return None

@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..text import fold, norm_token
+from ..text import fold, key_fold, norm_token
 
 NOT_IN_DATASHEET = "datasheet'te bulunmuyor"
 
@@ -41,12 +41,15 @@ class Datasheet:
     pins: list[DatasheetPin] = field(default_factory=list)
     raw: dict = field(default_factory=dict)
     unknown_pin_keys: list[str] = field(default_factory=list)   # tanınmayan pin alanı adları
+    notes: dict = field(default_factory=dict)   # 1-4 dışındaki bölümler (test notları…) ve pin bölümü ekleri
 
     @property
     def part_type(self) -> str | None:
         """'1. TEMEL BİLGİLER' içindeki 'Tip' alanı (ör. 'SPST analog anahtar')."""
         for key, value in self.basic.items():
-            if fold(str(key)).strip() in ("tip", "tipi", "tur", "turu", "type"):
+            words = key_fold(key).split()
+            if words and words[-1] in ("tip", "tipi", "tur", "turu", "type") \
+                    and not {"paket", "package", "montaj", "kilif"} & set(words):
                 return _clean(value)
         return None
 
@@ -71,7 +74,7 @@ class DatasheetIndex:
 
 def _find_key(data: dict, needle: str):
     for key in data:
-        if isinstance(key, str) and needle in fold(key):
+        if isinstance(key, str) and needle in key_fold(key):
             return key
     return None
 
@@ -94,7 +97,7 @@ def _clean(value) -> str | None:
 # ("Görevi", "Pin görevi", "Fonksiyon", "Elektriksel karakteristik", "Bağlantı"...). Sıra önemlidir:
 # "Önemli diğer elektriksel ayrıntılar" önce "details" olarak tanınmalı.
 _PIN_FIELD_WORDS: list[tuple[str, tuple[str, ...]]] = [
-    ("details", ("diger", "ayrinti", "detay", "other", "detail", "not", "note")),
+    ("details", ("diger", "ayrinti", "detay", "other", "detail", "not", "note", "onem")),
     ("number", ("numara", "number", "pin no", "no.", "pin #", "pin_no", "pinno", "ball")),
     ("name", ("adi", "ad ", "isim", "name", "sinyal", "signal", "etiket", "label")),
     ("electrical", ("elektrik", "electrical", "karakteristik", "characteristic", "seviye", "level")),
@@ -108,7 +111,7 @@ _PIN_FIELD_EXACT = {"pin": "number", "no": "number", "#": "number", "ad": "name"
 
 def pin_field(key: str) -> str | None:
     """Pin kaydındaki bir anahtarın hangi alana karşılık geldiği (yoksa ``None``)."""
-    k = " ".join(fold(str(key)).replace("_", " ").split())
+    k = key_fold(key)
     if k in _PIN_FIELD_EXACT:
         return _PIN_FIELD_EXACT[k]
     padded = k + " "
@@ -169,6 +172,19 @@ def parse_datasheet(data: dict, path: Path) -> Datasheet:
     basic = basic if isinstance(basic, dict) else {}
     specs = _get(data, SECTION_SPECS)
     pins_raw = _get(data, SECTION_PINS)
+    notes: dict = {}
+    if isinstance(pins_raw, dict):
+        # Pin bölümü nesne olabilir: {"pin_dizilimi": "...", "pinler": [...], "pin_calisma_ozeti": {...}}
+        list_key = next((k for k, v in pins_raw.items()
+                         if isinstance(v, list) and any(isinstance(x, dict) for x in v)), None)
+        extras = {k: v for k, v in pins_raw.items() if k != list_key}
+        if extras:
+            notes["pin_notes"] = extras
+        pins_raw = pins_raw.get(list_key) if list_key is not None else None
+    main_keys = {_find_key(data, s) for s in (SECTION_BASIC, SECTION_PURPOSE, SECTION_SPECS, SECTION_PINS)}
+    for key, value in data.items():
+        if key not in main_keys and "kaynak" not in key_fold(key):
+            notes[key] = value
     pins = []
     unknown: set[str] = set()
     for p in pins_raw if isinstance(pins_raw, list) else []:
@@ -195,7 +211,7 @@ def parse_datasheet(data: dict, path: Path) -> Datasheet:
             ))
     return Datasheet(
         path=path,
-        mpn=_clean(_get(basic, "parca numarasi")),
+        mpn=_clean(_get(basic, "parca numarasi") or _get(basic, "mpn")),
         file_stem=path.stem,
         basic=basic,
         purpose=_get(data, SECTION_PURPOSE),
@@ -203,6 +219,7 @@ def parse_datasheet(data: dict, path: Path) -> Datasheet:
         pins=pins,
         raw=data,
         unknown_pin_keys=sorted(unknown),
+        notes=notes,
     )
 
 

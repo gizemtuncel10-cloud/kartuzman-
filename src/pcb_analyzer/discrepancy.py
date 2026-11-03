@@ -26,7 +26,7 @@ from .datasheets.loader import Datasheet, DatasheetPin
 from .loading import LoadedBoard
 from .netlist.classify import IC, PASSIVE, TEST_POINT
 from .rails import GROUND, NEGATIVE, POSITIVE, RailMatcher
-from .text import fold, natural_key
+from .text import fold, key_fold, natural_key
 
 KIND_LABELS = {
     "supply_polarity": "Besleme polaritesi",
@@ -123,8 +123,11 @@ def _is_nc(pin: DatasheetPin) -> bool:
     says_unconnected = any(t in text for t in _NC_TEXT)
     if any(t in text for t in _NORMALLY_CLOSED_TEXT) and not says_unconnected:
         return False
-    if pin.name and fold(pin.name).strip() in _NC_NAMES:
-        return True
+    if pin.name:
+        name = fold(pin.name).strip()
+        # "N.C. (No Connect)" -> "n.c."
+        if name in _NC_NAMES or name.split("(")[0].strip() in _NC_NAMES or any(t in name for t in _NC_TEXT):
+            return True
     return says_unconnected
 
 
@@ -167,7 +170,7 @@ _SPEC_EXCLUDE = ("geri besleme", "feedback", "akim", "current", "reddi", "reject
 
 def _spec(ds: Datasheet, *needles: str) -> tuple[str, str] | None:
     for key, value in ds.specs.items():
-        k = fold(str(key))
+        k = key_fold(key)
         if any(n in k for n in needles) and not any(x in k for x in _SPEC_EXCLUDE) \
                 and isinstance(value, (str, int, float)):
             return str(key), str(value)
@@ -254,7 +257,7 @@ def _check_type(ctx: _Ctx, refdes: str, ds: Datasheet) -> None:
     if n_ch and d_ch and not (n_ch & d_ch):
         notes.append((f"kanal sayısı {'/'.join(map(str, sorted(d_ch)))}", f"kanal sayısı {'/'.join(map(str, sorted(n_ch)))}"))
     for ds_claim, nl_claim in notes:
-        tip = ds.basic.get(next((k for k in ds.basic if "tip" in fold(str(k))), ""), "") or ""
+        tip = ds.part_type or ""
         ctx.add(refdes, "type_mismatch", [], f"Datasheet: {ds_claim} ({tip})".strip(),
                 f"Netlist açıklaması '{desc}': {nl_claim}")
 

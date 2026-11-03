@@ -14,6 +14,12 @@ def fold(text: str) -> str:
     return stripped.lower().replace("ı", "i")
 
 
+def key_fold(text: str) -> str:
+    """JSON anahtarı karşılaştırması: fold + alt çizgi/tire boşluk sayılır.
+    '4_PINLER_VE_PIN_FONKSIYONLARI' ve '4. PINLER VE PIN FONKSİYONLARI' -> '4 pinler ve pin fonksiyonlari'."""
+    return " ".join(re.sub(r"[_\-.]+", " ", fold(str(text))).split())
+
+
 def norm_token(text: str) -> str:
     """Yalnızca harf ve rakam: 'Ferrite-Bead' ve 'FerriteBead' -> 'ferritebead'."""
     return _NON_ALNUM.sub("", fold(text))

@@ -56,6 +56,7 @@ def compact_datasheet(ds: Datasheet, only_pins: set[str] | None = None) -> dict:
         "purpose": ds.purpose,
         "specs": ds.specs,
         "pins": pins,
+        "notes": ds.notes,
     })
     if len(selected) < len(ds.pins):
         out["omitted_pins"] = f"{len(ds.pins) - len(selected)} pin kartta bağlı olmadığı için gönderilmedi"

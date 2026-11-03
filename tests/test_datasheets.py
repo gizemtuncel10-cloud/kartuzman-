@@ -143,3 +143,55 @@ def test_pin_number_forms():
     assert pin_numbers("4-6") == ["4", "5", "6"]
     assert pin_numbers("A1") == ["A1"]
     assert pin_numbers("9 ve 10") == ["9", "10"]
+
+
+# --- Alt çizgili bölüm adları, nesne içinde pin listesi, ek bölümler (kullanıcının datasheet biçimi) ---
+
+UNDERSCORE_DS = {
+    "1_TEMEL_BILGILER": {
+        "uretici": "SENTETIK", "parca_numarasi_MPN": "SYNSW9-T1-E3",
+        "komponent_tipi": "Analog anahtar (SPDT)",
+        "kisa_ve_anlasilir_tanim": "Tek kutuplu çift konumlu (SPDT) anahtar.",
+    },
+    "2_NE_ISE_YARAR": {"genel_calisma_prensibi": "COM ucunu NO veya NC ucuna bağlar."},
+    "3_TEKNIK_OZELLIKLER": {
+        "paket_ve_fiziksel_ozellikler": {"paket_tipi": "SOT-23-8", "pin_sayisi": 8},
+        "besleme_gerilimi": {"tekli_besleme": {"minimum": "7 V", "maksimum": "36 V"}},
+    },
+    "4_PINLER_VE_PIN_FONKSIYONLARI": {
+        "pin_dizilimi": "üstten görünüş",
+        "pinler": [
+            {"pin_numarasi": 1, "pin_adi": "COM", "gorevi": "Ortak uç",
+             "elektriksel_karakteristigi": "Analog G/Ç", "baglanti_sekli": "Sinyal hattına",
+             "onemli_elektriksel_ayrintilar": "RON var", "onemi": "Çok yüksek"},
+            {"pin_numarasi": 2, "pin_adi": "NC", "gorevi": "Normally Closed uç"},
+            {"pin_numarasi": 5, "pin_adi": "N.C. (No Connect)", "gorevi": "Kullanılmayan pin"},
+        ],
+        "pin_calisma_ozeti": {"IN_LOW": {"COM_NC": "ON"}},
+    },
+    "TEST_MUHENDISLIGI_ACISINDAN_ONEMLI_NOTLAR": {"1_besleme_kontrolu": "V+ ve GND ölçülmeli."},
+}
+
+
+def test_underscore_format_is_read(tmp_path):
+    ds = parse_datasheet(UNDERSCORE_DS, tmp_path / "SYNSW9.json")
+    assert ds.mpn == "SYNSW9-T1-E3"
+    assert ds.part_type == "Analog anahtar (SPDT)"
+    assert ds.purpose == {"genel_calisma_prensibi": "COM ucunu NO veya NC ucuna bağlar."}
+    assert "paket_ve_fiziksel_ozellikler" in ds.specs
+    p1 = ds.pins[0]
+    assert (p1.number, p1.name, p1.function, p1.electrical, p1.connection) == \
+        ("1", "COM", "Ortak uç", "Analog G/Ç", "Sinyal hattına")
+    assert p1.details == "RON var; Çok yüksek"
+    assert [p.number for p in ds.pins] == ["1", "2", "5"]
+    assert ds.notes["pin_notes"]["pin_dizilimi"] == "üstten görünüş"
+    assert "TEST_MUHENDISLIGI_ACISINDAN_ONEMLI_NOTLAR" in ds.notes
+    assert not ds.unknown_pin_keys
+
+
+def test_underscore_format_nc_pins(tmp_path):
+    from pcb_analyzer.discrepancy import _is_nc
+    ds = parse_datasheet(UNDERSCORE_DS, tmp_path / "SYNSW9.json")
+    by = {p.number: p for p in ds.pins}
+    assert not _is_nc(by["2"])      # Normally Closed
+    assert _is_nc(by["5"])          # N.C. (No Connect)
