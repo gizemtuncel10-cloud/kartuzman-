@@ -160,4 +160,7 @@ def test_detailed_fields_in_board_info(tmp_path):
     assert pin8["expected_connection"].startswith("V+") and pin8["datasheet_name"] == "V+"
     assert u3["operating_limits"][0]["pins"] == ["U3.8"]
     r1 = next(c for c in doc["components"] if c["refdes"] == "R1")
-    assert r1["circuit_analysis"] == [] and r1["datasheet_specs"] == {} and r1["pins"][0]["check_status"] is None
+    assert r1["circuit_analysis"] == [] and r1["datasheet_specs"] == {}
+    # Pasiflerde pin kaydı yalnız bağlantı (kullanıcı kararı 2026-11-03).
+    assert all(set(p) == {"pin", "net", "pintype", "board_connection"} for p in r1["pins"])
+    assert r1["pins"][0]["board_connection"]

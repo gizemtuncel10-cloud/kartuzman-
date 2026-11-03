@@ -453,10 +453,7 @@
               "type": "object",
               "required": [
                 "pin",
-                "net",
-                "effective_function",
-                "function_source",
-                "discrepancy_id"
+                "net"
               ],
               "properties": {
                 "pin": {
@@ -550,7 +547,8 @@
                   ]
                 }
               },
-              "additionalProperties": true
+              "additionalProperties": true,
+              "description": "Pasif parçalarda yalnız pin, net, pintype, board_connection yazılır."
             }
           },
           "key_specs": {

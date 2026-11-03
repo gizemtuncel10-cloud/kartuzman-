@@ -19,7 +19,7 @@ from ..dc_analysis import analysis_for
 from ..payload import _prune, code_analysis
 from ..discrepancy import Discrepancy
 from ..loading import LoadedBoard
-from ..netlist.classify import IC, TEST_POINT
+from ..netlist.classify import IC, PASSIVE, TEST_POINT
 from ..text import fold, natural_key, refdes_prefix
 from .test_plan import build_test_plan
 
@@ -121,7 +121,14 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
         model = comp_resp.get(refdes, {})
         checks = {str(c["pin"]): c for c in model.get("pin_checks", [])}
         pins = []
+        passive = board.category(refdes) == PASSIVE
         for p in comp.pins:
+            if passive:
+                # Pasiflerde yalnız bağlantı (kullanıcı kararı 2026-11-03): datasheet/model pin alanları hep boştu.
+                pins.append({"pin": p.pin, "net": p.net, "pintype": p.pintype,
+                             "board_connection": board_connection(board, refdes, p.pin, rail_map)
+                             if comp.populated else None})
+                continue
             dsp = ds_pins.get(p.pin)
             mp = pin_resp.get((refdes, p.pin))
             chk = checks.get(p.pin)
