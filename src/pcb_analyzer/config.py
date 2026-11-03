@@ -62,6 +62,7 @@ class Thresholds:
     bias_min_blocks: int = 4               # bundan az blokta düzeltme uygulanmaz (ortalama kararsız)
     judge_ratio: float = 0.70              # nihai skor = oran*hakem + (1-oran)*kod
     chars_per_token: float = 3.0           # muhafazakâr token tahmini
+    output_token_factor: float = 1.0       # model cevabı tahminden bu kadar uzun (üretimde kendiliğinden ölçülür)
     max_correction_rounds: int = 3         # şemaya uymayan çıktı için düzeltme turu
     failed_block_retry_passes: int = 2     # model bitince başarısız blokları kendiliğinden yeniden deneme turu
     failed_block_retry_wait_s: float = 20.0  # ilk yeniden deneme turundan önce bekleme (sonrakiler 3 katı)

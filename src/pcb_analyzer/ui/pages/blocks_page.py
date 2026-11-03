@@ -383,7 +383,10 @@ class BlocksPage(QWidget):
             return 0
         model = next(m for m in self.config.models if m.display_name == limiter)
         self.smallest_window.setText(f"{limiter} ({_fmt(model.context_window)} token × {model.input_budget_ratio:g})")
-        self.block_budget.setText(f"{_fmt(budget)} token")
+        from ...output_estimate import output_budget
+        factor = self.config.thresholds.output_token_factor
+        self.block_budget.setText(f"{_fmt(budget)} token girdi; cevap ≤ {_fmt(output_budget(self.config))} token"
+                                  + (f" (ölçülen katsayı {factor:g})" if factor > 1 else ""))
         return budget
 
     def start_split(self) -> None:
@@ -408,6 +411,8 @@ class BlocksPage(QWidget):
             self.info.setText("Ayarlarda en az bir model etkin olmalı.")
             return
         t = self.config.thresholds
+        from ...output_estimate import output_budget
+        out_budget = output_budget(self.config)
         self.recompute.setEnabled(False)
         self.info.setText("Bloklar hesaplanıyor…")
         patterns = self.config.patterns
@@ -416,7 +421,8 @@ class BlocksPage(QWidget):
             found = find_discrepancies(board, rails, patterns)
             result = split_blocks(board, rails, budget, t.chars_per_token, t.block_max_ics,
                                   t.block_min_components, discrepancies=found,
-                                  hub_min_nets=t.hub_min_nets, hub_min_ics=t.hub_min_ics)
+                                  hub_min_nets=t.hub_min_nets, hub_min_ics=t.hub_min_ics,
+                                  output_budget=out_budget, output_factor=t.output_token_factor)
             return result, found
 
         task = BackgroundTask(work)

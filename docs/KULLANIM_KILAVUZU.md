@@ -167,6 +167,7 @@ Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hes
 **Yeni blok türleri:**
 - **Konnektörler arası hatlar:** entegreye gitmeyen, bir konnektörden başka konnektöre giden hatlar (doğrudan veya seri direnç, ESD diyotu, filtre üzerinden). Bu pasifler ve yalnız bu hatları taşıyan konnektörler bu bloktadır.
 - **Merkez ↔ konnektör hatları:** FPGA/işlemci gibi merkez entegreden bir konnektöre giden hatlar (konnektör + aradaki seri/ESD pasifleri), konnektör başına ayrı blok ("U1 ↔ J5 hatları").
+- **Çıktı sınırı:** bloklar yalnız girdiye değil, modelin bir cevapta yazabileceği metne de sığacak şekilde bölünür (en küçük modelin maks. çıktı token'ı × 0,7). Model cevapları tahminden uzun çıkarsa analizden sonra Ayarlar → Eşikler'deki **Çıktı tahmin katsayısı** kendiliğinden büyür ve bir sonraki blok ayırmada bloklar küçülür. Bütçe kutusunda "cevap ≤ … token" olarak görünür.
 - **Entegre sayısı sınırı yoktur** (Ayarlar → Eşikler'de "Sınırsız"); bloklar yalnız modelin token bütçesine sığmazsa bölünür. Eski ayardaki 6 değeri kendiliğinden sınırsıza çevrilir.
 
 **Bağlam kopmasın diye:** Her bloğun model girdisinde, arayüz net'lerinin blok dışında ulaştığı entegre/konnektör pinleri datasheet pin adlarıyla (`interface_pins`, ör. `U1.A5 (IO_L1P)`) ve konnektörden konnektöre hatlar (`connector_links`) da bulunur. Model bloğu analiz ederken sinyalin nereden gelip nereye gittiğini bilir.

@@ -75,7 +75,7 @@ def test_block_budget_uses_smallest_enabled_window(window):
     window.config.model("model2").context_window = 64_000
     window.config.model("model2").input_budget_ratio = 0.5
     window.blocks_page.refresh_budget()
-    assert window.blocks_page.block_budget.text() == "29.000 token"   # 32.000 - istem payı
+    assert window.blocks_page.block_budget.text().startswith("29.000 token girdi; cevap ≤ ")   # 32.000 - istem payı
 
 
 def _wait_for_tasks(app):

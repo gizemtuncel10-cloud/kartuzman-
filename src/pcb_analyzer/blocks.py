@@ -38,6 +38,7 @@ from .netlist.classify import CONNECTOR, DISCRETE, IC, TEST_POINT
 from .payload import block_payload, compact_datasheet, component_entry, connected_pins
 from .rails import GROUND
 from .text import natural_key
+from .output_estimate import main_output_tokens
 from .tokens import estimate_tokens
 
 POWER = "power"
@@ -66,6 +67,7 @@ class Block:
     interfaces: dict = field(default_factory=lambda: {"inputs": [], "outputs": [], "control": [], "unknown": []})
     ics: list[str] = field(default_factory=list)
     est_tokens: int = 0
+    est_output_tokens: int | None = None   # tahmini cevap boyu (çıktı bütçesi verildiyse)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -76,6 +78,8 @@ class BlockResult:
     budget: int
     notes: list[str] = field(default_factory=list)
     hubs: list[str] = field(default_factory=list)
+    output_budget: int = 0                 # blok cevabı için çıktı bütçesi (0: kontrol edilmedi)
+    output_factor: float = 1.0
 
     def over_budget(self) -> list[Block]:
         return [b for b in self.blocks if b.est_tokens > self.budget]
@@ -84,7 +88,8 @@ class BlockResult:
 class _Splitter:
     def __init__(self, board: LoadedBoard, rail_types: dict[str, str], budget: int,
                  chars_per_token: float, max_ics: int, min_components: int,
-                 hub_min_nets: int = 24, hub_min_ics: int = 3) -> None:
+                 hub_min_nets: int = 24, hub_min_ics: int = 3, output_budget: int = 0,
+                 output_factor: float = 1.0, disc_refs: dict[str, int] | None = None) -> None:
         self.board = board
         self.rail_types = rail_types
         self.rail_nets = set(rail_types)
@@ -116,9 +121,24 @@ class _Splitter:
         # Bölme sırasındaki tahmin bloğun tam girdisinden (arayüz pinleri, kod çözümlemesi, DC gerilimleri…)
         # küçüktür; tam girdi bütçeyi aşarsa split_blocks bu katsayıyı büyütüp yeniden böler.
         self.factor = 1.0
+        # Çıktı sınırı: bloğun cevabı (entegre yorumları, pin kontrolleri, kararlar) en küçük modelin çıktı
+        # sınırına sığmalı. Maliyet girdi ve çıktı tahmininin büyüğüdür (çıktı girdi bütçesine ölçeklenir).
+        self.output_budget = output_budget
+        self.output_factor = output_factor
+        self.disc_refs = disc_refs or {}
 
     # --- maliyet ---
+    def output_cost(self, refs) -> int:
+        n_disc = sum(self.disc_refs.get(r, 0) for r in refs)
+        return main_output_tokens(self.board, refs, n_disc, self.output_factor)
+
     def cost(self, refs) -> int:
+        cost = self.input_cost(refs)
+        if self.output_budget:
+            cost = max(cost, int(self.output_cost(refs) * self.budget / self.output_budget))
+        return cost
+
+    def input_cost(self, refs) -> int:
         seen, total = set(), 0
         for r in refs:
             total += self._comp_cost[r]
@@ -414,21 +434,25 @@ def _pack(splitter: _Splitter, refs: list[str]) -> list[list[str]]:
 
 def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, chars_per_token: float = 3.0,
                  max_ics: int = 0, min_components: int = 3, discrepancies: list | None = None,
-                 hub_min_nets: int = 24, hub_min_ics: int = 3) -> BlockResult:
+                 hub_min_nets: int = 24, hub_min_ics: int = 3, output_budget: int = 0,
+                 output_factor: float = 1.0) -> BlockResult:
     """``discrepancies`` (Aşama 5) verilirse her kaydın ``block_id`` alanı doldurulur ve
     bloğun token tahmini kendi uyumsuzluklarını da içerir."""
     rail_types = {r["net"]: r["type"] for r in verified_rails}
+    disc_refs: dict[str, int] = {}
+    for d in discrepancies or []:
+        disc_refs[d.refdes] = disc_refs.get(d.refdes, 0) + 1
     factor, result = 1.0, None
     for _round in range(4):
         splitter = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components,
-                             hub_min_nets, hub_min_ics)
+                             hub_min_nets, hub_min_ics, output_budget, output_factor, disc_refs)
         splitter.factor = factor
         result = _split_once(board, verified_rails, splitter, budget, chars_per_token, discrepancies)
         # Tam girdisi bütçeyi aşan, bölünebilir (çok parçalı) blok varsa tahmin katsayısını büyütüp yeniden böl.
         over = [b for b in result.blocks if b.est_tokens > budget and len(b.components) > 1]
         if not over:
             break
-        ratios = [b.est_tokens / max(1, splitter.cost(b.components) / factor) for b in over]
+        ratios = [b.est_tokens / max(1, splitter.input_cost(b.components) / factor) for b in over]
         new_factor = max(ratios) * 1.05
         if new_factor <= factor * 1.01:
             break
@@ -436,6 +460,17 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
     if factor > 1.0:
         result.notes.append(f"Blokların tam girdisi bölme tahmininden büyük çıktı; bölme {factor:.2f} katsayıyla "
                             "yeniden yapıldı.")
+    if output_budget:
+        result.output_budget, result.output_factor = output_budget, output_factor
+        for b in result.blocks:
+            b.est_output_tokens = main_output_tokens(board, b.components, sum(disc_refs.get(r, 0) for r in b.components),
+                                                     output_factor)
+            if b.est_output_tokens > output_budget and len(b.components) > 1:
+                b.warnings.append(f"Tahmini cevap {b.est_output_tokens} token, çıktı bütçesi {output_budget}; "
+                                  "cevap parçalara bölünerek alınır.")
+        result.notes.append(f"Bloklar çıktı sınırına göre de bölündü: blok cevabı en fazla ~{output_budget} token"
+                            + (f" (model cevapları tahminden {output_factor:g} kat uzun ölçüldü)" if output_factor > 1 else "")
+                            + ".")
     return result
 
 
@@ -516,9 +551,13 @@ def apply_block_edits(board: LoadedBoard, verified_rails: list[dict], result: Bl
     düzenleme reddedilir. (yeni sonuç, uygulananlar, [(reddedilen, gerekçe)])."""
     budget = result.budget
     rail_types = {r["net"]: r["type"] for r in verified_rails}
-    sp = _Splitter(board, rail_types, budget, chars_per_token, 0, 3)
+    disc_refs: dict[str, int] = {}
+    for d in discrepancies or []:
+        disc_refs[d.refdes] = disc_refs.get(d.refdes, 0) + 1
+    sp = _Splitter(board, rail_types, budget, chars_per_token, 0, 3, output_budget=result.output_budget,
+                   output_factor=result.output_factor, disc_refs=disc_refs)
     # Bütçe kontrolü bloğun tam girdisine göre: mevcut blokların tam tahmini / bölme tahmini oranı.
-    ratios = [b.est_tokens / max(1, sp.cost(b.components)) for b in result.blocks if b.est_tokens]
+    ratios = [b.est_tokens / max(1, sp.input_cost(b.components)) for b in result.blocks if b.est_tokens]
     sp.factor = max(1.0, max(ratios, default=1.0))
     groups = [{"kind": b.kind, "refs": list(b.components), "name": b.name} for b in result.blocks]
     applied, rejected = [], []
@@ -598,8 +637,9 @@ def apply_block_edits(board: LoadedBoard, verified_rails: list[dict], result: Bl
             applied.append(edit)
     final = [(g["kind"], sorted(g["refs"], key=natural_key), g["name"]) for g in groups]
     notes = list(result.notes) + [f"Düzenleme: {describe_edit(e)}" for e in applied]
-    return (_assemble(board, verified_rails, sp, final, budget, chars_per_token, discrepancies, notes, result.hubs),
-            applied, rejected)
+    edited = _assemble(board, verified_rails, sp, final, budget, chars_per_token, discrepancies, notes, result.hubs)
+    edited.output_budget, edited.output_factor = result.output_budget, result.output_factor
+    return edited, applied, rejected
 
 
 def _interfaces(board: LoadedBoard, blocks: list[Block], block_of: dict[str, str], sp: _Splitter) -> None:

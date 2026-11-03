@@ -31,6 +31,9 @@ from ..llm.prompts import (
 from ..loading import LoadedBoard
 from ..netlist.classify import CONNECTOR, DISCRETE, IC, PASSIVE, TEST_POINT
 from ..payload import assign_dnp, block_payload, dnp_entry
+from ..output_estimate import (
+    OUTPUT_SAFETY, TOKENS_PER_COMPONENT, clamp_factor, main_output_tokens,
+)
 from ..tokens import TokenCalibrator, estimate_tokens
 from .block_schema import (
     SUMMARY_SCHEMA, BlockContext, check_block_response, check_component_batch, repair_block_response,
@@ -38,13 +41,6 @@ from .block_schema import (
 )
 
 MAX_CONTINUATIONS = 2
-TOKENS_PER_COMPONENT = 120          # bir bileşen yorumunun tahmini çıktı boyu
-BASE_OUTPUT_TOKENS = 1_500          # blok alanları + test bilgisi
-TOKENS_PER_DISCREPANCY = 200
-TOKENS_PER_PIN_CHECK = 45           # datasheet'li entegrede pin başına değerlendirme
-TOKENS_PER_IC_LIMITS = 250          # çalışma sınırları (giriş/besleme aralıkları)
-MAX_PIN_CHECKS = 32                 # büyük entegrelerde değerlendirilen en fazla pin
-OUTPUT_SAFETY = 0.7                 # çıktı limitinin bu oranı aşılmasın
 
 Event = Callable[[dict], None]
 
@@ -281,6 +277,7 @@ class ProductionRun:
             if d.block_id:
                 self.disc_by_block.setdefault(d.block_id, []).append(d)
         self.stats = {m: ModelStats() for m in self.model_ids}
+        self.output_ratios: list[float] = []     # gerçek çıktı / tahmin (ana çağrılar)
         nl = self.board.netlist
         self._board_refdes = set(nl.components)
         self._board_nets = set(nl.nets)
@@ -313,6 +310,27 @@ class ProductionRun:
         parts = self.block_input_parts(model, block)
         return _digest(parts), parts
 
+    def _observe_output(self, block, required: list[str], rec: dict) -> None:
+        """Modelin ana çağrıda gerçekte yazdığı token sayısını tahminle karşılaştırır (düzeltme turu olmadan
+        bitenler; devam turları dahil). Oran blok ayırmadaki çıktı tahminini düzeltmekte kullanılır."""
+        if rec.get("corrections") or not required:
+            return
+        used = rec.get("completion_tokens") or sum(len(r or "") for r in rec.get("raw", [])) / max(
+            1.0, self.config.thresholds.chars_per_token)
+        cat = self.board.category
+        passives = [r for r in required if cat(r) == PASSIVE]
+        expected = (main_output_tokens(self.board, required, len(self.disc_by_block.get(block.block_id, [])))
+                    + TOKENS_PER_COMPONENT * len(passives))
+        if used and expected:
+            with self._lock:
+                self.output_ratios.append(used / expected)
+
+    def calibrated_output_factor(self) -> float | None:
+        """Bu çalıştırmada ölçülen çıktı oranı (en uzun yazılan blok esas alınır); ölçüm yoksa None."""
+        if not self.output_ratios:
+            return None
+        return clamp_factor(max(self.output_ratios) * 1.1)
+
     def plan_components(self, block, max_output_tokens: int,
                         split_all: bool = False) -> tuple[list[str], list[str], list[list[str]]]:
         """(zorunlu, isteğe bağlı, ayrı gruplarda istenecek parçalar). ``split_all``: ana çağrıda hiç parça
@@ -326,19 +344,13 @@ class ProductionRun:
             return [], [], [[r] for r in main] + [passives[i:i + size] for i in range(0, len(passives), size)]
         n_disc = len(self.disc_by_block.get(block.block_id, []))
         budget = int(max_output_tokens * OUTPUT_SAFETY)
-        estimate = (BASE_OUTPUT_TOKENS + sum(self._component_output_tokens(r) for r in main + passives)
-                    + TOKENS_PER_DISCREPANCY * n_disc)
+        factor = max(1.0, self.config.thresholds.output_token_factor)
+        estimate = (main_output_tokens(self.board, main, n_disc, factor)
+                    + int(TOKENS_PER_COMPONENT * factor) * len(passives))
         if estimate <= budget:
             return main + passives, optional, []
-        size = max(5, int(budget * 0.85 / TOKENS_PER_COMPONENT))
+        size = max(5, int(budget * 0.85 / (TOKENS_PER_COMPONENT * factor)))
         return main, optional, [passives[i:i + size] for i in range(0, len(passives), size)]
-
-    def _component_output_tokens(self, refdes: str) -> int:
-        """Datasheet'li entegrede pin değerlendirmesi ve çalışma sınırları da yazılır."""
-        if self.board.category(refdes) != IC or self.board.datasheet_for(refdes) is None:
-            return TOKENS_PER_COMPONENT
-        pins = sum(1 for p in self.board.netlist.components[refdes].pins if p.net)
-        return TOKENS_PER_COMPONENT + TOKENS_PER_IC_LIMITS + TOKENS_PER_PIN_CHECK * min(pins, MAX_PIN_CHECKS)
 
     def _pin_checks_possible(self, refdes: str) -> bool:
         """Datasheet'li entegre ve datasheet ile kart en az bir pin numarasında örtüşüyor (yoksa model
@@ -384,6 +396,12 @@ class ProductionRun:
             futures = {m.model_id: pool.submit(self._run_model, m, emit, _Either(token, stop)) for m in self.models}
             for model_id, fut in futures.items():
                 results[model_id] = fut.result()
+        factor = self.calibrated_output_factor()
+        th = self.config.thresholds
+        if factor is not None and factor > th.output_token_factor:
+            emit({"type": "log", "message": f"Model cevapları tahminden ~{factor:g} kat uzun; sonraki blok ayırmada "
+                                            "bloklar buna göre küçültülür (ayar: çıktı tahmin katsayısı)."})
+            th.output_token_factor = factor
         return results
 
     def _run_model(self, model: ModelConfig, emit: Event, token) -> dict:
@@ -544,6 +562,7 @@ class ProductionRun:
                                      calibrator, None, on_call, token,
                                      repair=lambda o: repair_block_response(o, ctx))
             merge(rec)
+            self._observe_output(block, required, rec)
             for refs in batches:
                 bctx = self.context(block, refs)
                 msgs = component_batch_messages(payload, self.rails, refs)

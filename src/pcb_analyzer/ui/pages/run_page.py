@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ...config import AppConfig
+from ...config import AppConfig, save_config
 from ...llm import make_client, usable_models
 from ...pipeline.finalize import finalize
 from ...pipeline.judge import ScoringRun
@@ -305,6 +305,10 @@ class RunPage(QWidget):
 
     def _finish_common(self) -> None:
         self._task = None
+        try:
+            save_config(self.config)          # üretimde ölçülen çıktı tahmin katsayısı saklansın
+        except OSError:
+            pass
         self.cancel_button.setEnabled(False)
         self.finish_button.setEnabled(False)
         self.refresh_models()
