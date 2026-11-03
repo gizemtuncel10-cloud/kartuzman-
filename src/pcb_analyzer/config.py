@@ -55,6 +55,7 @@ class Thresholds:
     rail_ic_count: int = 3                 # regex dışı net için entegre eşiği
     block_max_ics: int = 0                 # bir blokta en fazla entegre (0 = sınır yok, yalnız token bütçesi)
     block_min_components: int = 3          # entegresiz ve bundan küçük küme komşuya katılır
+    local_rail_max: int = 3                # yerel ray en fazla bu kadar entegre/ayrık parçayı besler (0: kapalı)
     hub_min_nets: int = 24                 # merkez entegre (FPGA/işlemci): en az bu kadar sinyal net'i…
     hub_min_ics: int = 3                   # …ve en az bu kadar başka entegreye bağlantı
     dispute_score_diff: float = 3.0        # iki hakem farkı bu eşiği aşarsa tartışmalı

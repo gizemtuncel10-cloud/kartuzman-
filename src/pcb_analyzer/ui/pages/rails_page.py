@@ -19,11 +19,14 @@ from .. import theme
 from ..widgets import PageHeader
 from ..workers import BackgroundTask
 
-COL_CHECK, COL_NET, COL_ICS, COL_PINS, COL_KIND, COL_GROUND, COL_VOLT, COL_SOURCE, COL_WARN = range(9)
+COL_CHECK, COL_NET, COL_ICS, COL_PINS, COL_KIND, COL_GROUND, COL_VOLT, COL_LINK, COL_SOURCE, COL_WARN = range(10)
 RAIL_COLUMNS = [
     "Onay", "Net adı", "Entegre", "Bağlı IC pinleri", "Tür", "Ground türü",
-    "Gerilim (V)", "Tespit kaynağı", "Uyarı / model notu",
+    "Gerilim (V)", "Bloklarda bağlantı", "Tespit kaynağı", "Uyarı / model notu",
 ]
+LINK_TOOLTIP = ("İşaretliyse bu ray blok ayırmada bağlantı sayılır: rayı üreten devre (regülatör, ferrit, yük "
+                "anahtarı) ile beslediği parçalar aynı blokta kalır. Ortak raylar (GND, birçok parçayı besleyen, "
+                "kart dışından gelen) işaretsiz olmalı, yoksa kart tek bloğa yapışır.")
 WARNING_MARK = "⚠ "
 
 
@@ -69,6 +72,7 @@ class RailTable(QTableWidget):
         self.setWordWrap(True)
         self._rows: list[RailCandidate] = []
         self._loading = False
+        self._link_info: dict = {}
         self.itemChanged.connect(self._on_item_changed)
 
     def set_candidates(self, candidates: list[RailCandidate]) -> None:
@@ -138,6 +142,11 @@ class RailTable(QTableWidget):
         volt.setToolTip("Boş bırakılabilir. Ondalık için nokta veya virgül kullanın.")
         self.setItem(row, COL_VOLT, volt)
 
+        link = QTableWidgetItem()
+        link.setFlags((link.flags() | Qt.ItemIsUserCheckable) & ~Qt.ItemIsEditable)
+        self.setItem(row, COL_LINK, link)
+        self._show_link(row, cand)
+
         sources = ", ".join(SOURCE_LABELS.get(s, s) for s in cand.detected_by)
         self.setItem(row, COL_SOURCE, _ro_item(sources))
         lines = ([WARNING_MARK + cand.warning] if cand.warning else []) + ([cand.model_note] if cand.model_note else [])
@@ -145,6 +154,31 @@ class RailTable(QTableWidget):
         if cand.warning:
             warn.setForeground(theme.qcolor("danger"))
         self.setItem(row, COL_WARN, warn)
+
+    def set_link_info(self, info: dict) -> None:
+        """Koddaki yerel ray önerisi (local_rails.analyse_local_rails): kullanıcı seçmediyse kutu buna göre."""
+        self._link_info = info
+        self._loading = True
+        for row, cand in enumerate(self._rows):
+            self._show_link(row, cand)
+        self._loading = False
+
+    def _show_link(self, row: int, cand: RailCandidate) -> None:
+        item = self.item(row, COL_LINK)
+        if item is None:
+            return
+        info = self._link_info.get(cand.net)
+        suggested = bool(info and info.local)
+        on = cand.block_link if cand.block_link is not None else suggested
+        item.setCheckState(Qt.Checked if on else Qt.Unchecked)
+        enabled = cand.kind not in (GROUND, "not_rail")
+        flags = item.flags()
+        item.setFlags(flags | Qt.ItemIsEnabled if enabled else flags & ~Qt.ItemIsEnabled)
+        text = ("Öneri: yerel ray. " if suggested else "Öneri: ortak ray. ") + (info.reason if info else "")
+        if cand.block_link is not None and cand.block_link != suggested:
+            text += " (sizin seçiminiz)"
+        item.setText("yerel" if on else "ortak")
+        item.setToolTip(text.strip() + "\n\n" + LINK_TOOLTIP)
 
     def _row_of(self, cand: RailCandidate) -> int:
         return next(i for i, c in enumerate(self._rows) if c is cand)
@@ -170,6 +204,13 @@ class RailTable(QTableWidget):
         cand = self._rows[item.row()]
         if item.column() == COL_CHECK:
             cand.checked = item.checkState() == Qt.Checked
+        elif item.column() == COL_LINK:
+            on = item.checkState() == Qt.Checked
+            info = self._link_info.get(cand.net)
+            cand.block_link = None if on == bool(info and info.local) else on
+            self._loading = True
+            self._show_link(item.row(), cand)
+            self._loading = False
         elif item.column() == COL_VOLT:
             ok, value = parse_voltage_text(item.text())
             item.setBackground(Qt.transparent if ok else _bad_bg())
@@ -188,6 +229,14 @@ class RailTable(QTableWidget):
         row = next(i for i, c in enumerate(self._rows) if c.net == net)
         box: QComboBox = self.cellWidget(row, COL_KIND)
         box.setCurrentIndex(RAIL_KINDS.index(kind))
+
+    def set_block_link(self, net: str, on: bool) -> None:
+        row = next(i for i, c in enumerate(self._rows) if c.net == net)
+        self.item(row, COL_LINK).setCheckState(Qt.Checked if on else Qt.Unchecked)
+
+    def link_state(self, net: str) -> bool:
+        row = next(i for i, c in enumerate(self._rows) if c.net == net)
+        return self.item(row, COL_LINK).checkState() == Qt.Checked
 
     def set_voltage_text(self, net: str, text: str) -> None:
         row = next(i for i, c in enumerate(self._rows) if c.net == net)
@@ -349,6 +398,7 @@ class RailsPage(QWidget):
         rejected = [c for c in candidates if c.section == REJECTED]
         self.table.set_candidates(main)
         self.rejected_table.set_candidates(rejected)
+        self._update_link_info()
         self._update_info(candidates)
         self.state.set_verified_rails(None, [])
         self._set_status("Henüz onaylanmadı.", ok=None)
@@ -377,7 +427,24 @@ class RailsPage(QWidget):
         if ok and name in board.netlist.nets and name not in listed:
             self.table.add_candidate(manual_candidate(board, name))
 
+    def _update_link_info(self) -> None:
+        """Yerel ray önerisini güncel (işaretli) satırlarla yeniden hesaplar."""
+        board = self.state.board
+        limit = self.config.thresholds.local_rail_max
+        if board is None or limit <= 0:
+            info = {}
+        else:
+            from ...local_rails import analyse_local_rails
+            rails = [c.to_verified(False) for c in self.all_candidates() if c.checked and c.kind != "not_rail"]
+            try:
+                info = analyse_local_rails(board, rails, limit)
+            except Exception:   # noqa: BLE001 - öneri yalnız yardımcı; hata ekranı durdurmasın
+                info = {}
+        self.table.set_link_info(info)
+        self.rejected_table.set_link_info(info)
+
     def _on_edited(self) -> None:
+        self._update_link_info()
         if self.state.verified_rails is not None:
             self.state.set_verified_rails(None, [])
         self._set_status("Değişiklik var, onaylamayı unutmayın.", ok=None)

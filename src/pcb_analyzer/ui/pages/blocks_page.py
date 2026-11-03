@@ -422,7 +422,8 @@ class BlocksPage(QWidget):
             result = split_blocks(board, rails, budget, t.chars_per_token, t.block_max_ics,
                                   t.block_min_components, discrepancies=found,
                                   hub_min_nets=t.hub_min_nets, hub_min_ics=t.hub_min_ics,
-                                  output_budget=out_budget, output_factor=t.output_token_factor)
+                                  output_budget=out_budget, output_factor=t.output_token_factor,
+                                  local_rail_max=t.local_rail_max)
             return result, found
 
         task = BackgroundTask(work)

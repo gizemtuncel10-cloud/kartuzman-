@@ -185,3 +185,45 @@ def test_bga_with_only_connected_pins_listed_is_not_a_pin_count_mismatch():
     board_b, _, rails_b, _ = prepared("b")
     del board_b.netlist.components["U2"].pins[-1]
     assert any(d.refdes == "U2" and d.kind == "pin_count_mismatch" for d in find_discrepancies(board_b, rails_b, Patterns()))
+
+
+# --- E: yerel ray (kullanıcının örneği 2026-11-03) ----------------------------------------------
+
+def test_local_rail_keeps_enable_chain_and_sensor_together():
+    from pcb_analyzer.local_rails import analyse_local_rails
+    board, _, rails, exp = prepared("e")
+    info = analyse_local_rails(board, rails, 3)
+    assert info["3V3_SENS"].local and info["3V3_SENS"].producers == ["U3"] and info["3V3_SENS"].consumers == ["U4"]
+    assert not info["3V3"].local and "4 parça" in info["3V3"].reason          # dağıtım rayı
+    assert not info["VIN_12V"].local and "konnektör" in info["VIN_12V"].reason   # kart dışı
+    assert not info["GND"].local
+
+    linked = split_blocks(board, rails, 60_000, local_rail_max=3)
+    chain = {linked.block_of[r] for r in exp["chain"]}
+    assert len(chain) == 1                          # GPIO → MOSFET → LDO EN → 3V3_SENS → sensör tek blok
+    bid = chain.pop()
+    block = next(b for b in linked.blocks if b.block_id == bid)
+    assert "U2" not in block.components and "U1" not in block.components
+    assert "3V3_SENS" in block.supply_rails         # ray bilgi olarak yine yazılır
+    assert linked.link_rails == ["3V3_SENS"]
+    assert any(n.startswith("3V3_SENS yerel ray") for n in linked.notes)
+
+    cut = split_blocks(board, rails, 60_000, local_rail_max=0)
+    assert cut.block_of["U3"] != cut.block_of["U4"]   # eski kural: ray kesilince sensör ayrı düşüyordu
+
+
+def test_user_choice_overrides_local_rail_suggestion():
+    board, _, rails, exp = prepared("e")
+    off = [dict(r, block_link=False) if r["net"] == "3V3_SENS" else r for r in rails]
+    result = split_blocks(board, off, 60_000, local_rail_max=3)
+    assert result.block_of["U3"] != result.block_of["U4"] and not result.link_rails
+    on = [dict(r, block_link=True) if r["net"] == "3V3" else r for r in rails]
+    result = split_blocks(board, on, 60_000, local_rail_max=3)
+    assert "3V3" in result.link_rails
+
+
+def test_local_rail_that_overflows_budget_is_cut():
+    board, _, rails, exp = prepared("e")
+    result = split_blocks(board, rails, 900, local_rail_max=3)
+    assert "3V3_SENS" not in result.link_rails
+    assert any("ortak sayıldı" in n for n in result.notes)

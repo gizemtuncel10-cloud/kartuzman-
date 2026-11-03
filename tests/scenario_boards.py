@@ -278,3 +278,55 @@ def board_d():
     }
     return nl, sheets, {}
 
+
+
+# --- E: kullanıcının örneği (2026-11-03): MCU GPIO → MOSFET → LDO EN → yerel ray → sıcaklık sensörü --------
+
+def board_e():
+    b = B("KART-E-YEREL-RAY", power={"VIN_12V", "3V3"})
+    b.add("J1", {1: "VIN_12V", 2: "GND"}, None, "HDR-2", desc="CONN HEADER 2P")
+    b.add("U1", {1: "VIN_12V", 2: "GND", 3: "VIN_12V", 4: "3V3"}, None, "SYNLDO", desc="IC REG LDO 3.3V")
+    b.c("3V3", value="10uF")
+    mcu = {1: "3V3", 2: "GND", 3: "SENS_PWR_ON", 4: "SCL", 5: "SDA"}
+    for i in range(6, 32):
+        mcu[i] = f"GPIO{i}"
+    b.add("U2", mcu, None, "SYNMCU2", desc="IC MCU 32BIT")
+    for i in range(9, 32):                       # LED'ler: merkezin kendi bloğunda kalır
+        b.r(f"GPIO{i}", f"LED{i}", "330R")
+        b.add(f"D{i}", {1: f"LED{i}", 2: "GND"}, None, "LED-G", desc="LED GREEN 0603")
+    for n, gpio in ((5, "GPIO6"), (6, "GPIO7"), (7, "GPIO8")):   # merkezin sürdüğü üç tampon
+        b.add(f"U{n}", {1: "3V3", 2: "GND", 3: gpio, 4: f"OUT{n}"}, None, "SYNBUF", desc="IC BUFFER")
+        b.add(f"J{n}", {1: f"OUT{n}", 2: "GND"}, None, "HDR-2", desc="CONN HEADER 2P")
+    # Sensör besleme zinciri
+    b.r("SENS_PWR_ON", "Q1_G", "100R", refdes="R101")
+    b.r("Q1_G", "GND", "100k", refdes="R102")
+    b.add("Q1", {1: "Q1_G", 2: "GND", 3: "EN_SENS"}, None, "NMOS-SOT23", desc="MOSFET N-CH 30V 0.5A")
+    b.r("VIN_12V", "EN_SENS", "100k", refdes="R103")
+    b.add("U3", {1: "VIN_12V", 2: "GND", 3: "EN_SENS", 4: "3V3_SENS"}, None, "SYNLDO", desc="IC REG LDO 3.3V")
+    b.c("3V3_SENS", value="1uF", refdes="C101")
+    b.c("3V3_SENS", value="100nF", refdes="C102")
+    b.add("U4", {1: "3V3_SENS", 2: "GND", 3: "SCL", 4: "SDA", 5: "ALERT"}, None, "SYNTMP",
+          desc="IC TEMP SENSOR I2C")
+    b.r("3V3", "SCL", "4k7", refdes="R104")
+    b.r("3V3", "SDA", "4k7", refdes="R105")
+    b.r("3V3_SENS", "ALERT", "10k", refdes="R106")
+    sheets = {
+        "SYNLDO.json": ds("SYNLDO", "LDO regülatör", "Girişten sabit 3,3 V çıkış üretir.",
+                          {"Giriş gerilimi": "2.5V - 16V", "Çıkış gerilimi": "3.3V"},
+                          [("1", "VIN", "Giriş"), ("2", "GND", "Toprak"), ("3", "EN", "Etkinleştirme girişi"),
+                           ("4", "VOUT", "Çıkış")]),
+        "SYNMCU2.json": ds("SYNMCU2", "32 bit mikrodenetleyici", "Kartı yönetir.",
+                           {"Besleme gerilimi": "1.7V - 3.6V"},
+                           [("1", "VDD", "Besleme"), ("2", "VSS", "Toprak"), ("3", "PA0", "GPIO"),
+                            ("4", "PB6", "I2C SCL"), ("5", "PB7", "I2C SDA")]
+                           + [(str(i), f"P{i}", "GPIO") for i in range(6, 32)]),
+        "SYNBUF.json": ds("SYNBUF", "Tampon", "Sinyali tamponlar.", {"Besleme gerilimi": "1.65V - 5.5V"},
+                          [("1", "VCC", "Besleme"), ("2", "GND", "Toprak"), ("3", "A", "Giriş"), ("4", "Y", "Çıkış")]),
+        "SYNTMP.json": ds("SYNTMP", "Sıcaklık sensörü", "Sıcaklığı I2C ile bildirir.",
+                          {"Besleme gerilimi": "1.4V - 3.6V"},
+                          [("1", "VDD", "Besleme"), ("2", "GND", "Toprak"), ("3", "SCL", "Seri saat"),
+                           ("4", "SDA", "Seri veri"), ("5", "ALERT", "Alarm çıkışı")]),
+    }
+    expect = {"rail_voltages": {"VIN_12V": 12.0, "3V3": 3.3, "3V3_SENS": 3.3},
+              "chain": ["R101", "R102", "Q1", "R103", "U3", "C101", "C102", "U4", "R106"]}
+    return b.build(), sheets, expect

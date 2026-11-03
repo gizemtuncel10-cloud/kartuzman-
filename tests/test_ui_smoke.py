@@ -23,6 +23,7 @@ def window(app, tmp_path, monkeypatch):
     keystore._session_keys.clear()
     cfg = AppConfig()
     cfg.thresholds.make_test_plan = True        # sonuç ekranının plan sekmesi de sınanır
+    cfg.thresholds.local_rail_max = 0         # eski blok yapısını sınayan testler (yerel ray ayrı testte)
     w = MainWindow(cfg)
     yield w
     w.close()
@@ -549,3 +550,17 @@ def test_run_page_single_model(window, app, tmp_path):
     assert "tek model: model1" in page.stage_label.text()
     assert window.results_page.comment.text().startswith("Tek model (model1) çalıştırıldı.")
     assert window.results_page.plan_table.rowCount() > 5
+
+
+def test_rails_page_block_link_column(window, app):
+    window.config.thresholds.local_rail_max = 3
+    page = window.rails_page
+    _load_small(window, app)
+    page.refresh()
+    assert page.table.link_state("-5V")            # şarj pompasının ürettiği, iki op-amp'i besleyen ray
+    assert not page.table.link_state("GND")
+    page.table.set_block_link("-5V", False)
+    assert page.confirm_rails()
+    rails = {r["net"]: r for r in window.state.verified_rails}
+    assert rails["-5V"]["block_link"] is False and "block_link" not in rails["GND"]
+    assert any("-5V" in e.describe() for e in window.state.rail_edits)

@@ -130,7 +130,12 @@ Hiçbir model çağrılmadan önce besleme ve ground net'leri onaylanır. Liste 
 | Desene uymayan ama 3'ten fazla entegreye giden net | işaretsiz |
 | Yalnız bir entegrenin besleme/ground pinine bağlı net | **Elenenler** bölümünde, işaretsiz |
 
-Sütunlar: onay kutusu, net adı, entegre sayısı, bağlı IC pinleri, tür, gerilim, tespit kaynağı, uyarı.
+Sütunlar: onay kutusu, net adı, entegre sayısı, bağlı IC pinleri, tür, gerilim, bloklarda bağlantı, tespit kaynağı, uyarı.
+- **Bloklarda bağlantı (yerel / ortak):** blok ayırmada bu rayın parçaları birbirine bağlayıp bağlamadığını belirler.
+  - **Ortak** (işaretsiz): GND, birçok parçayı besleyen dağıtım rayları ve konnektörle kart dışından gelen besleme. Bloklar bu raylardan ayrılır; yoksa tüm kart tek blok olurdu.
+  - **Yerel** (işaretli): kartta bir regülatörün, ferritin veya yük anahtarının (MOSFET) ürettiği ve en fazla 3 parçayı besleyen ray. Rayı üreten devre ile beslediği parçalar aynı blokta kalır. Örnek: işlemci GPIO'su → MOSFET → LDO'nun EN pini → LDO'nun ürettiği `3V3_SENS` → sıcaklık sensörü tek blok olur.
+  - Kod öneriyi gerekçesiyle yazar (fareyi hücrenin üzerine getirin: "kaynak U3 (regülatör çıkışı); besler: U4" ya da "konnektöre gidiyor: kart dışı besleme"). Kutuyu değiştirerek kararı siz verirsiniz; değişiklik loga yazılır.
+  - Sınır Ayarlar → Eşikler → **Yerel ray: en fazla beslenen parça** (varsayılan 3; "Kapalı" seçilirse tüm raylar ortak sayılır).
 - **Tür** ve **gerilim** hücreleri düzenlenebilir. Ground satırında analog / dijital / şasi seçilebilir.
 - ⚠ simgesi, adla pin bilgisinin çeliştiğini gösterir. Örnek: adı `-5V` olan bir net, bir entegrenin `V+` pinine bağlıysa. Böyle satırları mutlaka kontrol edin.
 - Ferritten sonraki adsız yerel besleme (ör. `N$77`) gibi, adı desene uymayan ama bağlı bütün entegre pinleri (datasheet'e göre) aynı türde besleme/ground pini olan net'ler de işaretli gelir. Tespit kaynağında "tüm IC pinleri besleme" yazar.
@@ -170,6 +175,8 @@ Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hes
 - **Merkez ↔ konnektör hatları:** FPGA/işlemci gibi merkez entegreden bir konnektöre giden hatlar (konnektör + aradaki seri/ESD pasifleri), konnektör başına ayrı blok ("U1 ↔ J5 hatları").
 - **Bloklar bütçe yüzünden bölünmez, çağrılar bölünür:** blok sınırını devre belirler (birbirine bağlı anahtar ve op-amp'ler, konnektörden konnektöre hatlar, güç çeviricileri, haberleşme arayüzleri bir arada kalır). Bir blok modelin tek cevabına veya girdisine sığmıyorsa "Tahmini token" sütununda **(N çağrı)** yazar: blok önce parça gruplarıyla (her grup kendi tam datasheet'leriyle), sonra pasiflerle, en son blok özeti için sorulur. Her çağrıda bloğun tüm bağlantısı vardır, bu yüzden bağlam kopmaz; yalnız süre ve çağrı sayısı artar. Blok yalnız bağlantı özeti tek başına bütçeyi aşacak kadar büyükse (çok büyük kartlar) entegre merkezlerinden bölünür. Model cevapları tahminden uzun çıkarsa Ayarlar → Eşikler'deki **Çıktı tahmin katsayısı** büyür; bu blokları küçültmez, çağrı sayısını artırır.
 - **Entegre sayısı sınırı yoktur** (Ayarlar → Eşikler'de "Sınırsız"); bloklar yalnız modelin token bütçesine sığmazsa bölünür. Eski ayardaki 6 değeri kendiliğinden sınırsıza çevrilir.
+
+**Yerel raylar:** ray onayında "yerel" işaretli raylar blok ayırmada bağlantı sayılır; regülatör/filtre ile beslediği parçalar aynı bloğa girer. Ayırma notlarında hangi rayın neden yerel sayıldığı yazar. Yerel ray bağlantısı bloğu bütçenin üstüne çıkarırsa o ray ortak sayılır ve notta belirtilir.
 
 **Bağlam kopmasın diye:** Her bloğun model girdisinde, arayüz net'lerinin blok dışında ulaştığı entegre/konnektör pinleri datasheet pin adlarıyla (`interface_pins`, ör. `U1.A5 (IO_L1P)`) ve konnektörden konnektöre hatlar (`connector_links`) da bulunur. Model bloğu analiz ederken sinyalin nereden gelip nereye gittiğini bilir.
 

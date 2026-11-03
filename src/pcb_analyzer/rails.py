@@ -166,6 +166,7 @@ class RailCandidate:
     pin_evidence: dict[str, list[str]] = field(default_factory=dict)  # tür -> ["U4.4 (V+)"]
     model_note: str | None = None   # yapay zekâ önerisi ve gerekçesi
     filtered_from: str | None = None  # filtre sonrası yerel besleme: "kaynak ray (seri eleman)"
+    block_link: bool | None = None  # blok ayırmada bağlantı sayılsın mı (None: koddaki yerel ray önerisi)
 
     def to_verified(self, user_changed: bool) -> dict:
         """SPEC 8 ``verified_rails`` kaydı."""
@@ -180,6 +181,8 @@ class RailCandidate:
             record["model_note"] = self.model_note
         if self.filtered_from:
             record["filtered_from"] = self.filtered_from
+        if self.block_link is not None:
+            record["block_link"] = self.block_link
         return record
 
 
@@ -370,11 +373,12 @@ class RailEdit:
 
     def describe(self) -> str:
         labels = {"checked": "onay", "kind": "tür", "nominal_voltage": "gerilim",
-                  "ground_kind": "ground türü", "added": "elle eklendi"}
+                  "ground_kind": "ground türü", "added": "elle eklendi", "block_link": "bloklarda bağlantı"}
         if self.field == "added":
             return f"{self.net}: elle eklendi"
         fmt = {"kind": lambda v: KIND_LABELS.get(v, v), "ground_kind": lambda v: GROUND_KIND_LABELS.get(v, v),
-               "checked": lambda v: "işaretli" if v else "işaretsiz"}.get(self.field, lambda v: "-" if v is None else v)
+               "checked": lambda v: "işaretli" if v else "işaretsiz",
+               "block_link": lambda v: "öneri" if v is None else ("yerel" if v else "ortak")}.get(self.field, lambda v: "-" if v is None else v)
         return f"{self.net}: {labels[self.field]} {fmt(self.old)} -> {fmt(self.new)}"
 
 
@@ -386,7 +390,7 @@ def diff_rails(original: list[RailCandidate], final: list[RailCandidate]) -> lis
         if old is None:
             edits.append(RailEdit(cand.net, "added", None, True))
             continue
-        for name in ("checked", "kind", "nominal_voltage", "ground_kind"):
+        for name in ("checked", "kind", "nominal_voltage", "ground_kind", "block_link"):
             if getattr(old, name) != getattr(cand, name):
                 edits.append(RailEdit(cand.net, name, getattr(old, name), getattr(cand, name)))
     return edits

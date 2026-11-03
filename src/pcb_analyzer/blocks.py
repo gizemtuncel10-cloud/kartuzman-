@@ -85,6 +85,7 @@ class BlockResult:
     output_budget: int = 0                 # blok cevabı için çıktı bütçesi (0: kontrol edilmedi)
     output_factor: float = 1.0
     payloads: dict = field(default_factory=dict, repr=False)   # blok -> modele gidecek tam girdi
+    link_rails: list[str] = field(default_factory=list)        # blok ayırmada bağlantı sayılan yerel raylar
     chars_per_token: float = 3.0
 
     def over_budget(self) -> list[Block]:
@@ -95,10 +96,14 @@ class _Splitter:
     def __init__(self, board: LoadedBoard, rail_types: dict[str, str], budget: int,
                  chars_per_token: float, max_ics: int, min_components: int,
                  hub_min_nets: int = 24, hub_min_ics: int = 3, output_budget: int = 0,
-                 output_factor: float = 1.0, disc_refs: dict[str, int] | None = None) -> None:
+                 output_factor: float = 1.0, disc_refs: dict[str, int] | None = None,
+                 link_rails: set[str] | None = None) -> None:
         self.board = board
         self.rail_types = rail_types
         self.rail_nets = set(rail_types)
+        # Yerel raylar (local_rails.py) kümelemede bağlantı sayılır; ortak raylar kesilir.
+        self.link_rails = set(link_rails or ()) & self.rail_nets
+        cut = self.rail_nets - self.link_rails
         self.budget = budget
         self.cpt = chars_per_token
         self.max_ics = max_ics if max_ics > 0 else 0     # 0: entegre sayısı sınırı yok (yalnız token bütçesi)
@@ -112,7 +117,7 @@ class _Splitter:
         self.populated = [c.refdes for c in nl.components.values() if c.populated]
         self.cat = {r: board.category(r) for r in self.populated}
         self.signal_nets = {
-            r: sorted({p.net for p in nl.components[r].pins if p.net and p.net not in self.rail_nets})
+            r: sorted({p.net for p in nl.components[r].pins if p.net and p.net not in cut})
             for r in self.populated
         }
         self.rails_of = {
@@ -170,18 +175,9 @@ class _Splitter:
     def run(self) -> list[tuple[str, list[str]]]:
         core = [r for r in self.populated if self.cat[r] not in (CONNECTOR, TEST_POINT)]
         power = [r for r in core if not self.signal_nets[r]]
-        self.hubs = self._find_hubs(core)
+        graph, clusters = self.clusters()
         hub_set = set(self.hubs)
         hub_groups: dict[str, set[str]] = {h: {h} for h in self.hubs}
-        graph = nx.Graph()
-        for r in core:
-            if self.signal_nets[r] and r not in hub_set:
-                graph.add_node(r)
-        for members in self.net_members.values():
-            inner = sorted(m for m in members if m in graph)
-            for a, b in zip(inner, inner[1:]):
-                graph.add_edge(a, b)
-        clusters = [set(c) for c in nx.connected_components(graph)]
 
         functional: list[set[str]] = []
         self.passthrough: set[str] = set()
@@ -221,6 +217,21 @@ class _Splitter:
         if self.passthrough:
             groups.append((PASSTHROUGH, sorted(self.passthrough, key=natural_key)))
         return self._attach_edges(groups)
+
+    def clusters(self) -> tuple[nx.Graph, list[set[str]]]:
+        """Merkez entegreler dışında, sinyal net'leri (ve yerel raylar) üzerinden bağlı parça kümeleri."""
+        core = [r for r in self.populated if self.cat[r] not in (CONNECTOR, TEST_POINT)]
+        self.hubs = self._find_hubs(core)
+        hub_set = set(self.hubs)
+        graph = nx.Graph()
+        for r in core:
+            if self.signal_nets[r] and r not in hub_set:
+                graph.add_node(r)
+        for members in self.net_members.values():
+            inner = sorted(m for m in members if m in graph)
+            for a, b in zip(inner, inner[1:]):
+                graph.add_edge(a, b)
+        return graph, [set(c) for c in nx.connected_components(graph)]
 
     def _touches_ic(self, cluster: set[str]) -> bool:
         return any(self.cat[m] == IC for r in cluster for n in self.signal_nets[r] for m in self.net_members[n])
@@ -446,17 +457,39 @@ def _pack(splitter: _Splitter, refs: list[str]) -> list[list[str]]:
 def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, chars_per_token: float = 3.0,
                  max_ics: int = 0, min_components: int = 3, discrepancies: list | None = None,
                  hub_min_nets: int = 24, hub_min_ics: int = 3, output_budget: int = 0,
-                 output_factor: float = 1.0) -> BlockResult:
+                 output_factor: float = 1.0, local_rail_max: int = 0) -> BlockResult:
     """``discrepancies`` (Aşama 5) verilirse her kaydın ``block_id`` alanı doldurulur ve
-    bloğun token tahmini kendi uyumsuzluklarını da içerir."""
+    bloğun token tahmini kendi uyumsuzluklarını da içerir. ``local_rail_max``: yerel ray en fazla bu kadar
+    entegre/ayrık parçayı besler (0: yerel ray yok, tüm raylar kesilir)."""
+    from .local_rails import link_rails
     rail_types = {r["net"]: r["type"] for r in verified_rails}
     disc_refs: dict[str, int] = {}
     for d in discrepancies or []:
         disc_refs[d.refdes] = disc_refs.get(d.refdes, 0) + 1
+    linked, rail_info = link_rails(board, verified_rails, local_rail_max) if local_rail_max > 0 else (
+        {r["net"] for r in verified_rails if r.get("block_link") is True and r.get("type") != "ground"}, {})
+    dropped: list[str] = []
+    # Yerel ray bağlantısı bloğun bağlantı özetini bütçenin üstüne çıkarıyorsa o ray ortak sayılır.
+    for _round in range(len(linked) + 1):
+        probe = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components,
+                          hub_min_nets, hub_min_ics, output_budget, output_factor, disc_refs, linked)
+        _, groups = probe.clusters()
+        too_big = [g for g in groups if probe.cost(g) > budget]
+        drop = sorted({n for g in too_big for r in g for n in probe.signal_nets[r] if n in linked}, key=natural_key)
+        if not drop:
+            break
+        linked -= set(drop)
+        dropped += drop
+    local_notes = []
+    for net in sorted(linked, key=natural_key):
+        info = rail_info.get(net)
+        why = info.reason if info and info.local else "kullanıcı bağlantı saydı"
+        local_notes.append(f"{net} yerel ray, blok ayırmada bağlantı sayıldı ({why}).")
+    local_notes += [f"{n} yerel ray olarak bağlantı sayılınca blok bütçeyi aşıyordu; ortak sayıldı." for n in dropped]
     factor, result = 1.0, None
     for _round in range(4):
         splitter = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components,
-                             hub_min_nets, hub_min_ics, output_budget, output_factor, disc_refs)
+                             hub_min_nets, hub_min_ics, output_budget, output_factor, disc_refs, linked)
         splitter.factor = factor
         result = _split_once(board, verified_rails, splitter, budget, chars_per_token, discrepancies)
         # Tam girdisi bütçeyi aşan, bölünebilir (çok parçalı) blok varsa tahmin katsayısını büyütüp yeniden böl.
@@ -472,6 +505,8 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
         result.notes.append(f"Blokların tam girdisi bölme tahmininden büyük çıktı; bölme {factor:.2f} katsayıyla "
                             "yeniden yapıldı.")
     result.output_budget, result.output_factor = output_budget, output_factor
+    result.link_rails = sorted(linked, key=natural_key)
+    result.notes[:0] = local_notes
     plan_calls(board, result, disc_refs)
     multi = [b for b in result.blocks if b.est_calls > 1]
     if multi:
@@ -589,7 +624,7 @@ def apply_block_edits(board: LoadedBoard, verified_rails: list[dict], result: Bl
     for d in discrepancies or []:
         disc_refs[d.refdes] = disc_refs.get(d.refdes, 0) + 1
     sp = _Splitter(board, rail_types, budget, chars_per_token, 0, 3, output_budget=result.output_budget,
-                   output_factor=result.output_factor, disc_refs=disc_refs)
+                   output_factor=result.output_factor, disc_refs=disc_refs, link_rails=set(result.link_rails))
     # Bütçe kontrolü bloğun tam girdisine göre: mevcut blokların tam tahmini / bölme tahmini oranı.
     ratios = [b.est_call_tokens / max(1, sp.input_cost(b.components)) for b in result.blocks if b.est_call_tokens]
     sp.factor = max(1.0, max(ratios, default=1.0))
@@ -673,6 +708,7 @@ def apply_block_edits(board: LoadedBoard, verified_rails: list[dict], result: Bl
     notes = list(result.notes) + [f"Düzenleme: {describe_edit(e)}" for e in applied]
     edited = _assemble(board, verified_rails, sp, final, budget, chars_per_token, discrepancies, notes, result.hubs)
     edited.output_budget, edited.output_factor = result.output_budget, result.output_factor
+    edited.link_rails = list(result.link_rails)
     plan_calls(board, edited, disc_refs)
     return edited, applied, rejected
 
