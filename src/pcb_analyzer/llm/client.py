@@ -119,6 +119,8 @@ def parse_json_response(text: str) -> dict:
             except json.JSONDecodeError as exc:
                 error = exc
         if value is None:
+            value = _close_at_last_complete(s[start:])
+        if value is None:
             raise JSONParseError(f"JSON ayrıştırılamadı: {error.msg} (konum {error.pos})") from None
     if not isinstance(value, dict):
         raise JSONParseError("Cevap bir JSON nesnesi değil.")
@@ -126,6 +128,56 @@ def parse_json_response(text: str) -> dict:
 
 
 _CONTROL_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def _structural_marks(s: str) -> tuple[list[int], bool, int]:
+    """Dizgi dışındaki ``,`` ``{`` ``[`` konumları; metin sonunda dizgi içinde mi; açık kalan parantez sayısı."""
+    marks: list[int] = []
+    depth = 0
+    in_str = esc = False
+    for i, ch in enumerate(s):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in ",{[":
+            marks.append(i)
+            if ch != ",":
+                depth += 1
+        elif ch in "}]":
+            depth -= 1
+    return marks, in_str, depth
+
+
+def _close_at_last_complete(s: str, limit: int = 400):
+    """Çıktı sınırında kesilen metin (ör. bir anahtarın ortasında: ``{"refde``): son tam öğeye kadar geri
+    alınıp kapatılır. Yarım kalan son öğe atılır, hiçbir şey uydurulmaz. Olmazsa None."""
+    marks, _, _ = _structural_marks(s)
+    for idx in reversed(marks[-limit:]):
+        candidate = s[:idx]           # yarım öğe (boş {} dahil) atılır; sondaki virgül onarımda gider
+        try:
+            value = json.loads(_repair_json(candidate, True), strict=False)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict):
+            return value
+    return None
+
+
+def looks_unfinished(text: str) -> bool:
+    """Metin JSON'un ortasında bitiyor mu (açık dizgi veya kapanmamış nesne/dizi)? Sunucu kesilmeyi
+    ``finish_reason: "length"`` ile bildirmese de devam turu istenebilsin diye."""
+    s = _FENCE.sub("", (text or "").strip())
+    start = s.find("{")
+    if start < 0:
+        return False
+    _, in_str, depth = _structural_marks(s[start:])
+    return in_str or depth > 0
 
 
 def _repair_json(s: str, close: bool) -> str:

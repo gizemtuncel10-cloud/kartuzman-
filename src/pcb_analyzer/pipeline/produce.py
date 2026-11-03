@@ -23,7 +23,7 @@ from typing import Callable
 from ..blocks import BlockResult
 from ..config import AppConfig, ModelConfig
 from ..discrepancy import Discrepancy
-from ..llm.client import JSONParseError, LLMError, parse_json_response
+from ..llm.client import JSONParseError, LLMError, looks_unfinished, parse_json_response
 from ..llm.prompts import (
     PROMPT_VERSION, block_messages, component_batch_messages, continuation_message, correction_message,
     summary_messages,
@@ -207,7 +207,7 @@ def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], m
                          "estimated": estimate_tokens(call_convo, calibrator.chars_per_token if calibrator else 3.0)})
             text = _join_continuation(text, result.content) if cont else result.content
             record["raw"].append(result.content)
-            if not result.truncated:
+            if not (result.truncated or _cut_at_limit(client, result, text, max_tokens)):
                 break
             record["continuations"] += 1
             call_convo = call_convo + [{"role": "assistant", "content": text}, continuation_message()]
@@ -230,6 +230,18 @@ def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], m
         return fixed, record
     raise CallFailed(f"{max_corrections} düzeltme turundan sonra geçerli cevap alınamadı: {record['errors'][-1][0]}",
                      record)
+
+
+def _cut_at_limit(client, result, text: str, max_tokens: int | None) -> bool:
+    """Sunucu ``finish_reason: "length"`` bildirmese de çıktı sınırında kesildi mi? JSON ortada bitiyor ve
+    üretilen token sayısı sınıra yakın (bilinmiyorsa yalnız JSON'un yarım kalmasına bakılır).
+    Kullanıcı bildirimi 2026-11-03: bloklar ~24.000 karakterde "Expecting ',' delimiter" ile düşüyordu."""
+    if not looks_unfinished(text):
+        return False
+    limit = max_tokens or getattr(getattr(client, "model", None), "max_output_tokens", None)
+    used = getattr(result, "completion_tokens", None)
+    # Sunucunun gerçek sınırı ayardakinden düşük olabilir: uzun bir cevabın JSON ortasında bitmesi de kesilmedir.
+    return used is None or not limit or used >= 0.9 * limit or len(result.content or "") >= 4000
 
 
 def _join_continuation(text: str, part: str) -> str:

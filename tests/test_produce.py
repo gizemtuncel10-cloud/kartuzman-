@@ -372,3 +372,33 @@ def test_configuration_errors_are_not_retried(tmp_path):
     recs = results["model1"]["blocks"]
     assert all(r["status"] == "failed" and r["fatal"] for r in recs.values())
     assert calls["n"] == len(recs) + 1          # blok başına tek deneme (+ kart özeti); planlar/turlar boşa denenmez
+
+
+# --- çıktı sınırında kesilen cevap (kullanıcı bildirimi 2026-11-03) ------------------------------
+
+class _LimitClient(ScriptedClient):
+    class model:                      # istemcinin model ayarı gibi: çıktı sınırı 8192 token
+        max_output_tokens = 8192
+
+
+def test_cut_at_limit_without_length_finish_reason_gets_continuation():
+    """Sunucu kesilen cevabı 'stop' ile bildirse de (sınıra yakın token + yarım JSON) devam turu istenir."""
+    client = _LimitClient([FakeResult('{"a": [1, 2], "refde', finish="stop", completion=8150),
+                           FakeResult('s": "R1"}', finish="stop", completion=10)])
+    obj, rec = ask_json(client, [{"role": "user", "content": "x"}], lambda o: [], 2)
+    assert obj == {"a": [1, 2], "refdes": "R1"} and rec["continuations"] == 1 and rec["corrections"] == 0
+
+
+def test_unfinished_json_far_from_limit_is_not_a_continuation():
+    client = _LimitClient([FakeResult('{"a": [1, 2], "b', finish="stop", completion=40),
+                           FakeResult('{"a": 1}', finish="stop", completion=10)])
+    obj, rec = ask_json(client, [{"role": "user", "content": "x"}], lambda o: [], 2)
+    assert rec["continuations"] == 0 and obj == {"a": [1, 2]}    # yarım kalan son anahtar atıldı
+
+
+def test_truncated_inside_key_is_closed_at_last_complete_item():
+    from pcb_analyzer.llm.client import parse_json_response
+    text = '{"block_id": "B01", "components": [{"refdes": "R1", "role": "çekme"}, {"refde'
+    assert parse_json_response(text) == {"block_id": "B01", "components": [{"refdes": "R1", "role": "çekme"}]}
+    text = '{"claims": [{"text": "U1 \\"EN\\" pini", "refs": ["U1"]}, {"text": "x", "re'
+    assert parse_json_response(text)["claims"] == [{"text": 'U1 "EN" pini', "refs": ["U1"]}, {"text": "x"}]
