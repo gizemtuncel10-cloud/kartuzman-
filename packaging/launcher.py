@@ -134,7 +134,13 @@ def _start_trace():
 
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
-        sys.exit(self_test())
+        # Sonuç kontrollerden gelir; Windows'ta Qt kapanırken ara sıra çıkan çökme (0xC0000409/0xC0000005,
+        # bkz. tests/conftest.py) öz-denetimi yanlışlıkla başarısız göstermesin diye Qt temizlenmeden çıkılır.
+        import os
+        code = self_test()
+        sys.stdout.flush()
+        sys.stderr.flush() if sys.stderr else None
+        os._exit(code)
     trace = _start_trace()
     sys.excepthook = _report
     try:
