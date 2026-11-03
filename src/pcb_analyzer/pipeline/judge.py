@@ -110,6 +110,37 @@ class ScoringRun:
         self.judges = judges or list(production.models)
         self._lock = threading.Lock()
 
+    def _fit_judge_input(self, block, payload: dict, candidates: dict) -> tuple[dict, dict]:
+        """Çok çağrıda üretilen büyük bloklarda hakem girdisi de bütçeye sığdırılır: önce datasheet'ler kısa
+        özete iner (uyumsuzluklu parçalarınki tam kalır), yine sığmazsa adayların pin kontrollerinden yalnız
+        ``ok`` olmayanlar gösterilir. Bağlantı özeti ve blok alanları hep tamdır."""
+        from ..call_plan import payload_with_datasheets
+        from ..tokens import estimate_tokens
+        budget = self.p.blocks.budget
+        cpt = self.p.config.thresholds.chars_per_token
+        if not budget or estimate_tokens([payload, candidates], cpt) <= budget:
+            return payload, candidates
+        discs = [d.refdes for d in self.p.disc_by_block.get(block.block_id, [])]
+        payload = payload_with_datasheets(self.p.board, block, payload, discs, budget, cpt)
+        if estimate_tokens([payload, candidates], cpt) <= budget:
+            return payload, candidates
+        slim = {}
+        for label, cand in candidates.items():
+            if not isinstance(cand, dict):
+                slim[label] = cand
+                continue
+            comps = []
+            for c in cand.get("components") or []:
+                c = dict(c)
+                checks = c.get("pin_checks") or []
+                bad = [x for x in checks if isinstance(x, dict) and x.get("status") != "ok"]
+                if checks:
+                    c["pin_checks"] = bad
+                    c["pin_checks_ok_count"] = len(checks) - len(bad)
+                comps.append(c)
+            slim[label] = {**cand, "components": comps}
+        return payload, slim
+
     def response(self, model_id: str, block_id: str) -> dict | None:
         rec = self.results.get(model_id, {}).get("blocks", {}).get(block_id)
         return rec.get("response") if rec and rec.get("status") == "ok" else None
@@ -180,7 +211,8 @@ class ScoringRun:
                 block = next(b for b in self.p.blocks.blocks if b.block_id == block_id)
                 payload = self.p.block_input(block)
                 dnp = [dnp_entry(self.p.board, r) for r in self.p.dnp_by_block.get(block_id, [])]
-                messages = judge_messages(payload, self.p.rails, dnp, candidates)
+                payload, shown = self._fit_judge_input(block, payload, candidates)
+                messages = judge_messages(payload, self.p.rails, dnp, shown)
                 record = {"status": "ok", "order": order, "labels": label_of, "candidates_hash": digest,
                           "response": None, "error": None, "raw": []}
                 try:

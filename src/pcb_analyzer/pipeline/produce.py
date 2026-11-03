@@ -573,13 +573,20 @@ class ProductionRun:
 
     def _produce_block_once(self, client, model: ModelConfig, block, calibrator, on_call, token,
                             output_budget: int, split_all: bool = False) -> dict:
+        """Blok tek çağrıya sığarsa tek çağrı; sığmazsa (``call_plan``) önce parça grupları (her grup kendi
+        tam datasheet'leriyle, bloğun tüm bağlantısı her çağrıda), sonra pasifler, en son blok alanları."""
+        from ..call_plan import base_payload, payload_with_datasheets, plan_block_calls
         payload = self.block_input(block)
-        required, optional, batches = self.plan_components(block, output_budget, split_all)
+        th = self.config.thresholds
+        discs = self.disc_by_block.get(block.block_id, [])
+        plan = plan_block_calls(self.board, block, payload, self.blocks.budget, output_budget,
+                                th.chars_per_token, len(discs), th.output_token_factor, split_all)
         dnp = [dnp_entry(self.board, r) for r in self.dnp_by_block.get(block.block_id, [])]
-        max_corr = self.config.thresholds.max_correction_rounds
+        max_corr = th.max_correction_rounds
         record = {"status": "ok", "block_id": block.block_id, "attempts": 0, "corrections": 0,
                   "continuations": 0, "raw": [], "errors": [], "prompt_tokens": 0, "completion_tokens": 0,
-                  "response": None, "error": None, "finished_at": None}
+                  "response": None, "error": None, "finished_at": None,
+                  "calls_planned": plan.calls, "plan_reason": plan.reason or None}
 
         def merge(rec):
             for key in ("attempts", "corrections", "continuations", "prompt_tokens", "completion_tokens"):
@@ -591,22 +598,49 @@ class ProductionRun:
             if rec.get("repaired"):
                 record.setdefault("repaired", []).extend(rec["repaired"])
 
-        try:
-            ctx = self.context(block, required)
-            messages = block_messages(payload, self.rails, dnp, required, optional)
-            response, rec = ask_json(client, messages, lambda o: check_block_response(o, ctx), max_corr,
-                                     calibrator, None, on_call, token,
-                                     repair=lambda o: repair_block_response(o, ctx))
+        def ask_components(refs, call_payload):
+            bctx = self.context(block, refs)
+            msgs = component_batch_messages(call_payload, self.rails, refs)
+            part, rec = ask_json(client, msgs, lambda o, c=bctx: check_component_batch(o, c), max_corr,
+                                 calibrator, None, on_call, token,
+                                 repair=lambda o, c=bctx: repair_component_batch(o, c))
             merge(rec)
-            self._observe_output(block, required, rec)
-            for refs in batches:
-                bctx = self.context(block, refs)
-                msgs = component_batch_messages(payload, self.rails, refs)
-                part, rec = ask_json(client, msgs, lambda o, c=bctx: check_component_batch(o, c), max_corr,
-                                     calibrator, None, on_call, token,
-                                     repair=lambda o, c=bctx: repair_component_batch(o, c))
+            return part["components"]
+
+        try:
+            if plan.single:
+                required = [r for r in block.components if r not in plan.optional]
+                ctx = self.context(block, required)
+                messages = block_messages(payload, self.rails, dnp, required, plan.optional)
+                response, rec = ask_json(client, messages, lambda o: check_block_response(o, ctx), max_corr,
+                                         calibrator, None, on_call, token,
+                                         repair=lambda o: repair_block_response(o, ctx))
                 merge(rec)
-                response["components"].extend(part["components"])
+                self._observe_output(block, required, rec)
+            else:
+                components = []
+                for refs in plan.groups:
+                    call_payload = payload_with_datasheets(self.board, block, payload, refs, self.blocks.budget,
+                                                           th.chars_per_token)
+                    components.extend(ask_components(refs, call_payload))
+                base = base_payload(self.board, block, payload)
+                for refs in plan.passive_batches:
+                    components.extend(ask_components(refs, base))
+                # Blok alanları en son: parça rolleri bağlam olarak verilir; uyumsuzluklu parçaların
+                # datasheet'i bütçe izin verdikçe tam gönderilir.
+                main_payload = payload_with_datasheets(self.board, block, payload, [d.refdes for d in discs],
+                                                       self.blocks.budget, th.chars_per_token)
+                notes = [{k: c.get(k) for k in ("refdes", "role", "expected_operation") if c.get(k)}
+                         for c in components]
+                ctx = self.context(block, [])
+                messages = block_messages(main_payload, self.rails, dnp, [], [], component_notes=notes)
+                response, rec = ask_json(client, messages, lambda o: check_block_response(o, ctx), max_corr,
+                                         calibrator, None, on_call, token,
+                                         repair=lambda o: repair_block_response(o, ctx))
+                merge(rec)
+                seen = {c["refdes"] for c in components}
+                response["components"] = components + [c for c in response.get("components", [])
+                                                       if c.get("refdes") not in seen]
             record["response"] = response
         except CallFailed as exc:
             merge(exc.record)

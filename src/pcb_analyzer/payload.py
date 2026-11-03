@@ -14,7 +14,8 @@ def _keep(value) -> bool:
     if value is None:
         return False
     if isinstance(value, str):
-        return bool(value.strip()) and fold(value.strip()) != NOT_IN_DATASHEET
+        text = fold(value.strip()).rstrip(".")
+        return bool(text) and text not in (NOT_IN_DATASHEET, "uygulanmaz", "n/a")
     if isinstance(value, (list, dict)):
         return bool(value)
     return True

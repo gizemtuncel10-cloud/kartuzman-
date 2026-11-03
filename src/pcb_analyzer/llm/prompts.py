@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 
-PROMPT_VERSION = "4"   # 2: pin değerlendirmesi, çalışma sınırları; 3: DC gerilimler, regülatör, kontrol pinleri;
+PROMPT_VERSION = "5"   # 5: çok çağrılı blok (parça çağrıları + blok çağrısı); 2: pin değerlendirmesi, çalışma sınırları; 3: DC gerilimler, regülatör, kontrol pinleri;
                        # 4: blok dışı karşı uçlar (interface_pins, connector_links)
 
 SYSTEM_PRODUCER = """You are an expert in electrical/electronic board TEST DESIGN. You analyse one functional block \
@@ -84,21 +84,38 @@ def _user(payload: dict) -> dict:
     return {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}
 
 
+_IC_DETAIL_INSTRUCTIONS = [
+    "For every IC that has a datasheet: pin_checks for each of its pins (for ICs with more than 32 pins, "
+    "the 32 most important: supplies, references, analog inputs/outputs, control/enable/select). "
+    "'expected' comes from the datasheet (Görevi / Bağlantı şekli / Elektriksel karakteristiği); compare "
+    "with the actual board connection and set status ok / mismatch / unclear.",
+    "For every IC that has a datasheet: operating_limits with min/typ/max numbers in base units (V, A, Hz) "
+    "for at least supply range and input voltage range of each input pin group (e.g. input common-mode "
+    "range, logic input thresholds, absolute maximum input). Use null for values the datasheet does not "
+    "give; never invent numbers. within_limits compares with the board (user_verified_rails voltages), "
+    "null if unknown.",
+    "role, key_specs and expected_operation: concrete, using this board's connections (which nets/parts "
+    "it drives or reads), the datasheet values and the datasheet notes (e.g. test engineering notes).",
+]
+
+
 def block_messages(block_payload: dict, verified_rails: list[dict], dnp_neighbors: list[dict],
-                   required_components: list[str], optional_components: list[str]) -> list[dict]:
+                   required_components: list[str], optional_components: list[str],
+                   component_notes: list[dict] | None = None) -> list[dict]:
+    extra = []
+    if component_notes is not None:
+        extra = [
+            "This block is analysed in several calls. The component entries were ALREADY written in earlier "
+            "calls (see component_notes); write components: [] and fill all block-level fields using the "
+            "whole block connectivity, the component_notes and the datasheets.",
+            "datasheet_digests are short summaries of datasheets sent in full in the component calls.",
+        ]
     task = {
         "task": "Analyse this block and fill the response template.",
         "instructions": [
+            *extra,
             "components: write an entry for EVERY refdes in required_components; optional_components may be added.",
-            "For every IC that has a datasheet: pin_checks for each of its pins (for ICs with more than 32 pins, "
-            "the 32 most important: supplies, references, analog inputs/outputs, control/enable/select). "
-            "'expected' comes from the datasheet (Görevi / Bağlantı şekli / Elektriksel karakteristiği); compare "
-            "with the actual board connection and set status ok / mismatch / unclear.",
-            "For every IC that has a datasheet: operating_limits with min/typ/max numbers in base units (V, A, Hz) "
-            "for at least supply range and input voltage range of each input pin group (e.g. input common-mode "
-            "range, logic input thresholds, absolute maximum input). Use null for values the datasheet does not "
-            "give; never invent numbers. within_limits compares with the board (user_verified_rails voltages), "
-            "null if unknown.",
+            *_IC_DETAIL_INSTRUCTIONS,
             "For amplifiers use block.code_analysis (configuration, gain, corner frequency) in key_specs and "
             "expected_operation.",
             "For regulators use block.code_analysis regulator (expected_output, match with the verified rail).",
@@ -119,12 +136,20 @@ def block_messages(block_payload: dict, verified_rails: list[dict], dnp_neighbor
         "optional_components": optional_components,
         "response_template": BLOCK_TEMPLATE,
     }
+    if component_notes is not None:
+        task["component_notes"] = component_notes
     return [{"role": "system", "content": SYSTEM_PRODUCER}, _user(task)]
 
 
 def component_batch_messages(block_payload: dict, verified_rails: list[dict], refs: list[str]) -> list[dict]:
     task = {
         "task": "Write role entries ONLY for the listed components of this block.",
+        "instructions": [
+            "The block connectivity is complete; use it to describe how each listed component is used on "
+            "this board. Full datasheets are given for the listed components; datasheet_digests summarise "
+            "the others.",
+            *_IC_DETAIL_INSTRUCTIONS,
+        ],
         "components_to_describe": refs,
         "user_verified_rails": verified_rails,
         "block": block_payload,

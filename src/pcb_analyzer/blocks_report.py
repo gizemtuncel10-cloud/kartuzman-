@@ -78,7 +78,8 @@ def block_markdown(board: LoadedBoard, block, discrepancies: list | None = None,
              f"- Ground: {', '.join(b.ground) or '-'}",
              f"- Entegreler: {', '.join(b.ics) or '-'}",
              f"- Parça sayısı: {len(b.components)}",
-             f"- Tahmini girdi: {b.est_tokens} token"]
+             f"- Tahmini girdi: {b.est_tokens} token"
+             + (f" ({b.est_calls} çağrıda üretilir: {b.call_note})" if b.est_calls > 1 else "")]
     if b.warnings:
         lines.append(f"- ⚠ {' '.join(b.warnings)}")
     lines += ["", "## Parçalar", "", "| Refdes | Sınıf | Tür | Değer | MPN | Açıklama | Datasheet |",

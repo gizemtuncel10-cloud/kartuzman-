@@ -338,7 +338,8 @@ def test_block_falls_back_to_one_part_per_call(tmp_path):
         run, results = _run_with(tmp_path, srv, chat)
     recs = results["model1"]["blocks"]
     assert all(r["status"] == "ok" for r in recs.values())
-    assert {r.get("strategy") for r in recs.values()} == {"parça parça"}
+    # Yarım bütçeli plan bloğu birden çok çağrıya bölebilir (bileşenler ayrı çağrılarda); o da olmazsa parça parça.
+    assert {r.get("strategy") for r in recs.values()} <= {"küçük parçalar", "parça parça"}
 
 
 def test_failed_blocks_are_retried_after_the_model_finishes(tmp_path):
@@ -423,3 +424,41 @@ def test_normal_long_output_is_not_mistaken_for_a_loop():
     from pcb_analyzer.pipeline.produce import _trim_repetition
     items = ", ".join(f'{{"refdes": "R{i}", "role": "çekme direnci {i}", "net": "N${1000 + i}"}}' for i in range(400))
     assert _trim_repetition('{"components": [' + items) is None
+
+
+def test_multi_call_block_keeps_whole_connectivity(tmp_path):
+    """Tek çağrıya sığmayan blok bölünmez: parça çağrıları + son blok çağrısı; her çağrıda bloğun tüm
+    bileşen listesi bulunur (kullanıcı isteği 2026-11-03)."""
+    seen = []
+
+    def chat(mid, original, messages, **kw):
+        seen.append(json.loads(messages[1]["content"]))
+        return original(messages, **kw)
+
+    with MockLLMServer(responder=responder) as srv:
+        cfg = config_for(srv.url)
+        for m in cfg.models:
+            m.max_output_tokens = 1500          # bloklar tek çağrıya sığmasın
+
+        def factory(m):
+            real = make_client(m, cfg, api_key=None)
+            original = real.chat
+            real.chat = lambda messages, **kw: chat(m.model_id, original, messages, **kw)
+            return real
+
+        board, rails, blocks, found = prepare()
+        run = ProductionRun(board, rails, blocks, found, cfg, ["model1"], tmp_path, factory)
+        results = run.run()
+    recs = results["model1"]["blocks"]
+    assert all(r["status"] == "ok" for r in recs.values())
+    assert any(r.get("calls_planned", 1) > 1 for r in recs.values())
+    members = {b.block_id: set(b.components) for b in run.blocks.blocks}
+    batches = [t for t in seen if "components_to_describe" in t]
+    assert batches
+    for task in batches:
+        assert {c["refdes"] for c in task["block"]["components"]} == members[task["block"]["block_id"]]
+    finals = [t for t in seen if "component_notes" in t]
+    assert finals and all(t["required_components"] == [] for t in finals)
+    for block in run.blocks.blocks:
+        got = {c["refdes"] for c in recs[block.block_id]["response"]["components"]}
+        assert {r for r in block.components if board.category(r) != "test_point"} <= got

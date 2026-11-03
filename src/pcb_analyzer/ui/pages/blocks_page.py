@@ -473,7 +473,8 @@ class BlocksPage(QWidget):
             iface = sum(len(v) for v in block.interfaces.values())
             item = QTreeWidgetItem([
                 f"{block.block_id}  {block.name}", KIND_LABELS[block.kind], str(len(block.components)),
-                str(len(block.ics)), _fmt(block.est_tokens), str(disc_count.get(block.block_id, 0) or ""),
+                str(len(block.ics)),
+                _fmt(block.est_tokens) + (f" ({block.est_calls} çağrı)" if block.est_calls > 1 else ""), str(disc_count.get(block.block_id, 0) or ""),
                 ", ".join(block.supply_rails + block.ground),
                 str(iface), "⚠ " + " ".join(block.warnings) if block.warnings else "",
             ])
@@ -490,6 +491,7 @@ class BlocksPage(QWidget):
             self.tree.addTopLevelItem(item)
         over = result.over_budget()
         biggest = max(result.blocks, key=lambda b: b.est_tokens, default=None)
+        multi = sum(1 for b in result.blocks if b.est_calls > 1)
         self.block_count.setText(str(len(result.blocks)))
         self.largest_block.setText(f"{biggest.block_id}: {_fmt(biggest.est_tokens)} token" if biggest else "-")
         self.notes.clear()
@@ -497,6 +499,8 @@ class BlocksPage(QWidget):
         self.info.setText(
             f"{len(result.blocks)} blok." + (f" {len(over)} blok bütçeyi aşıyor, kontrol edin." if over else
                                              " Tüm bloklar bütçe içinde.")
+            + (f" {multi} blok tek çağrıya sığmadığı için birden çok çağrıda üretilecek (bloklar bölünmedi)."
+               if multi else "")
         )
         if result.notes and self.state.block_edits:
             self.info.setText(self.info.text() + f" {len(self.state.block_edits)} düzenleme uygulanmış.")
@@ -528,6 +532,10 @@ class BlocksPage(QWidget):
         if found:
             lines.append("<b>Uyumsuzluklar</b><br>" + "<br>".join(
                 f"{d.id} {d.refdes}: {DISC_LABELS.get(d.kind, d.kind)}" for d in found))
+        if block.est_calls > 1:
+            lines.append(f"<b>Üretim</b><br>Tek çağrıya sığmıyor ({block.call_note}); blok bölünmeden "
+                         f"~{block.est_calls} çağrıda üretilir. Her çağrıda bloğun tüm bağlantısı vardır, "
+                         "datasheet'ler parça gruplarına dağıtılır.")
         if block.warnings:
             lines.append("<b>Uyarı</b><br>" + "<br>".join(block.warnings))
         self.detail.setHtml("<p>" + "</p><p>".join(lines) + "</p>")

@@ -68,6 +68,10 @@ class Block:
     ics: list[str] = field(default_factory=list)
     est_tokens: int = 0
     est_output_tokens: int | None = None   # tahmini cevap boyu (çıktı bütçesi verildiyse)
+    # En büyük tek çağrının girdisi: bağlantı özeti + tek bir datasheet (blok birden çok çağrıda üretilebilir).
+    est_call_tokens: int = 0
+    est_calls: int = 1                      # tahmini model çağrısı (blok tek çağrıya sığmazsa > 1)
+    call_note: str = ""                     # neden çok çağrı
     warnings: list[str] = field(default_factory=list)
 
 
@@ -80,9 +84,11 @@ class BlockResult:
     hubs: list[str] = field(default_factory=list)
     output_budget: int = 0                 # blok cevabı için çıktı bütçesi (0: kontrol edilmedi)
     output_factor: float = 1.0
+    payloads: dict = field(default_factory=dict, repr=False)   # blok -> modele gidecek tam girdi
+    chars_per_token: float = 3.0
 
     def over_budget(self) -> list[Block]:
-        return [b for b in self.blocks if b.est_tokens > self.budget]
+        return [b for b in self.blocks if (b.est_call_tokens or b.est_tokens) > self.budget]
 
 
 class _Splitter:
@@ -133,24 +139,29 @@ class _Splitter:
         return main_output_tokens(self.board, refs, n_disc, self.output_factor)
 
     def cost(self, refs) -> int:
-        cost = self.input_cost(refs)
-        if self.output_budget:
-            cost = max(cost, int(self.output_cost(refs) * self.budget / self.output_budget))
-        return cost
+        """Bölme maliyeti (kullanıcı isteği 2026-11-03: bağlam kopmasın): blok tek çağrıya sığmasa da bölünmez,
+        çağrılara bölünür (``call_plan``). Bloğu bölmeyi gerektiren tek şey, her çağrıda bulunan bağlantı
+        özetinin ve en büyük tek datasheet'in girdi bütçesini aşmasıdır. Datasheet toplamı ve cevap boyu
+        yalnız çağrı sayısını artırır."""
+        return self.input_cost(refs)
+
+    def _datasheet_cost(self, ds) -> int:
+        if ds.key_mpn not in self._ds_cost:
+            users = [u for u in self.populated if self.board.datasheet_for(u) is ds]
+            pins = connected_pins(self.board, users, ds)
+            self._ds_cost[ds.key_mpn] = estimate_tokens(compact_datasheet(ds, pins), self.cpt)
+        return self._ds_cost[ds.key_mpn]
 
     def input_cost(self, refs) -> int:
-        seen, total = set(), 0
+        total, biggest, seen = 0, 0, set()
         for r in refs:
             total += self._comp_cost[r]
             ds = self.board.datasheet_for(r)
             if ds is not None and ds.key_mpn not in seen:
                 seen.add(ds.key_mpn)
-                if ds.key_mpn not in self._ds_cost:
-                    users = [u for u in self.populated if self.board.datasheet_for(u) is ds]
-                    pins = connected_pins(self.board, users, ds)
-                    self._ds_cost[ds.key_mpn] = estimate_tokens(compact_datasheet(ds, pins), self.cpt)
-                total += self._ds_cost[ds.key_mpn]
-        return int((total + 200) * self.factor)  # blok başlığı, raylar, arayüz için pay
+                total += 40          # kısa datasheet özeti
+                biggest = max(biggest, self._datasheet_cost(ds))
+        return int((total + biggest + 200) * self.factor)  # blok başlığı, raylar, arayüz için pay
 
     def ics(self, refs) -> list[str]:
         return [r for r in refs if self.cat[r] == IC]
@@ -449,10 +460,10 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
         splitter.factor = factor
         result = _split_once(board, verified_rails, splitter, budget, chars_per_token, discrepancies)
         # Tam girdisi bütçeyi aşan, bölünebilir (çok parçalı) blok varsa tahmin katsayısını büyütüp yeniden böl.
-        over = [b for b in result.blocks if b.est_tokens > budget and len(b.components) > 1]
+        over = [b for b in result.blocks if b.est_call_tokens > budget and len(b.components) > 1]
         if not over:
             break
-        ratios = [b.est_tokens / max(1, splitter.input_cost(b.components) / factor) for b in over]
+        ratios = [b.est_call_tokens / max(1, splitter.input_cost(b.components) / factor) for b in over]
         new_factor = max(ratios) * 1.05
         if new_factor <= factor * 1.01:
             break
@@ -460,18 +471,33 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
     if factor > 1.0:
         result.notes.append(f"Blokların tam girdisi bölme tahmininden büyük çıktı; bölme {factor:.2f} katsayıyla "
                             "yeniden yapıldı.")
-    if output_budget:
-        result.output_budget, result.output_factor = output_budget, output_factor
-        for b in result.blocks:
-            b.est_output_tokens = main_output_tokens(board, b.components, sum(disc_refs.get(r, 0) for r in b.components),
-                                                     output_factor)
-            if b.est_output_tokens > output_budget and len(b.components) > 1:
-                b.warnings.append(f"Tahmini cevap {b.est_output_tokens} token, çıktı bütçesi {output_budget}; "
-                                  "cevap parçalara bölünerek alınır.")
-        result.notes.append(f"Bloklar çıktı sınırına göre de bölündü: blok cevabı en fazla ~{output_budget} token"
-                            + (f" (model cevapları tahminden {output_factor:g} kat uzun ölçüldü)" if output_factor > 1 else "")
-                            + ".")
+    result.output_budget, result.output_factor = output_budget, output_factor
+    plan_calls(board, result, disc_refs)
+    multi = [b for b in result.blocks if b.est_calls > 1]
+    if multi:
+        result.notes.append(f"{len(multi)} blok tek çağrıya sığmadığı için bölünmedi, birden çok çağrıda üretilecek "
+                            f"({', '.join(b.block_id for b in multi[:8])}{' …' if len(multi) > 8 else ''}); her "
+                            "çağrıda bloğun tüm bağlantısı bulunur.")
     return result
+
+
+def plan_calls(board, result: "BlockResult", disc_refs: dict[str, int] | None = None,
+               chars_per_token: float | None = None) -> None:
+    """Her blok için tahmini çağrı sayısı ve çıktı tahmini (blok önizlemede gösterilir)."""
+    from .call_plan import plan_block_calls
+    from .output_estimate import OUTPUT_SAFETY
+    disc_refs = disc_refs or {}
+    cpt = chars_per_token or result.chars_per_token
+    for b in result.blocks:
+        n_disc = sum(disc_refs.get(r, 0) for r in b.components)
+        b.est_output_tokens = main_output_tokens(board, b.components, n_disc, result.output_factor) \
+            if result.output_budget else None
+        payload = result.payloads.get(b.block_id)
+        if payload is None:
+            continue
+        model_out = int(result.output_budget / OUTPUT_SAFETY) if result.output_budget else 10 ** 9
+        plan = plan_block_calls(board, b, payload, result.budget, model_out, cpt, n_disc, result.output_factor)
+        b.est_calls, b.call_note = plan.calls, plan.reason
 
 
 def _split_once(board, verified_rails, splitter, budget, chars_per_token, discrepancies) -> "BlockResult":
@@ -511,12 +537,20 @@ def _assemble(board, verified_rails, splitter, final, budget, chars_per_token, d
         d.block_id = block_of.get(d.refdes)
         if d.block_id:
             by_block[d.block_id].append(d.to_dict())
+    from .call_plan import base_payload
+    payloads = {}
     for b in blocks:
-        b.est_tokens = estimate_tokens(block_payload(board, b, rail_map, by_block.get(b.block_id)),
-                                       chars_per_token)
-        if b.est_tokens > budget:
-            b.warnings.append(f"Tahmini {b.est_tokens} token, bütçe {budget}. Tek parça/datasheet bütçeyi aşıyor.")
-    return BlockResult(blocks, block_of, budget, list(notes), hubs=list(hubs))
+        payload = block_payload(board, b, rail_map, by_block.get(b.block_id))
+        payloads[b.block_id] = payload
+        b.est_tokens = estimate_tokens(payload, chars_per_token)
+        biggest = max((estimate_tokens(d, chars_per_token) for d in payload.get("datasheets", [])), default=0)
+        b.est_call_tokens = min(b.est_tokens,
+                                estimate_tokens(base_payload(board, b, payload), chars_per_token) + biggest)
+        if b.est_call_tokens > budget:
+            b.warnings.append(f"Bağlantı özeti ve en büyük datasheet ~{b.est_call_tokens} token, bütçe {budget}. "
+                              "Tek parça/datasheet bütçeyi aşıyor.")
+    return BlockResult(blocks, block_of, budget, list(notes), hubs=list(hubs), payloads=payloads,
+                       chars_per_token=chars_per_token)
 
 
 # --- elle / yapay zekâ önerisiyle düzenleme -----------------------------------------------------
@@ -557,7 +591,7 @@ def apply_block_edits(board: LoadedBoard, verified_rails: list[dict], result: Bl
     sp = _Splitter(board, rail_types, budget, chars_per_token, 0, 3, output_budget=result.output_budget,
                    output_factor=result.output_factor, disc_refs=disc_refs)
     # Bütçe kontrolü bloğun tam girdisine göre: mevcut blokların tam tahmini / bölme tahmini oranı.
-    ratios = [b.est_tokens / max(1, sp.input_cost(b.components)) for b in result.blocks if b.est_tokens]
+    ratios = [b.est_call_tokens / max(1, sp.input_cost(b.components)) for b in result.blocks if b.est_call_tokens]
     sp.factor = max(1.0, max(ratios, default=1.0))
     groups = [{"kind": b.kind, "refs": list(b.components), "name": b.name} for b in result.blocks]
     applied, rejected = [], []
@@ -639,6 +673,7 @@ def apply_block_edits(board: LoadedBoard, verified_rails: list[dict], result: Bl
     notes = list(result.notes) + [f"Düzenleme: {describe_edit(e)}" for e in applied]
     edited = _assemble(board, verified_rails, sp, final, budget, chars_per_token, discrepancies, notes, result.hubs)
     edited.output_budget, edited.output_factor = result.output_budget, result.output_factor
+    plan_calls(board, edited, disc_refs)
     return edited, applied, rejected
 
 
