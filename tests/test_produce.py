@@ -402,3 +402,23 @@ def test_truncated_inside_key_is_closed_at_last_complete_item():
     assert parse_json_response(text) == {"block_id": "B01", "components": [{"refdes": "R1", "role": "çekme"}]}
     text = '{"claims": [{"text": "U1 \\"EN\\" pini", "refs": ["U1"]}, {"text": "x", "re'
     assert parse_json_response(text)["claims"] == [{"text": 'U1 "EN" pini', "refs": ["U1"]}, {"text": "x"}]
+
+
+# --- kendini tekrar eden model (kullanıcı bildirimi 2026-11-03) ----------------------------------
+
+def test_repeating_output_is_trimmed_without_continuation():
+    """4.178 token'lık bloğun cevabı 3 × 8.192 token'ı doldurup bitmedi: model aynı öğeyi tekrar ediyordu."""
+    item = '{"pin": "3", "expected_connection": "giriş", "check_status": "ok", "check_note": "aynı not"}, '
+    head = '{"block_id": "B01", "name": "Güç", "pin_checks": [{"pin": "1", "check_status": "ok"}, '
+    looping = head + item * 400                              # sınırda kesildi, hâlâ tekrar ediyor
+    client = _LimitClient([FakeResult(looping[:24000], finish="stop", completion=8192)])
+    obj, rec = ask_json(client, [{"role": "user", "content": "x"}], lambda o: [], 2)
+    assert rec["continuations"] == 0 and rec["loop_trimmed"] == 1 and rec["attempts"] == 1
+    assert obj["block_id"] == "B01"
+    assert 2 <= len(obj["pin_checks"]) <= 3                 # tekrar atıldı, ilk öğeler korundu
+
+
+def test_normal_long_output_is_not_mistaken_for_a_loop():
+    from pcb_analyzer.pipeline.produce import _trim_repetition
+    items = ", ".join(f'{{"refdes": "R{i}", "role": "çekme direnci {i}", "net": "N${1000 + i}"}}' for i in range(400))
+    assert _trim_repetition('{"components": [' + items) is None

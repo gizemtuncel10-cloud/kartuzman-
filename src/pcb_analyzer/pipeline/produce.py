@@ -203,6 +203,13 @@ def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], m
                          "estimated": estimate_tokens(call_convo, calibrator.chars_per_token if calibrator else 3.0)})
             text = _join_continuation(text, result.content) if cont else result.content
             record["raw"].append(result.content)
+            trimmed = _trim_repetition(text)
+            if trimmed is not None:
+                # Model kendini tekrar ediyor (aynı parçayı yazıp bitirmiyor): devam istenmez, tekrar atılır,
+                # kalan metin ayrıştırıcıda son tam öğeye kadar kapatılır.
+                text = trimmed
+                record["loop_trimmed"] = record.get("loop_trimmed", 0) + 1
+                break
             if not (result.truncated or _cut_at_limit(client, result, text, max_tokens)):
                 break
             record["continuations"] += 1
@@ -226,6 +233,29 @@ def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], m
         return fixed, record
     raise CallFailed(f"{max_corrections} düzeltme turundan sonra geçerli cevap alınamadı: {record['errors'][-1][0]}",
                      record)
+
+
+_LOOP_WINDOW = 300        # bu uzunluktaki son parça metinde …
+_LOOP_REPEATS = 3         # … en az bu kadar geçiyorsa model döngüye girmiş sayılır
+
+
+def _trim_repetition(text: str) -> str | None:
+    """Model aynı metni tekrar tekrar yazıyorsa (kullanıcı bildirimi 2026-11-03: 4.178 token'lık bir bloğun
+    cevabı 3 × 8.192 token'ı doldurup bitmedi) ilk tekrarın başına kadar kırpılmış metni, yoksa None döndürür.
+    Gerçek bir cevapta aynı 300 karakter üç kez geçmez (pin numaraları, refdes'ler farklıdır)."""
+    if len(text) < _LOOP_WINDOW * _LOOP_REPEATS * 2:
+        return None
+    tail = text[-_LOOP_WINDOW:]
+    if text.count(tail) < _LOOP_REPEATS:
+        return None
+    first = text.find(tail)
+    second = text.find(tail, first + 1)
+    # Tekrar eden döngünün periyodu: ilk iki geçiş arası. Döngünün ilk turu korunur, sonrası atılır.
+    period = second - first
+    start = first
+    while start - period >= 0 and text[start - period:start] == text[start:start + period]:
+        start -= period
+    return text[:start + period]
 
 
 def _cut_at_limit(client, result, text: str, max_tokens: int | None) -> bool:
@@ -449,6 +479,8 @@ class ProductionRun:
                 msg = f"{block.block_id}: tamam ({record['attempts']} çağrı"
                 msg += f", {record['corrections']} düzeltme" if record["corrections"] else ""
                 msg += f", {record['continuations']} devam" if record["continuations"] else ""
+                msg += (f", {record['loop_trimmed']} kez tekrar eden cevap kırpıldı" if record.get("loop_trimmed")
+                        else "")
                 msg += ")"
                 if record.get("repaired"):
                     msg += f"; geçersiz kısımlar ayıklandı ({len(record['repaired'])} not, ayrıntı belirsizliklerde)"
@@ -526,6 +558,8 @@ class ProductionRun:
             if total is not None:
                 for key in ("attempts", "corrections", "continuations", "prompt_tokens", "completion_tokens"):
                     rec[key] += total[key]
+                if total.get("loop_trimmed"):
+                    rec["loop_trimmed"] = rec.get("loop_trimmed", 0) + total["loop_trimmed"]
                 rec["raw"] = total["raw"] + rec["raw"]
                 rec["errors"] = total["errors"] + [[f"önceki plan başarısız ({total['error']}); '{label}' denendi"]] \
                     + rec["errors"]
@@ -550,6 +584,8 @@ class ProductionRun:
         def merge(rec):
             for key in ("attempts", "corrections", "continuations", "prompt_tokens", "completion_tokens"):
                 record[key] += rec[key]
+            if rec.get("loop_trimmed"):
+                record["loop_trimmed"] = record.get("loop_trimmed", 0) + rec["loop_trimmed"]
             record["raw"].extend(rec["raw"])
             record["errors"].extend(rec["errors"])
             if rec.get("repaired"):
