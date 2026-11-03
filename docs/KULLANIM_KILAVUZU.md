@@ -103,6 +103,7 @@ Diğer sekmeler:
    - **Datasheet eşleşmeleri:** hangi parça hangi dosyayla, hangi kuralla (tam / sonek atılmış / önek) eşleşti.
    - **Datasheet'siz entegreler ve türü eksik parçalar:** datasheet'i bulunmayan entegreler (yalnız tür, değer ve bağlantılarıyla analiz edilirler) ve türü olmayan parçalar. Türleri bu tabloda düzeltilir (aşağıya bakın).
    - **Tutarsızlıklar:** `components[].pins` ile `nets[].connections` arasındaki farklar ve `board.stats` sayım farkları.
+     Datasheet sorunları da burada listelenir. **"Pin alanları tanınmadı"** veya **"Hiçbir pinde görev/elektriksel/bağlantı bilgisi yok"** satırı görürseniz datasheet'teki pin alanlarının adı programın tanıdığı adlardan farklıdır; satırda alan adları yazar (içerik değil). Bu adları bize bildirin, okuyucuya eklenir. Tanınan adlar: Pin numarası/Pin No/Pin, Pin adı/Name/Sinyal adı, Görevi/Fonksiyon/Function/Açıklama, Elektriksel karakteristik, Bağlantı şekli/Bağlantı/Önerilen bağlantı, Önemli diğer ayrıntılar/Detay/Not.
    - **Dönüştürücü uyarıları:** netlist'teki `warnings` metinleri.
 
 **Türleri tamamlama:** Türü olmayan veya `unknown` olan parçaların datasheet'i varsa tür datasheet'teki "Tip" alanından kendiliğinden gelir. Kalanlar için:

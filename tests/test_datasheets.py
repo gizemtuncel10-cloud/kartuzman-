@@ -100,3 +100,46 @@ def test_ic_without_type_or_datasheet_is_still_ic(tmp_path):
     board = build_board(parse_netlist(netlist), scan_datasheets(tmp_path), Patterns())
     assert board.category("U1") == "ic" and board.category("U6") == "ic"
     assert board.classes["U1"].reason == "pasif listesinde değil"
+
+
+# --- Pin alanı adları farklı yazılmış datasheet'ler (kullanıcı bildirimi 2026-11-03) ---
+
+def _write_ds(tmp_path, pins):
+    import json as _json
+    data = {"1. TEMEL BİLGİLER": {"Parça numarası (MPN)": "ALT1"}, "4. PINLER VE PIN FONKSİYONLARI": pins}
+    (tmp_path / "ALT1.json").write_text(_json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return scan_datasheets(tmp_path)
+
+
+def test_pin_field_synonyms_are_read(tmp_path):
+    index = _write_ds(tmp_path, [
+        {"Pin No": "01", "Pin Adı": "EN", "Pin Görevi": "Etkinleştirme",
+         "Elektriksel Karakteristik": "VIH 1,4 V", "Bağlantı": "Pull-up ile VCC'ye",
+         "Notlar": "Boşta bırakmayın"},
+        {"Pin": "4, 8", "Name": "GND", "Function": {"Ana": "Toprak", "Ek": "Termal"}},
+    ])
+    ds = index.datasheets[0]
+    by = {p.number: p for p in ds.pins}
+    assert by["1"].function == "Etkinleştirme"
+    assert by["1"].electrical == "VIH 1,4 V"
+    assert by["1"].connection == "Pull-up ile VCC'ye"
+    assert by["1"].details == "Boşta bırakmayın"
+    assert by["4"].name == by["8"].name == "GND"
+    assert by["8"].function == "Ana: Toprak; Ek: Termal"
+    assert not [i for i in index.issues if i.kind in ("unknown_pin_fields", "empty_pin_fields")]
+
+
+def test_unknown_pin_fields_are_reported(tmp_path):
+    index = _write_ds(tmp_path, [{"Pin numarası": "1", "Pin adı": "IN", "Xyz": "?"}])
+    kinds = {i.kind: i.message for i in index.issues}
+    assert "'Xyz'" in kinds["unknown_pin_fields"]
+    assert "empty_pin_fields" in kinds
+
+
+def test_pin_number_forms():
+    from pcb_analyzer.datasheets.loader import pin_numbers
+    assert pin_numbers("Pin 3") == ["3"]
+    assert pin_numbers(5) == ["5"]
+    assert pin_numbers("4-6") == ["4", "5", "6"]
+    assert pin_numbers("A1") == ["A1"]
+    assert pin_numbers("9 ve 10") == ["9", "10"]

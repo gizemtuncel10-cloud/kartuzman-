@@ -141,6 +141,8 @@ Dosya adı ve içindeki `"Parça numarası (MPN)"` alanı netlist'teki `manufact
 
 Dosya okuma: UTF-8 (BOM'lu da) olmazsa Windows Türkçe (cp1254) denenir ve bildirilir; kökü nesne listesi olan dosyada her nesne ayrı datasheet'tir. Aynı MPN'e birden fazla dosya varsa `duplicate_mpn` bildirilir, pin listesi en dolu olan seçilir ve eşleşme "gözden geçir" olarak işaretlenir.
 
+**Pin alanı adları (kullanıcı bildirimi, 2026-11-03: tüm entegrelerde `datasheet_function`, `datasheet_electrical`, `datasheet_connection` boş geliyordu):** pin kaydındaki anahtarlar tam ad yerine sözcükle tanınır (`pin_field`): numara (Pin No, Pin, numara), ad (Pin adı, Name, Sinyal adı), görev (Görevi, Pin görevi, Fonksiyon, Function, Açıklama, Tanım), elektriksel (Elektriksel karakteristik, Seviye), bağlantı (Bağlantı şekli, Bağlantı, Önerilen…, Kullanım), diğer (Önemli diğer…, Ayrıntı, Detay, Not). İç içe nesne/liste değerleri düz metne açılır. Pin numarası "Pin 1", "01", sayı, "4, 8", "4/8", "4-6", "9 ve 10" biçimlerinde okunur (çok pinli kayıt her pine yazılır). Tanınmayan anahtarlar `unknown_pin_fields`, hiçbir pinde görev/elektriksel/bağlantı bilgisi olmayan dosya `empty_pin_fields` (alan adlarıyla) olarak Girdi ekranının sorunlar listesinde bildirilir.
+
 Eşleşme kuralları: büyük/küçük harf ve sonek farkını (`-T1-E3`, bant/makara kodları) normalize ederek eşleştir. Eşleşmeyen parçalar `datasheet_status: "missing"` olur. Bu parçalar yalnızca tip, değer ve bağlantılarla analiz edilir.
 
 ---

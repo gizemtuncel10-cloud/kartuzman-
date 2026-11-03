@@ -6,6 +6,7 @@ Bölüm ve alan adları Türkçe karakter/büyük-küçük harf farkına duyars�
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,6 +40,7 @@ class Datasheet:
     specs: dict = field(default_factory=dict)
     pins: list[DatasheetPin] = field(default_factory=list)
     raw: dict = field(default_factory=dict)
+    unknown_pin_keys: list[str] = field(default_factory=list)   # tanınmayan pin alanı adları
 
     @property
     def part_type(self) -> str | None:
@@ -88,23 +90,109 @@ def _clean(value) -> str | None:
     return text
 
 
+# Pin kaydı alanlarının tanınması: anahtar adı Türkçe/İngilizce farklı yazılabilir
+# ("Görevi", "Pin görevi", "Fonksiyon", "Elektriksel karakteristik", "Bağlantı"...). Sıra önemlidir:
+# "Önemli diğer elektriksel ayrıntılar" önce "details" olarak tanınmalı.
+_PIN_FIELD_WORDS: list[tuple[str, tuple[str, ...]]] = [
+    ("details", ("diger", "ayrinti", "detay", "other", "detail", "not", "note")),
+    ("number", ("numara", "number", "pin no", "no.", "pin #", "pin_no", "pinno", "ball")),
+    ("name", ("adi", "ad ", "isim", "name", "sinyal", "signal", "etiket", "label")),
+    ("electrical", ("elektrik", "electrical", "karakteristik", "characteristic", "seviye", "level")),
+    ("connection", ("baglanti", "baglan", "connection", "connect", "kullanim", "usage", "oneri")),
+    ("function", ("gorev", "fonksiyon", "function", "islev", "aciklama", "description", "tanim",
+                  "amac", "purpose")),
+]
+_PIN_FIELD_EXACT = {"pin": "number", "no": "number", "#": "number", "ad": "name", "tip": "electrical",
+                    "type": "electrical"}
+
+
+def pin_field(key: str) -> str | None:
+    """Pin kaydındaki bir anahtarın hangi alana karşılık geldiği (yoksa ``None``)."""
+    k = " ".join(fold(str(key)).replace("_", " ").split())
+    if k in _PIN_FIELD_EXACT:
+        return _PIN_FIELD_EXACT[k]
+    padded = k + " "
+    for field_name, words in _PIN_FIELD_WORDS:
+        if any(w in padded for w in words):
+            return field_name
+    return None
+
+
+def _text(value) -> str | None:
+    """Alan değerini metne çevirir; iç içe nesne/liste düz metne açılır."""
+    if isinstance(value, dict):
+        parts = [f"{k}: {t}" for k, v in value.items() if (t := _text(v))]
+        return "; ".join(parts) or None
+    if isinstance(value, list):
+        parts = [t for v in value if (t := _text(v))]
+        return "; ".join(parts) or None
+    return _clean(value)
+
+
+_PIN_PREFIX = re.compile(r"^(?:pin|pn|p)\s*[#:.]?\s*", re.IGNORECASE)
+_PIN_LIST_SPLIT = re.compile(r"\s*[,;/]\s*|\s+ve\s+|\s+and\s+", re.IGNORECASE)
+_PIN_RANGE = re.compile(r"^(\d+)\s*[-–]\s*(\d+)$")
+MAX_PIN_RANGE = 64
+
+
+def _one_pin(text: str) -> str:
+    text = _PIN_PREFIX.sub("", text.strip()).strip().rstrip(".")
+    return str(int(text)) if text.isdigit() else text      # "01" -> "1"; "A1" olduğu gibi
+
+
+def pin_numbers(value) -> list[str]:
+    """Datasheet pin numarası alanı -> netlist pin numaraları.
+    "1" / 1 / "Pin 1" / "01" -> ["1"]; "4, 8" ve "4/8" -> ["4", "8"]; "4-6" -> ["4", "5", "6"]."""
+    if isinstance(value, list):
+        return [n for v in value for n in pin_numbers(v)]
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    text = _clean(value)
+    if text is None:
+        return []
+    out: list[str] = []
+    for part in _PIN_LIST_SPLIT.split(text):
+        if not part:
+            continue
+        rng = _PIN_RANGE.match(_PIN_PREFIX.sub("", part.strip()))
+        if rng and 0 < int(rng.group(2)) - int(rng.group(1)) <= MAX_PIN_RANGE:
+            out.extend(str(i) for i in range(int(rng.group(1)), int(rng.group(2)) + 1))
+        else:
+            one = _one_pin(part)
+            if one:
+                out.append(one)
+    return list(dict.fromkeys(out))
+
+
 def parse_datasheet(data: dict, path: Path) -> Datasheet:
     basic = _get(data, SECTION_BASIC)
     basic = basic if isinstance(basic, dict) else {}
     specs = _get(data, SECTION_SPECS)
     pins_raw = _get(data, SECTION_PINS)
     pins = []
+    unknown: set[str] = set()
     for p in pins_raw if isinstance(pins_raw, list) else []:
         if not isinstance(p, dict):
             continue
-        pins.append(DatasheetPin(
-            number=_clean(_get(p, "pin numarasi")),
-            name=_clean(_get(p, "pin adi")),
-            function=_clean(_get(p, "gorevi")),
-            electrical=_clean(_get(p, "elektriksel karakteristigi")),
-            connection=_clean(_get(p, "baglanti sekli")),
-            details=_clean(_get(p, "onemli diger")),
-        ))
+        fields: dict[str, object] = {}
+        for key, value in p.items():
+            name = pin_field(key)
+            if name is None:
+                unknown.add(str(key))
+            elif name not in fields:
+                fields[name] = value
+            else:   # aynı alana ikinci anahtar: metin birleştirilir
+                fields[name] = [fields[name], value]
+        numbers = pin_numbers(fields.get("number")) or [None]
+        for number in numbers:
+            pins.append(DatasheetPin(
+                number=number,
+                name=_text(fields.get("name")),
+                function=_text(fields.get("function")),
+                electrical=_text(fields.get("electrical")),
+                connection=_text(fields.get("connection")),
+                details=_text(fields.get("details")),
+            ))
     return Datasheet(
         path=path,
         mpn=_clean(_get(basic, "parca numarasi")),
@@ -114,6 +202,7 @@ def parse_datasheet(data: dict, path: Path) -> Datasheet:
         specs=specs if isinstance(specs, dict) else {},
         pins=pins,
         raw=data,
+        unknown_pin_keys=sorted(unknown),
     )
 
 
@@ -140,6 +229,14 @@ def scan_datasheets(folder: str | Path) -> DatasheetIndex:
                 index.issues.append(DatasheetIssue("missing_mpn", "MPN alanı yok, dosya adı kullanıldı.", path.name))
             if not ds.pins:
                 index.issues.append(DatasheetIssue("no_pins", "Pin listesi yok veya boş.", path.name))
+            if ds.pins and ds.unknown_pin_keys:
+                index.issues.append(DatasheetIssue(
+                    "unknown_pin_fields", "Pin alanları tanınmadı, okunmadı: "
+                    + ", ".join(f"'{k}'" for k in ds.unknown_pin_keys[:8]), path.name))
+            if ds.pins and not any(p.function or p.electrical or p.connection or p.details for p in ds.pins):
+                index.issues.append(DatasheetIssue(
+                    "empty_pin_fields", "Hiçbir pinde görev/elektriksel/bağlantı bilgisi yok "
+                    "(alan adları: " + ", ".join(f"'{k}'" for k in _pin_keys(data)[:8]) + ").", path.name))
             index.datasheets.append(ds)
     by_mpn: dict[str, list[Datasheet]] = {}
     for ds in index.datasheets:
@@ -151,6 +248,15 @@ def scan_datasheets(folder: str | Path) -> DatasheetIndex:
                 "duplicate_mpn", f"{items[0].key_mpn} için {len(items)} datasheet var ({names}); "
                 "pin listesi en dolu olan kullanılır.", items[0].path.name))
     return index
+
+
+def _pin_keys(data: dict) -> list[str]:
+    pins = _get(data, SECTION_PINS)
+    keys: dict[str, None] = {}
+    for p in pins if isinstance(pins, list) else []:
+        if isinstance(p, dict):
+            keys.update(dict.fromkeys(map(str, p)))
+    return list(keys)
 
 
 def _read_json(path: Path, index: DatasheetIndex):
