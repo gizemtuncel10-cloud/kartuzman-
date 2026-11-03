@@ -56,7 +56,7 @@ def summary_code_validation(summary: dict | None, board: LoadedBoard, blocks: Bl
 
 def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResult,
                         discrepancies: list[Discrepancy], model_id: str, model_name: str,
-                        result: dict) -> dict:
+                        result: dict, test_plan: bool = True) -> dict:
     nl = board.netlist
     block_records = result.get("blocks", {})
     responses = {bid: rec["response"] for bid, rec in block_records.items()
@@ -200,7 +200,9 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
                 "net": item["net"], "block_id": (item["blocks"] or [""])[0], "source": "code",
                 "reason": f"Test noktası/konnektör yok; kritik: {item['critical_reason']} "
                           f"(bağlı: {', '.join(item['ic_pins'])})"})
-    tk["test_plan"] = build_test_plan(dc, tk["power_tree_code"], block_of, tk["expected_measurements"])
+    # Test planı ayardan kapatılabilir (kullanıcı isteği 2026-11-03); alan şema için boş liste kalır.
+    tk["test_plan"] = (build_test_plan(dc, tk["power_tree_code"], block_of, tk["expected_measurements"])
+                       if test_plan else [])
 
     summary_rec = result.get("summary") or {}
     summary = summary_rec.get("response") if summary_rec.get("status") == "ok" else None

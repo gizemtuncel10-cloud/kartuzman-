@@ -36,6 +36,7 @@ def config_for(url, names=("good", "good", "good"), max_out=8192):
         m.api_url, m.model_name, m.max_output_tokens, m.max_retries = url, name, max_out, 0
     cfg.thresholds.max_correction_rounds = 2
     cfg.thresholds.failed_block_retry_wait_s = 0
+    cfg.thresholds.make_test_plan = True        # plan dosyalarını da sınayan testler
     return cfg
 
 

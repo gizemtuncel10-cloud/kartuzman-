@@ -88,7 +88,8 @@ def build_merged(run: ProductionRun, results: dict[str, dict], score: ScoringRes
             synthetic["blocks"][b.block_id] = results[w]["blocks"][b.block_id]
         else:
             synthetic["blocks"][b.block_id] = {"status": "failed", "error": "hiçbir model bu bloğu üretemedi"}
-    doc = assemble_model_json(run.board, run.rails, run.blocks, run.discrepancies, MERGED_ID, "", synthetic)
+    doc = assemble_model_json(run.board, run.rails, run.blocks, run.discrepancies, MERGED_ID, "", synthetic,
+                              test_plan=run.config.thresholds.make_test_plan)
 
     source_map = {}
     for block in doc["blocks"]:

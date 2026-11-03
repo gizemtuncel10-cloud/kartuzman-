@@ -334,17 +334,19 @@ class RunPage(QWidget):
             import json
             from ...pipeline.test_plan import write_test_plan
             doc = json.loads(outputs[single]["path"].read_text(encoding="utf-8"))
-            plan_paths = write_test_plan(doc, run.out_dir)
+            plan_paths = write_test_plan(doc, run.out_dir, run.config.thresholds.make_test_plan)
             self.state.production["single_doc"] = doc
-            self._log(f"Tek model sonucu: {outputs[single]['path']}; test planı: "
-                      + ", ".join(p.name for p in plan_paths))
+            self._log(f"Tek model sonucu: {outputs[single]['path']}"
+                      + (f"; test planı: {', '.join(p.name for p in plan_paths)}" if plan_paths
+                         else " (test planı ayardan kapalı)"))
         if final is not None:
             self._log(f"Birleştirilmiş JSON yazıldı: {final['merged_path']}"
                       + (f" (ŞEMA HATASI: {final['schema_errors'][0]})" if final["schema_errors"] else ""))
             if final["issues"]:
                 self._log(f"Tutarlılık kontrolü: {len(final['issues'])} sorun (skor logunda).")
             plan = final["merged"]["test_knowledge"].get("test_plan", [])
-            self._log(f"Test planı yazıldı: {len(plan)} satır ({', '.join(p.name for p in final['test_plan_paths'])})")
+            if final["test_plan_paths"]:
+                self._log(f"Test planı yazıldı: {len(plan)} satır ({', '.join(p.name for p in final['test_plan_paths'])})")
             rec = final["summary_record"]
             self._log(f"Kart özeti ({final['writer']}): " + ("yazıldı" if rec["status"] == "ok" else f"yazılamadı – {rec['error']}"))
         if paths:

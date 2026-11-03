@@ -229,7 +229,7 @@ Düğmeler:
 | `merged_best.json` | Blok bazında en iyi versiyonlar + birleştirilmiş kart özeti. Her blokta `source_model`, `block_score`, `disputed`, `low_confidence` alanları bulunur |
 | `scoring_log.md` / `scoring_log.json` | Skorlama ve karar logu (okunur / makine okunur) |
 | `bloklar/` | Analizde kullanılan bloklar, blok başına bir Markdown dosyası (`B01_….md`) + `00_ozet.md` |
-| `test_plan.xlsx` / `test_plan.csv` | `merged_best.json` içindeki test planının Excel ve CSV hâli (CSV: `;` ayırıcı, ondalık virgül, Excel'de doğrudan açılır) |
+| `test_plan.xlsx` / `test_plan.csv` | **Yalnız Ayarlar → Eşikler'de "Test planı oluştur" açıksa** (varsayılan kapalı). `merged_best.json` içindeki test planının Excel ve CSV hâli (CSV: `;` ayırıcı, ondalık virgül, Excel'de doğrudan açılır) |
 
 **Entegre ayrıntıları** (`components[]` içinde):
 

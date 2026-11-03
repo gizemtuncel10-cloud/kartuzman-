@@ -33,6 +33,7 @@ def config_for(url, names=("good", "good", "wrongconn")) -> AppConfig:
     for m, name in zip(cfg.models, names):
         m.api_url, m.model_name, m.max_retries = url, name, 0
     cfg.thresholds.failed_block_retry_wait_s = 0
+    cfg.thresholds.make_test_plan = True        # plan dosyalarını da sınayan testler
     return cfg
 
 
@@ -148,3 +149,21 @@ def test_cli_single_model(tmp_path):
     names = {p.name for p in (tmp_path / "out").iterdir()}
     assert {"model1.json", "test_plan.xlsx", "test_plan.csv", "bloklar"} <= names and "merged_best.json" not in names
     assert any("tek model: model1" in line for line in logs)
+
+
+def test_test_plan_can_be_turned_off(tmp_path):
+    """Kullanıcı isteği 2026-11-03: test planı oluşturulmasın (varsayılan kapalı)."""
+    assert AppConfig().thresholds.make_test_plan is False
+    nl, ds = write_board(tmp_path / "kart", small_board)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "test_plan.xlsx").write_text("eski", encoding="utf-8")        # önceki çalıştırmadan kalan
+    with MockLLMServer(responder=responder) as srv:
+        cfg = config_for(srv.url)
+        cfg.thresholds.make_test_plan = False
+        result = cli.run_all(nl, ds, out, cfg, ["model1", "model2"], log=lambda *_: None)
+    names = {p.name for p in out.iterdir()}
+    assert "test_plan.xlsx" not in names and "test_plan.csv" not in names
+    assert result["final"]["merged"]["test_knowledge"]["test_plan"] == []
+    model1 = json.loads((out / "model1.json").read_text(encoding="utf-8"))
+    assert model1["test_knowledge"]["test_plan"] == [] and result["final"]["schema_errors"] == []

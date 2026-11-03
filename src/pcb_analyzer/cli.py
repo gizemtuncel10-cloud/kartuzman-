@@ -60,9 +60,9 @@ def run_all(netlist: Path, datasheets: Path | None, out_dir: Path, config: AppCo
 
         from .pipeline.test_plan import write_test_plan
         doc = json.loads(outputs[model_ids[0]]["path"].read_text(encoding="utf-8"))
-        plan_paths = write_test_plan(doc, out_dir)
+        plan_paths = write_test_plan(doc, out_dir, config.thresholds.make_test_plan)
         log(f"Bitti (tek model: {model_ids[0]}). Çapraz skorlama ve birleştirme yapılmadı.")
-        log(f"Çıktılar: {out_dir} ({outputs[model_ids[0]]['path'].name}, {', '.join(p.name for p in plan_paths)})")
+        log(f"Çıktılar: {out_dir} ({', '.join([outputs[model_ids[0]]['path'].name] + [p.name for p in plan_paths])})")
         return {"board": board, "outputs": outputs, "score": None, "final": None}
     score = ScoringRun(run, results).run(on_event)
     final = finalize(run, results, score, [], writer)

@@ -26,7 +26,7 @@ def finalize(run: ProductionRun, results: dict[str, dict], score: ScoringResult,
     out_dir.mkdir(parents=True, exist_ok=True)
     merged_path = out_dir / "merged_best.json"
     merged_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
-    plan_paths = write_test_plan(doc, out_dir)
+    plan_paths = write_test_plan(doc, out_dir, run.config.thresholds.make_test_plan)
 
     own = {}
     for m in run.model_ids:

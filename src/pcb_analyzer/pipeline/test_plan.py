@@ -259,8 +259,14 @@ def write_xlsx(rows: list[dict], path: Path, sheet_name: str = "Test planı") ->
     return path
 
 
-def write_test_plan(doc: dict, out_dir: Path) -> list[Path]:
-    """Kart bilgi JSON'undaki ``test_knowledge.test_plan`` listesini ``test_plan.xlsx`` ve ``test_plan.csv`` yazar."""
-    rows = doc.get("test_knowledge", {}).get("test_plan", [])
+def write_test_plan(doc: dict, out_dir: Path, enabled: bool = True) -> list[Path]:
+    """Kart bilgi JSON'undaki ``test_knowledge.test_plan`` listesini ``test_plan.xlsx`` ve ``test_plan.csv`` yazar.
+    ``enabled`` kapalıysa (ayar: test planı oluşturulmasın) dosya yazılmaz; önceki çalıştırmadan kalanlar silinir."""
     out_dir = Path(out_dir)
-    return [write_xlsx(rows, out_dir / "test_plan.xlsx"), write_csv(rows, out_dir / "test_plan.csv")]
+    paths = [out_dir / "test_plan.xlsx", out_dir / "test_plan.csv"]
+    if not enabled:
+        for path in paths:
+            path.unlink(missing_ok=True)
+        return []
+    rows = doc.get("test_knowledge", {}).get("test_plan", [])
+    return [write_xlsx(rows, paths[0]), write_csv(rows, paths[1])]

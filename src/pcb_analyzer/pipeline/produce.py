@@ -658,7 +658,8 @@ def write_outputs(run: ProductionRun, results: dict[str, dict]) -> dict[str, dic
         if result is None:
             continue
         doc = assemble_model_json(run.board, run.rails, run.blocks, run.discrepancies,
-                                  model.model_id, model.model_name, result)
+                                  model.model_id, model.model_name, result,
+                                  test_plan=run.config.thresholds.make_test_plan)
         path = Path(run.out_dir) / f"{model.model_id}.json"
         path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
         out[model.model_id] = {"path": path, "schema_errors": validate_board_info(doc),

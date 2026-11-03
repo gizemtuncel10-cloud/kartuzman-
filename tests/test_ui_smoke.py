@@ -21,7 +21,9 @@ def window(app, tmp_path, monkeypatch):
     monkeypatch.setenv("PCB_ANALYZER_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(keystore, "_keyring", lambda: (None, Exception))
     keystore._session_keys.clear()
-    w = MainWindow(AppConfig())
+    cfg = AppConfig()
+    cfg.thresholds.make_test_plan = True        # sonuç ekranının plan sekmesi de sınanır
+    w = MainWindow(cfg)
     yield w
     w.close()
 

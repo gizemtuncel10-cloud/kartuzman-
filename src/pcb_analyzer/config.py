@@ -63,6 +63,7 @@ class Thresholds:
     judge_ratio: float = 0.70              # nihai skor = oran*hakem + (1-oran)*kod
     chars_per_token: float = 3.0           # muhafazakâr token tahmini
     output_token_factor: float = 1.0       # model cevabı tahminden bu kadar uzun (üretimde kendiliğinden ölçülür)
+    make_test_plan: bool = False           # test planı (JSON test_plan, test_plan.xlsx/csv); kullanıcı isteğiyle kapalı
     max_correction_rounds: int = 3         # şemaya uymayan çıktı için düzeltme turu
     failed_block_retry_passes: int = 2     # model bitince başarısız blokları kendiliğinden yeniden deneme turu
     failed_block_retry_wait_s: float = 20.0  # ilk yeniden deneme turundan önce bekleme (sonrakiler 3 katı)
