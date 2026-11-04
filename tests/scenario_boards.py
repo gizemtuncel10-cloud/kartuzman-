@@ -290,7 +290,11 @@ def board_e():
     mcu = {1: "3V3", 2: "GND", 3: "SENS_PWR_ON", 4: "SCL", 5: "SDA"}
     for i in range(6, 32):
         mcu[i] = f"GPIO{i}"
+    mcu[32] = "VDDA_U2"
     b.add("U2", mcu, None, "SYNMCU2", desc="IC MCU 32BIT")
+    b.add("FB1", {1: "3V3", 2: "VDDA_U2"}, "FerriteBead", "FB600", "600R", "FERRITE BEAD 600R")
+    b.c("VDDA_U2", value="1uF", refdes="C201")
+    b.c("VDDA_U2", value="100nF", refdes="C202")
     for i in range(9, 32):                       # LED'ler: merkezin kendi bloğunda kalır
         b.r(f"GPIO{i}", f"LED{i}", "330R")
         b.add(f"D{i}", {1: f"LED{i}", 2: "GND"}, None, "LED-G", desc="LED GREEN 0603")
@@ -319,7 +323,7 @@ def board_e():
                            {"Besleme gerilimi": "1.7V - 3.6V"},
                            [("1", "VDD", "Besleme"), ("2", "VSS", "Toprak"), ("3", "PA0", "GPIO"),
                             ("4", "PB6", "I2C SCL"), ("5", "PB7", "I2C SDA")]
-                           + [(str(i), f"P{i}", "GPIO") for i in range(6, 32)]),
+                           + [(str(i), f"P{i}", "GPIO") for i in range(6, 32)] + [("32", "VDDA", "Analog besleme")]),
         "SYNBUF.json": ds("SYNBUF", "Tampon", "Sinyali tamponlar.", {"Besleme gerilimi": "1.65V - 5.5V"},
                           [("1", "VCC", "Besleme"), ("2", "GND", "Toprak"), ("3", "A", "Giriş"), ("4", "Y", "Çıkış")]),
         "SYNTMP.json": ds("SYNTMP", "Sıcaklık sensörü", "Sıcaklığı I2C ile bildirir.",
@@ -327,6 +331,6 @@ def board_e():
                           [("1", "VDD", "Besleme"), ("2", "GND", "Toprak"), ("3", "SCL", "Seri saat"),
                            ("4", "SDA", "Seri veri"), ("5", "ALERT", "Alarm çıkışı")]),
     }
-    expect = {"rail_voltages": {"VIN_12V": 12.0, "3V3": 3.3, "3V3_SENS": 3.3},
+    expect = {"rail_voltages": {"VIN_12V": 12.0, "3V3": 3.3, "3V3_SENS": 3.3, "VDDA_U2": 3.3},
               "chain": ["R101", "R102", "Q1", "R103", "U3", "C101", "C102", "U4", "R106"]}
     return b.build(), sheets, expect

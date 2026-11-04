@@ -174,10 +174,17 @@ class _Splitter:
     # --- adımlar ---
     def run(self) -> list[tuple[str, list[str]]]:
         core = [r for r in self.populated if self.cat[r] not in (CONNECTOR, TEST_POINT)]
-        power = [r for r in core if not self.signal_nets[r]]
         graph, clusters = self.clusters()
         hub_set = set(self.hubs)
         hub_groups: dict[str, set[str]] = {h: {h} for h in self.hubs}
+        power = []
+        for r in core:
+            if self.signal_nets[r] or r in hub_set:
+                continue
+            # Yalnız merkezi besleyen yerel raydaki filtre/dekuplaj (işlemcinin VDDA ferriti, FPGA PLL filtresi)
+            # merkezin bloğuna; diğer sinyalsiz parçalar güç bloğuna.
+            fed = sorted({h for n in self.rails_of[r] for h in self.hub_fed.get(n, ())}, key=natural_key)
+            (hub_groups[fed[0]].add(r) if fed else power.append(r))
 
         functional: list[set[str]] = []
         self.passthrough: set[str] = set()
@@ -194,6 +201,11 @@ class _Splitter:
                 # Yalnız pasifler: konnektörler arası hat. Transistör/röle sürücüsü gibi ayrık aktif parçalı
                 # küme işlevsel bir devredir, kendi bloğu olur.
                 self.passthrough |= cluster
+            elif not self.ics(cluster) and not hub and \
+                    all(n in self.link_rails for r in cluster for n in self.signal_nets[r]):
+                # Yalnız yerel raylarla bağlı entegresiz güç yolu (sigorta → ters polarite MOSFET'i → filtre):
+                # ayrı bir küçük blok değil, güç bloğunun parçası (10 kartlık karşılaştırmada bulundu, 2026-11-04).
+                power.extend(cluster)
             elif self._is_converter(cluster):
                 power.extend(cluster)
                 self.notes.append(f"{', '.join(sorted(self.ics(cluster), key=natural_key))}: dışa sinyali olmayan, "
@@ -223,6 +235,7 @@ class _Splitter:
         core = [r for r in self.populated if self.cat[r] not in (CONNECTOR, TEST_POINT)]
         self.hubs = self._find_hubs(core)
         hub_set = set(self.hubs)
+        self._cut_hub_fed(hub_set)
         graph = nx.Graph()
         for r in core:
             if self.signal_nets[r] and r not in hub_set:
@@ -232,6 +245,27 @@ class _Splitter:
             for a, b in zip(inner, inner[1:]):
                 graph.add_edge(a, b)
         return graph, [set(c) for c in nx.connected_components(graph)]
+
+    def _cut_hub_fed(self, hub_set: set[str]) -> None:
+        """Yalnız merkez entegreyi (ve en fazla bir üreticiyi) besleyen yerel ray (FPGA 1V0 çekirdeği, PLL ya da
+        VDDA filtresi) kümelemede kesilir: yoksa merkezin besleme filtresi regülatörün bloğuna yapışır
+        (10 kartlık karşılaştırmada bulundu, 2026-11-04). Raydaki filtre parçaları merkezin bloğuna gider."""
+        self.hub_fed: dict[str, list[str]] = {}
+        if not hub_set:
+            return
+        for n in sorted(self.link_rails):
+            ics = {m for m in self.net_members.get(n, ()) if self.cat[m] == IC}
+            hubs = ics & hub_set
+            if hubs and len(ics - hub_set) <= 1:
+                self.hub_fed[n] = sorted(hubs, key=natural_key)
+        if not self.hub_fed:
+            return
+        for r in self.populated:
+            self.signal_nets[r] = [n for n in self.signal_nets[r] if n not in self.hub_fed]
+        for n in self.hub_fed:
+            self.net_members.pop(n, None)
+            self.notes.append(f"{n} yalnız merkez entegreyi ({', '.join(self.hub_fed[n])}) besliyor: filtre parçaları "
+                              "merkezin bloğunda, regülatör güç tarafında kalır.")
 
     def _touches_ic(self, cluster: set[str]) -> bool:
         return any(self.cat[m] == IC for r in cluster for n in self.signal_nets[r] for m in self.net_members[n])
@@ -505,8 +539,9 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
         result.notes.append(f"Blokların tam girdisi bölme tahmininden büyük çıktı; bölme {factor:.2f} katsayıyla "
                             "yeniden yapıldı.")
     result.output_budget, result.output_factor = output_budget, output_factor
-    result.link_rails = sorted(linked, key=natural_key)
-    result.notes[:0] = local_notes
+    hub_fed = set(getattr(splitter, "hub_fed", {}))
+    result.link_rails = sorted(linked - hub_fed, key=natural_key)
+    result.notes[:0] = [n for n in local_notes if n.split(" ", 1)[0] not in hub_fed]
     plan_calls(board, result, disc_refs)
     multi = [b for b in result.blocks if b.est_calls > 1]
     if multi:

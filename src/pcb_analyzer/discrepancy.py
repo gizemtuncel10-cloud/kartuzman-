@@ -262,6 +262,11 @@ def _check_type(ctx: _Ctx, refdes: str, ds: Datasheet) -> None:
                 f"Netlist açıklaması '{desc}': {nl_claim}")
 
 
+def _fmt_v(value) -> str:
+    """Gerilimi bilinmeyen ray (onaylanırken gerilim girilmemiş) kanıtta '?' yazılır; çökmesin."""
+    return "? V (gerilim girilmemiş)" if value is None else f"{value:g} V"
+
+
 def _check_voltages(ctx, refdes, ds, pins, ds_pins, supply_pins) -> None:
     def volts(net):
         return ctx.rails[net].get("nominal_voltage") if net in ctx.rails else None
@@ -276,11 +281,11 @@ def _check_voltages(ctx, refdes, ds, pins, ds_pins, supply_pins) -> None:
         if dual:
             mags = [abs(v) for v in pos + neg]
             bad = [m for m in mags if not lo <= m <= hi]
-            evidence = ", ".join(f"{n} = {volts(n):g} V" for _, n in supply_pins.get(POSITIVE, []) + supply_pins.get(NEGATIVE, []))
+            evidence = ", ".join(f"{n} = {_fmt_v(volts(n))}" for _, n in supply_pins.get(POSITIVE, []) + supply_pins.get(NEGATIVE, []))
         else:
             span = max(pos) - (min(neg) if neg else gnd)
             bad = [] if lo <= span <= hi else [span]
-            evidence = f"besleme farkı {span:g} V (" + ", ".join(f"{n} = {volts(n):g} V" for _, n in supply_pins.get(POSITIVE, []) + supply_pins.get(NEGATIVE, [])) + ")"
+            evidence = f"besleme farkı {span:g} V (" + ", ".join(f"{n} = {_fmt_v(volts(n))}" for _, n in supply_pins.get(POSITIVE, []) + supply_pins.get(NEGATIVE, [])) + ")"
         if bad:
             ctx.add(refdes, "supply_out_of_range", [f"{refdes}.{p}" for k in (POSITIVE, NEGATIVE) for p, _ in supply_pins.get(k, [])],
                     f"{spec[0]}: {spec[1]}", evidence)

@@ -227,3 +227,55 @@ def test_local_rail_that_overflows_budget_is_cut():
     result = split_blocks(board, rails, 900, local_rail_max=3)
     assert "3V3_SENS" not in result.link_rails
     assert any("ortak sayıldı" in n for n in result.notes)
+
+
+def test_supply_check_with_unknown_rail_voltage_does_not_crash():
+    """10 kartlık karşılaştırmada bulundu (2026-11-04): bir besleme pininin rayına gerilim girilmemişse
+    besleme aralığı kanıtı yazılırken çöküyordu."""
+    b = sb.B("KART-GERILIMSIZ-RAY", power={"1V0", "VCCPLL", "3V3"})
+    b.add("U1", {1: "1V0", 2: "VCCPLL", 3: "3V3", 4: "GND"}, None, "SYNFPGA0", desc="IC FPGA")
+    b.add("J1", {1: "3V3", 2: "GND"}, None, "HDR-2", desc="CONN HEADER")
+    sheets = {"SYNFPGA0.json": sb.ds("SYNFPGA0", "FPGA", "Mantık dizisi.", {"Besleme gerilimi": "0.95V - 3.465V"},
+                                     [("1", "VCCINT", "Çekirdek besleme"), ("2", "VCCPLL", "PLL besleme"),
+                                      ("3", "VCCO", "G/Ç besleme"), ("4", "GND", "Toprak")])}
+    index = DatasheetIndex([parse_datasheet(d, Path(n)) for n, d in sheets.items()])
+    board = build_board(parse_netlist(b.build()), index, Patterns())
+    cands = detect_rails(board, Patterns(), 3)
+    rails = [dict(r, nominal_voltage={"1V0": 1.0, "3V3": 3.3}.get(r["net"])) for r in verified_rails(cands, cands)]
+    assert any(r["net"] == "VCCPLL" and r["nominal_voltage"] is None for r in rails)
+    found = find_discrepancies(board, rails, Patterns())       # çökmemeli
+    assert all("None" not in d.netlist_evidence for d in found)
+
+
+def test_filter_on_rail_that_feeds_only_the_hub_stays_with_the_hub():
+    """10 kartlık karşılaştırmada bulundu (2026-11-04): işlemcinin VDDA ferriti ve kondansatörleri güç bloğuna
+    düşüyordu (FPGA'da PLL filtresi regülatörün bloğuna yapışıyordu)."""
+    board, _, rails, _ = prepared("e")
+    result = split_blocks(board, rails, 60_000, local_rail_max=3)
+    hub_block = result.block_of["U2"]
+    assert {result.block_of[r] for r in ("FB1", "C201", "C202")} == {hub_block}
+    assert "VDDA_U2" not in result.link_rails
+    assert any("VDDA_U2 yalnız merkez entegreyi" in n for n in result.notes)
+
+
+def test_power_path_without_ic_goes_to_power_block():
+    """Sigorta → ters polarite MOSFET'i gibi yalnız yerel raylarla bağlı entegresiz güç yolu ayrı küçük blok
+    olmamalı (2026-11-04)."""
+    b = sb.B("KART-GUC-YOLU", power={"VIN_24V", "VIN_F", "VIN_P", "5V"})
+    b.add("J1", {1: "VIN_24V", 2: "GND"}, None, "HDR-2", desc="CONN POWER")
+    b.add("F1", {1: "VIN_24V", 2: "VIN_F"}, None, "FUSE", desc="FUSE 2A")
+    b.add("Q1", {1: "GND", 2: "VIN_P", 3: "VIN_F"}, None, "PMOS", desc="MOSFET P-CH REVERSE POLARITY")
+    b.add("U1", {1: "VIN_P", 2: "GND", 3: "VIN_P", 4: "5V"}, None, "SYNLDO", desc="IC REG LDO")
+    for n in ("U2", "U3", "U4", "U5"):
+        b.add(n, {1: "5V", 2: "GND", 3: f"S_{n}"}, None, "SYNX", desc="IC LOGIC")
+        b.add(f"J{n}", {1: f"S_{n}", 2: "GND"}, None, "HDR-2", desc="CONN HEADER")
+    sheets = {"SYNLDO.json": sb.ds("SYNLDO", "LDO regülatör", "Sabit çıkış üretir.", {"Giriş gerilimi": "2.5V - 30V"},
+                                   [("1", "VIN", "Giriş"), ("2", "GND", "Toprak"), ("3", "EN", "Etkinleştirme girişi"),
+                                    ("4", "VOUT", "Çıkış")])}
+    index = DatasheetIndex([parse_datasheet(d, Path(n)) for n, d in sheets.items()])
+    board = build_board(parse_netlist(b.build()), index, Patterns())
+    cands = detect_rails(board, Patterns(), 3)
+    rails = verified_rails(cands, cands)
+    result = split_blocks(board, rails, 60_000, local_rail_max=3)
+    power = next(blk for blk in result.blocks if blk.kind == "power")
+    assert {"F1", "Q1"} <= set(power.components)
