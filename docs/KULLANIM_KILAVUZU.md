@@ -20,7 +20,7 @@ Exe, depodaki "Windows exe" GitHub Actions iş akışıyla Windows sunucusunda d
 
 ### Python ile kurulum
 
-**En kolay yol:** klasördeki `baslat.bat` dosyasına çift tıklayın. Gereken kütüphaneler eksikse bir kez kurulur, sonra program açılır. Sonraki açılışlarda yalnız program açılır. Yeni sürüm ZIP'ini başka bir klasöre açarsanız o klasördeki `baslat.bat`'ı kullanın; her zaman o klasördeki kod çalışır.
+**En kolay yol:** klasördeki `baslat.bat` dosyasına çift tıklayın. `pip install -e .` gerekmez: gereken kütüphaneler (`requirements.txt`) eksikse bir kez kurulur, sonra program bu klasördeki kaynaktan açılır. `pip install -e .` sırasında "subprocess-exited-with-error" alıyorsanız bu yolu kullanın. Sonraki açılışlarda yalnız program açılır. Yeni sürüm ZIP'ini başka bir klasöre açarsanız o klasördeki `baslat.bat`'ı kullanın; her zaman o klasördeki kod çalışır.
 
 Komutla çalıştırmak isterseniz: `pip install -e .` **yalnız bir kez** (klasör başına) gerekir; sonraki her açılışta yalnız `pcb-analyzer` yazın. Yeni sürümü **aynı klasöre** açıp eski dosyaların üzerine yazarsanız kurulumu tekrarlamanız gerekmez; **yeni bir klasöre** açarsanız o klasörde `pip install -e .` komutunu bir kez daha çalıştırın (yoksa `pcb-analyzer` eski klasördeki kodu açar).
 
