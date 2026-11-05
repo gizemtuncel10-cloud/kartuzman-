@@ -320,6 +320,7 @@ Uygulama notları (Aşama 9):
 - Kod doğrulaması: kartta olmayan refdes (yalnız karttaki refdes önekleriyle başlayan kelimeler) ve olmayan blok kimlikleri; `unlinked_claims` = yönetici özeti dışında hiçbir refdes/bloğa atıf yapmayan bölüm sayısı.
 - Karşılaştırma kodla yapılır: her modelin kendi özetiyle ortak/ayrı refdes-blok atıfları ve uzunluk oranı.
 - Sonuç ekranında yazar değiştirilip "Özeti yeniden yaz" ile yalnız özet yeniden üretilir; aynı yazar ve girdi için kayıttan kullanılır.
+- **Özet dayanıklılığı (kullanıcı bildirimi, 2026-11-05: iki kartta "Kart özeti başarısız: 3 düzeltme turundan sonra geçerli cevap alınamadı"):** cevap `normalize_summary` ile şemaya yaklaştırılır (uydurma yok): `{"board_summary": {...}}` sarmalı açılır, anahtarlar büyük/küçük harfe duyarsız, liste/nesne yazılmış bölüm düz metne çevrilir, boş bölüm `null` olur. Zorunlu olan yalnız `executive` ve `technical`; düzeltme turları bitince ayrıştırılmış cevap varsa özet düşürülmez, boş kalan bölümler kayıtta `repaired` notu olarak yazılır. Her model özeti ve birleştirilmiş özet için geçerli; başarısız özet yeniden çalıştırmada (bloklar kayıttan) yeniden yazılır.
 
 ### Adım 8. Log ve karar
 - `scoring_log.md`: okunabilir yorum. Kim kimi değerlendirdi, hangi kriterde kaç puan, kanıtlar, modellerin ayrıştığı noktalar, tartışmalı bloklar, kullanıcının ray değişiklikleri, nihai karar gerekçesi.

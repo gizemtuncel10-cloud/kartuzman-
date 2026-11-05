@@ -463,3 +463,38 @@ def test_multi_call_block_keeps_whole_connectivity(tmp_path):
     for block in run.blocks.blocks:
         got = {c["refdes"] for c in recs[block.block_id]["response"]["components"]}
         assert {r for r in block.components if board.category(r) != "test_point"} <= got
+
+
+def test_summary_accepts_lists_wrappers_and_empty_sections():
+    """Kullanıcı bildirimi 2026-11-05: iki kartta "Kart özeti başarısız: 3 düzeltme turundan sonra geçerli cevap
+    alınamadı". Model bölümleri liste/nesne yazar, sarmalar ya da boş bırakırsa özet düşürülmez."""
+    from pcb_analyzer.pipeline.block_schema import check_summary, normalize_summary, repair_summary
+    raw = {"board_summary": {"Executive": "Kart -5 V üretir.", "technical": ["U1 regülatör.", "U2 evirici."],
+                             "power_architecture": [{"rail": "+5V", "source": "U1"}], "signal_chain": "",
+                             "interfaces": None, "test_considerations": "TP1 ölçülür.", "risks": ""}}
+    assert check_summary(raw) == []
+    norm = normalize_summary(raw)
+    assert norm["executive"] == "Kart -5 V üretir."
+    assert norm["technical"] == "U1 regülatör.\nU2 evirici."
+    assert norm["power_architecture"] == "rail: +5V; source: U1"
+    assert norm["signal_chain"] is None and norm["risks"] is None
+    assert check_summary({"technical": "x"}) and check_summary([1])
+    fixed, notes = repair_summary({"executive": "a"})
+    assert fixed["executive"] == "a" and any("technical" in n for n in notes)
+
+
+def test_summary_with_bad_sections_does_not_fail(tmp_path):
+    def chat(mid, original, messages, **kw):
+        task = json.loads(messages[1]["content"])
+        if "Write the board summary" in task.get("task", ""):
+            return FakeResult(json.dumps({"executive": "Özet.", "technical": [{"blok": "B01", "not": "güç"}],
+                                          "power_architecture": [], "signal_chain": "", "interfaces": "",
+                                          "test_considerations": "", "risks": ""}, ensure_ascii=False))
+        return original(messages, **kw)
+
+    with MockLLMServer(responder=responder) as srv:
+        run, results = _run_with(tmp_path, srv, chat)
+    summary = results["model1"]["summary"]
+    assert summary["status"] == "ok"
+    assert summary["response"]["technical"] == "blok: B01; not: güç"
+    assert summary["response"]["risks"] is None

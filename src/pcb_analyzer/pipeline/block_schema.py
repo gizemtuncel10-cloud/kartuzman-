@@ -132,6 +132,52 @@ SUMMARY_SCHEMA = {
                                      "interfaces", "test_considerations", "risks")},
 }
 
+SUMMARY_KEYS = ("executive", "technical", "power_architecture", "signal_chain", "interfaces",
+                "test_considerations", "risks")
+
+
+def _to_text(value):
+    """Özet bölümünü düz metne çevirir: liste/nesne yazan model ("power_architecture": [{...}]) reddedilmez."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, dict):
+        parts = [f"{k}: {t}" for k, v in value.items() if (t := _to_text(v))]
+        return "; ".join(parts) or None
+    if isinstance(value, list):
+        parts = [t for v in value if (t := _to_text(v))]
+        return "\n".join(parts) or None
+    return str(value)
+
+
+def normalize_summary(obj):
+    """Kart özeti cevabını şemaya yaklaştırır (hiçbir şey uydurulmaz): {"board_summary": {...}} sarmalı açılır,
+    anahtarlar büyük/küçük harfe duyarsız eşlenir, liste/nesne değerler metne çevrilir, boş bölüm null olur."""
+    if not isinstance(obj, dict):
+        return obj
+    if not any(k in obj for k in SUMMARY_KEYS):
+        inner = [v for v in obj.values() if isinstance(v, dict) and any(k in v for k in SUMMARY_KEYS)]
+        if len(inner) == 1:
+            obj = inner[0]
+    lower = {str(k).strip().lower(): v for k, v in obj.items()}
+    return {k: _to_text(lower.get(k)) for k in SUMMARY_KEYS}
+
+
+def check_summary(obj) -> list[str]:
+    """Yönetici özeti ve teknik özet zorunlu; diğer bölümler güvenilir bilgi yoksa null olabilir
+    (kullanıcı bildirimi 2026-11-05: iki kartta kart özeti başarısız oldu)."""
+    if not isinstance(obj, dict):
+        return ["schema: (root): cevap bir JSON nesnesi olmalı"]
+    norm = normalize_summary(obj)
+    return [f"schema: {k}: boş olamaz (Türkçe metin yazın)" for k in ("executive", "technical") if not norm.get(k)]
+
+
+def repair_summary(obj) -> tuple[dict, list[str]]:
+    norm = normalize_summary(obj) if isinstance(obj, dict) else {k: None for k in SUMMARY_KEYS}
+    return norm, [f"özet bölümü boş kaldı: {k}" for k in SUMMARY_KEYS if not norm.get(k)]
+
+
 _VALIDATORS = {id(s): Draft7Validator(s) for s in (BLOCK_RESPONSE_SCHEMA, COMPONENT_BATCH_SCHEMA, SUMMARY_SCHEMA)}
 
 

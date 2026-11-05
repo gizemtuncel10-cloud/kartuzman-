@@ -373,6 +373,8 @@ Sahte sunucunun model adına göre davranışları:
 
 ## 13. Sık karşılaşılan durumlar
 
+- **"Kart özeti başarısız: … düzeltme turundan sonra geçerli cevap alınamadı":** model özet bölümlerinden birini boş ya da liste olarak yazdığında oluyordu. Bu sürümde böyle cevaplar düzeltilerek kabul edilir; yalnız yönetici özeti ve teknik özet zorunludur. Analizi yeniden başlatın: bloklar kayıttan alınır, yalnız özet yeniden yazılır.
+
 | Durum | Ne yapmalı |
 |---|---|
 | Bağlantı testi "SSL" hatası veriyor | Gelişmiş → SSL doğrulama → Özel CA dosyası (şirket sertifikası) |

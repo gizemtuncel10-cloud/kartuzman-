@@ -36,7 +36,7 @@ from ..output_estimate import (
 )
 from ..tokens import TokenCalibrator, estimate_tokens
 from .block_schema import (
-    SUMMARY_SCHEMA, BlockContext, check_block_response, check_component_batch, repair_block_response,
+    SUMMARY_SCHEMA, BlockContext, check_block_response, check_summary, normalize_summary, repair_summary, check_component_batch, repair_block_response,
     repair_component_batch, schema_errors,
 )
 
@@ -669,9 +669,12 @@ class ProductionRun:
     def _produce_summary(self, client, info: dict, calibrator, on_call, token) -> dict:
         record = {"status": "ok", "response": None, "error": None, "raw": []}
         try:
-            resp, rec = ask_json(client, summary_messages(info), lambda o: schema_errors(o, SUMMARY_SCHEMA),
-                                 self.config.thresholds.max_correction_rounds, calibrator, None, on_call, token)
-            record.update(response=resp, raw=rec["raw"])
+            resp, rec = ask_json(client, summary_messages(info), check_summary,
+                                 self.config.thresholds.max_correction_rounds, calibrator, None, on_call, token,
+                                 repair=repair_summary)
+            record.update(response=normalize_summary(resp), raw=rec["raw"])
+            if rec.get("repaired"):
+                record["repaired"] = rec["repaired"]
         except CallFailed as exc:
             record.update(status="failed", error=str(exc), raw=exc.record["raw"])
         except LLMError as exc:

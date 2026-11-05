@@ -171,6 +171,9 @@ def summary_messages(board_info: dict) -> list[dict]:
             "test_considerations": "<how to test this board, accessible points, risks for test>",
             "risks": "<design/test risks, unresolved discrepancies>",
         },
+        "rules": ["Every value is ONE plain Turkish text string (no lists or nested objects).",
+                  "executive and technical must not be empty; use null for another section only if the data "
+                  "gives nothing reliable for it."],
     }
     return [{"role": "system", "content": SYSTEM_SUMMARY}, _user(task)]
 

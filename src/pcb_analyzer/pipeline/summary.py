@@ -15,7 +15,7 @@ from ..llm.client import LLMError
 from ..llm.prompts import summary_messages
 from ..text import natural_key, refdes_prefix
 from ..tokens import TokenCalibrator
-from .block_schema import SUMMARY_SCHEMA, schema_errors
+from .block_schema import SUMMARY_SCHEMA, check_summary, normalize_summary, repair_summary, schema_errors  # noqa: F401
 from .produce import CallFailed, ProductionRun, ask_json
 
 SUMMARY_FIELDS = ("executive", "technical", "power_architecture", "signal_chain", "interfaces",
@@ -106,10 +106,13 @@ def write_board_summary(run: ProductionRun, doc: dict, writer_id: str, token=Non
     client = run.client_factory(model)
     record = {"status": "ok", "writer": writer_id, "input_hash": digest, "response": None, "error": None, "raw": []}
     try:
-        resp, rec = ask_json(client, summary_messages(info), lambda o: schema_errors(o, SUMMARY_SCHEMA),
+        resp, rec = ask_json(client, summary_messages(info), check_summary,
                              run.config.thresholds.max_correction_rounds,
-                             TokenCalibrator(run.config.thresholds.chars_per_token), None, None, token)
-        record.update(response=resp, raw=rec["raw"])
+                             TokenCalibrator(run.config.thresholds.chars_per_token), None, None, token,
+                             repair=repair_summary)
+        record.update(response=normalize_summary(resp), raw=rec["raw"])
+        if rec.get("repaired"):
+            record["repaired"] = rec["repaired"]
     except (CallFailed, LLMError) as exc:
         record.update(status="failed", error=str(exc), raw=getattr(exc, "record", {}).get("raw", []))
     run.store.save(writer_id, "_merged_summary", record)
