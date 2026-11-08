@@ -310,9 +310,12 @@ class InputPage(QWidget):
     # --- tür tablosu ---
     def _fill_type_table(self, board: LoadedBoard) -> None:
         """Datasheet'siz entegreler ve türü eksik parçalar: öneri, düzenlenebilir tür, uygula kutusu."""
-        from ...component_types import TYPE_VOCABULARY, UNKNOWN
+        from ...component_types import TYPE_VOCABULARY, UNKNOWN, type_conflicts
         comps = board.netlist.components
-        rows = sorted(set(board.missing_ics()) | {r for r in board.untyped() if comps[r].populated},
+        conflicts = type_conflicts(board)
+        for refdes, sug in conflicts.items():          # netlist türü açıklamayla çelişiyor: kod önerisi
+            self._suggestions.setdefault(refdes, sug)
+        rows = sorted(set(board.missing_ics()) | {r for r in board.untyped() if comps[r].populated} | set(conflicts),
                       key=lambda r: (0 if board.category(r) == "ic" else 1, r))
         self._type_rows = rows
         table = self.missing_table
@@ -489,7 +492,10 @@ class InputPage(QWidget):
         self.matched_count.setText(f"{s.matched_count} (klasörde {s.datasheet_files} dosya, {s.unused_datasheet_count} kullanılmadı)")
         self.missing_count.setText(str(s.missing_ic_count))
         self.review_count.setText(str(s.review_count))
-        self.untyped_count.setText(f"{s.untyped_count} (yapay zekâ ile tamamlanacak)" if s.untyped_count else "0")
+        from ...component_types import type_conflicts
+        n_conf = len(type_conflicts(board))
+        self.untyped_count.setText((f"{s.untyped_count} (yapay zekâ ile tamamlanacak)" if s.untyped_count else "0")
+                                   + (f"; {n_conf} parçada netlist türü açıklamayla çelişiyor" if n_conf else ""))
         self.issue_count.setText(f"{s.netlist_issue_count} netlist, {s.datasheet_issue_count} datasheet")
 
         comps = nl.components
@@ -507,6 +513,10 @@ class InputPage(QWidget):
         issue_rows = [[i.kind, i.message] for i in nl.issues]
         issue_rows += [[f"datasheet: {i.kind}", f"{i.file}: {i.message}" if i.file else i.message]
                        for i in board.datasheets.issues]
+        from ...component_types import type_conflicts
+        issue_rows += [["tür çelişkisi", f"{r}: netlist türü '{comps[r].type}', açıklama '{comps[r].description}' "
+                        f"→ öneri {sug.type} (tür tablosunda onaylayın)"]
+                       for r, sug in sorted(type_conflicts(board).items())]
         issue_rows += [["kullanılmayan datasheet", f"{d.path.name} ({d.key_mpn}) hiçbir parçayla eşleşmedi"]
                        for d in board.unused_datasheets]
         _fill(self.issue_table, issue_rows)

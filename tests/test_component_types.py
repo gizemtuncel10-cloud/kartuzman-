@@ -209,3 +209,26 @@ def test_rule_parts_are_not_sent_to_model_and_fallback_is_used():
     assert board.netlist.components["R5"].type is None                       # apply=False: yalnız öneri
     run_type_inference(board, Client(), Patterns(), apply=True)
     assert board.netlist.components["R5"].type_source == "description" and board.category("R5") == PASSIVE
+
+
+def test_netlist_type_conflicting_with_description_is_suggested():
+    """Kullanıcı bildirimi 2026-11-08: C22 açıklaması 'CAP,330PF(50V…', netlist türü 'Logic'; öneri yoktu."""
+    from pcb_analyzer.component_types import apply_type, type_conflicts
+
+    def mutate(nl):
+        c1 = comp(nl, "C1")
+        c1["type"], c1["description"] = "Logic", "CAP,330PF(50V,10%,X7R,0603)"
+        r1 = comp(nl, "R1")
+        r1["type"], r1["description"] = "Res", "RES 10K 1% 0402"          # aynı tür: çelişki değil
+
+    board = board_with(mutate)
+    conflicts = type_conflicts(board)
+    assert set(conflicts) == {"C1"}
+    sug = conflicts["C1"]
+    assert (sug.type, sug.source, sug.accepted) == ("Capacitor", "description", True)
+    assert "Logic" in sug.reason and "CAP" in sug.reason
+    assert board.netlist.components["C1"].type == "Logic"             # kendiliğinden uygulanmaz
+    apply_type(board, "C1", sug.type, sug.source, Patterns(), sug.category)
+    c1 = board.netlist.components["C1"]
+    assert (c1.type, c1.raw_type, board.category("C1")) == ("Capacitor", "Logic", PASSIVE)
+    assert type_conflicts(board) == {}

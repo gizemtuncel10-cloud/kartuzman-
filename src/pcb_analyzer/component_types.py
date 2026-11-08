@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from .config import Patterns
 from .loading import LoadedBoard
 from .netlist.classify import classify_component
-from .netlist.loader import TYPE_FROM_DESCRIPTION, TYPE_FROM_MODEL, TYPE_FROM_USER
+from .netlist.loader import TYPE_FROM_DESCRIPTION, TYPE_FROM_MODEL, TYPE_FROM_NETLIST, TYPE_FROM_USER
 from .text import fold, norm_token, refdes_prefix
 
 UNKNOWN = "Unknown"
@@ -219,6 +219,23 @@ def rule_suggestions(board: LoadedBoard) -> dict[str, "TypeInference"]:
         rule = description_rule(board.netlist.components[refdes])
         if rule and rule.prefix_agrees:
             out[refdes] = _rule_inference(board.netlist.components[refdes], rule)
+    return out
+
+
+def type_conflicts(board: LoadedBoard) -> dict[str, "TypeInference"]:
+    """Netlist türü açıklamayla çelişen dizili parçalar (kullanıcı bildirimi 2026-11-08: C22, açıklama
+    "CAP,330PF…", netlist türü "Logic"; türü dolu olduğu için hiç önerilmiyordu). Yalnız açıklama kuralı ile
+    refdes öneki aynı türü gösterdiğinde (C + CAP) öneri yapılır; kendiliğinden uygulanmaz."""
+    out = {}
+    for refdes, comp in board.netlist.components.items():
+        if not comp.populated or not comp.type or comp.type_source != TYPE_FROM_NETLIST:
+            continue
+        rule = description_rule(comp)
+        if not rule or not rule.prefix_agrees:
+            continue
+        if rule.type in (comp.type, canonical_type(comp.type)):
+            continue
+        out[refdes] = _rule_inference(comp, rule, f"netlist türü '{comp.type}' açıklamayla çelişiyor")
     return out
 
 
