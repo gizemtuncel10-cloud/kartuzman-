@@ -321,3 +321,19 @@ def test_part_without_part_number_is_not_populated(tmp_path):
     assert "part_number" in comps["TR3401"].dnp_note
     assert any(i.kind == "dnp_no_part_number" and i.refs == ["TR3401"] for i in board.netlist.issues)
     assert load_board(path, None, Patterns()).netlist.components["TR3401"].populated   # kural kapalıyken
+
+
+def test_dnp_parts_not_listed_or_asked(tmp_path):
+    """Dizili olmayan parça "Datasheet'siz entegreler ve türü eksik parçalar" tablosunda çıkmaz, yapay zekâya sorulmaz."""
+    import json as _json
+    from pcb_analyzer.component_types import candidates
+    from pcb_analyzer.loading import load_board
+    nl = {"components": [
+        {"refdes": "U5", "description": "IC LDO", "populated": True, "pins": [{"pin": "1", "net": "a"}]},
+        {"refdes": "U6", "part_number": "9", "manufacturer_pn": "X1", "populated": True, "pins": [{"pin": "1", "net": "a"}]},
+        {"refdes": "U7", "part_number": "8", "manufacturer_pn": "X2", "populated": False, "pins": [{"pin": "1", "net": "a"}]}],
+        "nets": []}
+    path = tmp_path / "n.json"
+    path.write_text(_json.dumps(nl), encoding="utf-8")
+    board = load_board(path, None, Patterns(), dnp_without_part_number=True)
+    assert board.missing_ics() == ["U6"] and candidates(board) == ["U6"]

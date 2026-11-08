@@ -206,9 +206,10 @@ class TypeInference:
 
 
 def candidates(board: LoadedBoard) -> list[str]:
-    """Türü tamamlanabilecek parçalar: türü yok ve MPN ya da açıklaması var."""
+    """Türü tamamlanabilecek parçalar: dizili, türü yok ve MPN ya da açıklaması var (DNP parçalar yapay zekâya
+    sorulmaz; analizde yalnız "dizilmeyen komşu" olarak geçerler)."""
     comps = board.netlist.components
-    return [r for r in board.untyped() if comps[r].mpn or comps[r].description]
+    return [r for r in board.untyped() if comps[r].populated and (comps[r].mpn or comps[r].description)]
 
 
 def rule_suggestions(board: LoadedBoard) -> dict[str, "TypeInference"]:

@@ -50,8 +50,9 @@ class LoadedBoard:
         return {r: c.category for r, c in self.classes.items()}
 
     def missing_ics(self) -> list[str]:
+        # Dizili olmayan (DNP) entegrenin datasheet'i analiz için gerekmez (kullanıcı sorusu 2026-11-08).
         return [r for r, c in self.classes.items()
-                if c.category == IC and self.matches[r].status == "missing"]
+                if c.category == IC and self.matches[r].status == "missing" and self.netlist.components[r].populated]
 
     def untyped(self) -> list[str]:
         """Türü ne netlist'te ne datasheet'te olan parçalar (yapay zekâ ile tamamlanacak)."""
