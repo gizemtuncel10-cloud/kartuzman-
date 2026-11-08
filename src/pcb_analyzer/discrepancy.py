@@ -57,6 +57,10 @@ _INPUT_TEXT = ("lojik", "kontrol", "giris", "enable", "secim", "input", "control
 _NUM = r"(\d+(?:[.,]\d+)?)"
 _RANGE = re.compile(rf"(±|\+/-)?\s*{_NUM}\s*V?\s*(?:-|–|~|to|ile|\.\.)\s*(±|\+/-)?\s*{_NUM}\s*V", re.IGNORECASE)
 _SINGLE_V = re.compile(rf"^(±|\+/-)?\s*{_NUM}\s*V$", re.IGNORECASE)
+# "3V ≤ VCC ≤ 3.6V" (datasheet'lerin pin tablosu/özellik biçimi, kullanıcı datasheet'i 2026-11-08)
+_LE_RANGE = re.compile(rf"{_NUM}\s*V?\s*(?:≤|<=|<)\s*[A-Za-z_+#()\-]{{1,12}}\s*(?:≤|<=|<)\s*{_NUM}\s*V", re.IGNORECASE)
+# Aynı metinde mutlak maksimum değer de yazıyorsa o kısım çalışma aralığı sayılmaz ("…; Absolute maximum: -0.3V to 7V").
+_ABS_MAX = re.compile(r"(absolute\s*max|abs\.?\s*max|mutlak\s*maks)", re.IGNORECASE)
 
 
 @dataclass
@@ -152,6 +156,13 @@ def parse_voltage_range(text: str) -> tuple[float, float, bool] | None:
     if not text:
         return None
     t = str(text).replace("−", "-").strip()
+    cut = _ABS_MAX.search(t)
+    if cut and cut.start() > 0:
+        t = t[:cut.start()]
+    m = _LE_RANGE.search(t)
+    if m:
+        lo, hi = float(m.group(1).replace(",", ".")), float(m.group(2).replace(",", "."))
+        return (min(lo, hi), max(lo, hi), False)
     m = _RANGE.search(t)
     if m:
         lo, hi = float(m.group(2).replace(",", ".")), float(m.group(4).replace(",", "."))

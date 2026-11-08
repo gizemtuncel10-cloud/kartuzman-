@@ -140,6 +140,10 @@ MAX_PIN_RANGE = 64
 
 def _one_pin(text: str) -> str:
     text = _PIN_PREFIX.sub("", text.strip()).strip().rstrip(".")
+    # "11 (Exposed Pad)" -> "11": açıklama parantezi pin numarası değildir.
+    bare = re.sub(r"\s*\(.*\)\s*$", "", text).strip()
+    if bare:
+        text = bare
     return str(int(text)) if text.isdigit() else text      # "01" -> "1"; "A1" olduğu gibi
 
 
@@ -165,6 +169,14 @@ def pin_numbers(value) -> list[str]:
             if one:
                 out.append(one)
     return list(dict.fromkeys(out))
+
+
+def _mpn_token(text: str | None) -> str | None:
+    """MPN alanına açıklama da yazılmışsa ("LTC2852MPDD#TRPBF. Md başlığında…") yalnız parça numarası alınır."""
+    if not text:
+        return text
+    first = text.split()[0].rstrip(".,;:")
+    return first or text
 
 
 def parse_datasheet(data: dict, path: Path) -> Datasheet:
@@ -211,7 +223,7 @@ def parse_datasheet(data: dict, path: Path) -> Datasheet:
             ))
     return Datasheet(
         path=path,
-        mpn=_clean(_get(basic, "parca numarasi") or _get(basic, "mpn")),
+        mpn=_mpn_token(_clean(_get(basic, "parca numarasi") or _get(basic, "mpn"))),
         file_stem=path.stem,
         basic=basic,
         purpose=_get(data, SECTION_PURPOSE),

@@ -10,12 +10,17 @@ from .loading import LoadedBoard
 from .text import fold
 
 
+# Modele giden datasheet'te bilgi taşımayan değerler (çıktı JSON'unda datasheet tam kalır).
+_EMPTY_TEXTS = (NOT_IN_DATASHEET, "uygulanmaz", "n/a", "datasheet'te belirtilmemistir", "belirtilmemistir",
+                "gecerli degildir", "datasheet'te belirtilmemis")
+
+
 def _keep(value) -> bool:
     if value is None:
         return False
     if isinstance(value, str):
         text = fold(value.strip()).rstrip(".")
-        return bool(text) and text not in (NOT_IN_DATASHEET, "uygulanmaz", "n/a")
+        return bool(text) and text not in _EMPTY_TEXTS
     if isinstance(value, (list, dict)):
         return bool(value)
     return True

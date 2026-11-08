@@ -195,3 +195,50 @@ def test_underscore_format_nc_pins(tmp_path):
     by = {p.number: p for p in ds.pins}
     assert not _is_nc(by["2"])      # Normally Closed
     assert _is_nc(by["5"])          # N.C. (No Connect)
+
+
+# --- Kullanıcının LTC2852 datasheet biçimi (2026-11-08): açıklamalı MPN, "Pin_Listesi", "11 (Exposed Pad)",
+#     "3V ≤ VCC ≤ 3.6V" ve aynı alanda mutlak maksimum, 5-15 numaralı ek bölümler ---------------------------
+
+LTC_STYLE = {
+    "1_TEMEL_BILGILER": {
+        "Parca_Numarasi_MPN": "SYN2852MPDD#TRPBF. Md başlığında bu şekilde yazıyor; '#' sipariş kodunun parçası.",
+        "Komponent_Tipi": "RS485/RS422 transceiver (full duplex)."},
+    "2_NE_ISE_YARAR": {"Aciklama": "DI'yi Y/Z'den sürer."},
+    "3_TEKNIK_OZELLIKLER": {
+        "Besleme_Cikis_Gerilimi_Araligi": "VCC: 3V ≤ VCC ≤ 3.6V (Pin Functions). Absolute maximum Supply Voltage "
+                                          "(VCC): –0.3V to 7V.",
+        "Besleme_Cikis_Akimi": "IOSD ±180 mA",
+        "Nem_Araligi": "Datasheet'te belirtilmemiştir.",
+        "Sampling_Rate_Bilgileri": "Geçerli değildir."},
+    "4_PINLER_VE_PIN_FONKSIYONLARI": {
+        "Aciklama": "TOP VIEW",
+        "Pin_Listesi": [
+            {"Pin_Numarasi": "1", "Pin_Adi": "RO", "Gorevi": "Receiver Output.", "Baglanti_Sekli": "MCU girişine."},
+            {"Pin_Numarasi": "10", "Pin_Adi": "VCC", "Gorevi": "Positive Supply."},
+            {"Pin_Numarasi": "11 (Exposed Pad)", "Pin_Adi": "Exposed Pad (GND)", "Gorevi": "Ground."}]},
+    "14_DOGRULAMA_KONTROL_LISTESI": "- [ ] VCC 3V-3.6V?",
+}
+
+
+def test_user_ltc_style_datasheet(tmp_path):
+    from pcb_analyzer.discrepancy import _spec, parse_voltage_range
+    from pcb_analyzer.payload import compact_datasheet
+    from pcb_analyzer.rails import RailMatcher
+    ds = parse_datasheet(LTC_STYLE, tmp_path / "baska_ad.json")
+    assert ds.mpn == "SYN2852MPDD#TRPBF"                      # açıklama cümlesi MPN'e girmez
+    assert DatasheetMatcher([ds]).match("SYN2852MPDD#TRPBF").method == "exact"
+    assert [p.number for p in ds.pins] == ["1", "10", "11"]   # "11 (Exposed Pad)" -> "11"
+    assert RailMatcher.from_patterns(Patterns()).pin_kind(ds.pins[2].name) == "ground"
+    spec = _spec(ds, "besleme", "supply", "calisma gerilimi")
+    assert parse_voltage_range(spec[1]) == (3.0, 3.6, False)   # mutlak maksimum (-0.3..7 V) alınmaz
+    assert "14_DOGRULAMA_KONTROL_LISTESI" in ds.notes
+    specs = compact_datasheet(ds)["specs"]
+    assert "Nem_Araligi" not in specs and "Sampling_Rate_Bilgileri" not in specs   # bilgisiz değerler modele gitmez
+
+
+def test_voltage_range_forms():
+    from pcb_analyzer.discrepancy import parse_voltage_range
+    assert parse_voltage_range("2.7 V < VDD < 5.5 V") == (2.7, 5.5, False)
+    assert parse_voltage_range("4.5V - 5.5V") == (4.5, 5.5, False)
+    assert parse_voltage_range("±2.5V - ±6V") == (2.5, 6.0, True)

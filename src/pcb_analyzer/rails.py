@@ -103,11 +103,16 @@ class RailMatcher:
         if not pin_name:
             return None
         name = pin_name.strip()
-        if any(p.match(name) for p in self.exclude):
-            return None
-        for kind in (GROUND, NEGATIVE, POSITIVE):
-            if any(p.match(name) for p in self.pin_names[kind]):
-                return kind
+        names = [name]
+        inner = re.search(r"\(([^()]{1,16})\)\s*$", name)     # "Exposed Pad (GND)" -> "GND"
+        if inner:
+            names.append(inner.group(1).strip())
+        for n in names:
+            if any(p.match(n) for p in self.exclude):
+                continue
+            for kind in (GROUND, NEGATIVE, POSITIVE):
+                if any(p.match(n) for p in self.pin_names[kind]):
+                    return kind
         return None
 
 
