@@ -48,7 +48,7 @@ class MatchResult:
 
     @property
     def needs_review(self) -> bool:
-        return self.method == "prefix" or self.ambiguous
+        return self.method in ("prefix", "file_suffix") or self.ambiguous
 
 
 MISSING = MatchResult("missing")
@@ -58,6 +58,15 @@ class DatasheetMatcher:
     def __init__(self, datasheets: list[Datasheet]) -> None:
         self.by_norm: dict[str, list[Datasheet]] = defaultdict(list)
         self.by_base: dict[str, list[Datasheet]] = defaultdict(list)
+        # Dosya adının başında üretici adı olabilir ("ANALOG_DEVICES_LTC2852MPDD_TRPBF", "DOW_CORNING_RTV_3145_CLEAR"):
+        # MPN alanı eşleşmezse dosya adının sondaki parçaları da denenir (kullanıcı sorusu 2026-11-08).
+        self.by_suffix: dict[str, list[Datasheet]] = defaultdict(list)
+        for ds in datasheets:
+            words = [w for w in re.split(r"[_\s]+", ds.file_stem) if w]
+            for k in range(1, len(words)):
+                key = normalize_mpn("".join(words[k:]))
+                if len(key) >= 5 and any(ch.isdigit() for ch in key) and ds not in self.by_suffix[key]:
+                    self.by_suffix[key].append(ds)
         for ds in datasheets:
             keys = {normalize_mpn(ds.key_mpn), normalize_mpn(ds.file_stem)}
             for key in keys:
@@ -80,6 +89,8 @@ class DatasheetMatcher:
             return self._result(self.by_norm[base], "base")
         if base in self.by_base:
             return self._result(self.by_base[base], "base")
+        if norm in self.by_suffix:
+            return self._result(self.by_suffix[norm], "file_suffix")
         best_len, best = 0, []
         for key, items in self.by_norm.items():
             for short, long_ in ((key, base), (base, key), (key, norm)):

@@ -18,7 +18,8 @@ from .. import theme
 from ..widgets import PageHeader, summary_label
 from ..workers import BackgroundTask
 
-METHOD_LABELS = {"exact": "birebir", "base": "kök", "prefix": "önek (kontrol edin)"}
+METHOD_LABELS = {"exact": "birebir", "base": "kök", "prefix": "önek (kontrol edin)",
+                 "file_suffix": "dosya adından (kontrol edin)"}
 TYPE_SOURCE_LABELS = {"netlist": "netlist", "datasheet": "datasheet", "description": "açıklama kuralı",
                       "model": "yapay zekâ", "user": "kullanıcı",
                       None: "bilinmiyor"}

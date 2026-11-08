@@ -278,3 +278,22 @@ def test_user_lt6700_style_pins(tmp_path):
              {"net": "GND", "type": "ground", "nominal_voltage": 0.0}]
     kinds = {d.kind for d in find_discrepancies(board, rails, Patterns())}
     assert "pin_count_mismatch" not in kinds and "supply_out_of_range" not in kinds
+    # netlist'te olmayan exposed pad "besleme pini raya bağlı değil" de üretmez (10 kart denemesinde bulundu)
+    assert "supply_pin_not_on_rail" not in kinds
+
+
+def test_mpn_with_spaces_and_manufacturer_prefixed_file_names(tmp_path):
+    """Kullanıcı sorusu 2026-11-08: "DOW_CORNING_RTV_3145_CLEAR", "ANALOG_DEVICES_LTC2852MPDD_TRPBF" dosya adları."""
+    def mk(stem, mpn):
+        basic = {"Parca_Numarasi_MPN": mpn} if mpn else {}
+        return parse_datasheet({"1_TEMEL_BILGILER": basic, "4_PINLER_VE_PIN_FONKSIYONLARI": {"Pin_Listesi": []}},
+                               tmp_path / f"{stem}.json")
+    ds = mk("DOW_CORNING_RTV_3145_CLEAR", "RTV 3145 CLEAR")
+    assert ds.mpn == "RTV 3145 CLEAR"                       # boşluklu MPN kesilmez
+    assert DatasheetMatcher([ds]).match("RTV 3145 CLEAR").method == "exact"
+    assert mk("x", "SYN6700MPDCB-1#TRMPBF (kutupluluk seçeneği, MP sınıfı)").mpn == "SYN6700MPDCB-1#TRMPBF"
+    # MPN alanı yoksa dosya adının üretici öneki atlanarak eşleşir; "kontrol edin" işaretli
+    for stem, mpn in (("ANALOG_DEVICES_SYN2852MPDD_TRPBF", "SYN2852MPDD#TRPBF"), ("DOW_CORNING_RTV_3145_CLEAR", "RTV3145-CLEAR")):
+        r = DatasheetMatcher([mk(stem, None)]).match(mpn)
+        assert r.status == "found" and r.method == "file_suffix" and r.needs_review
+    assert DatasheetMatcher([mk("DOW_CORNING_RTV_3145_CLEAR", None)]).match("CLEAR").status == "missing"

@@ -225,6 +225,8 @@ def _check_part(ctx: _Ctx, refdes: str, ds: Datasheet) -> None:
                         + (" …" if len(others) > 8 else ""))
             continue
 
+        if pin is None and _is_pad(dsp):
+            continue   # netlist'te olmayan exposed pad: dönüştürücü pad'i pin saymamış olabilir, uyumsuzluk değil
         kind = ctx.matcher.pin_kind(dsp.name)
         if kind:
             if net and net in ctx.rails:

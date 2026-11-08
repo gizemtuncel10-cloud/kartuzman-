@@ -187,11 +187,15 @@ def _pin_name(name: str | None) -> str | None:
 
 
 def _mpn_token(text: str | None) -> str | None:
-    """MPN alanına açıklama da yazılmışsa ("LTC2852MPDD#TRPBF. Md başlığında…") yalnız parça numarası alınır."""
+    """MPN alanına açıklama da yazılmışsa yalnız parça numarası alınır:
+    "LTC2852MPDD#TRPBF. Md başlığında…" -> "LTC2852MPDD#TRPBF", "LT6700MPDCB-1#TRMPBF (LT6700-1 …)" ->
+    "LT6700MPDCB-1#TRMPBF". Boşluklu MPN ("RTV 3145 CLEAR") olduğu gibi kalır."""
     if not text:
         return text
-    first = text.split()[0].rstrip(".,;:")
-    return first or text
+    cut = re.split(r"\.\s|\s\(|;|,\s", text, maxsplit=1)[0].strip().rstrip(".,;:")
+    if len(cut) > 40:                      # hâlâ cümleyse ilk sözcük
+        cut = cut.split()[0].rstrip(".,;:")
+    return cut or text
 
 
 def parse_datasheet(data: dict, path: Path) -> Datasheet:
