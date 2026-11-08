@@ -332,6 +332,9 @@ class SettingsPage(QWidget):
         self.retry_passes = _spin(0, 10)
         self.retry_passes.setToolTip("Model bütün blokları bitirince başarısız kalanlar bu kadar tur daha denenir.")
         self.retry_wait = _dspin(0, 3600, 10, 0, " sn")
+        self.dnp_without_pn = QCheckBox("part_number'ı olmayan parça dizili değil sayılsın (BOM'da yok; test noktaları hariç)")
+        self.dnp_without_pn.setToolTip("Netlist'te part_number alanı olmayan parçalar populated: true yazsa da DNP "
+                                       "sayılır. Değişiklik netlist yeniden yüklenince uygulanır.")
         self.make_test_plan = QCheckBox("Test planı oluştur (test_plan.xlsx/csv ve sonuç ekranındaki sekme)")
         self.make_test_plan.setToolTip("Kapalıyken test planı üretilmez; önceki çalıştırmadan kalan test_plan dosyaları "
                                        "silinir. Planı kod üretir, modele ek çağrı yapılmaz.")
@@ -349,6 +352,7 @@ class SettingsPage(QWidget):
         form.addRow("Tartışmalı blok skor farkı", self.dispute_diff)
         form.addRow("Hakem oranı (kalanı kod doğrulama)", self.judge_ratio)
         form.addRow(self.bias_correction)
+        form.addRow(self.dnp_without_pn)
         form.addRow(self.make_test_plan)
         form.addRow("Düzeltme için en az blok", self.bias_min_blocks)
         form.addRow("Token tahmini: karakter / token", self.chars_per_token)
@@ -417,6 +421,7 @@ class SettingsPage(QWidget):
         self.dispute_diff.setValue(t.dispute_score_diff)
         self.judge_ratio.setValue(t.judge_ratio)
         self.bias_correction.setChecked(t.judge_bias_correction)
+        self.dnp_without_pn.setChecked(t.dnp_without_part_number)
         self.make_test_plan.setChecked(t.make_test_plan)
         self.bias_min_blocks.setValue(t.bias_min_blocks)
         self.chars_per_token.setValue(t.chars_per_token)
@@ -447,6 +452,7 @@ class SettingsPage(QWidget):
         t.local_rail_max = self.local_rail_max.value()
         t.dispute_score_diff = self.dispute_diff.value()
         t.judge_ratio = self.judge_ratio.value()
+        t.dnp_without_part_number = self.dnp_without_pn.isChecked()
         t.judge_bias_correction = self.bias_correction.isChecked()
         t.make_test_plan = self.make_test_plan.isChecked()
         t.bias_min_blocks = self.bias_min_blocks.value()

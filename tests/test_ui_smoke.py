@@ -24,6 +24,7 @@ def window(app, tmp_path, monkeypatch):
     cfg = AppConfig()
     cfg.thresholds.make_test_plan = True        # sonuç ekranının plan sekmesi de sınanır
     cfg.thresholds.local_rail_max = 0         # eski blok yapısını sınayan testler (yerel ray ayrı testte)
+    cfg.thresholds.dnp_without_part_number = False   # sentetik kartlarda part_number yok
     w = MainWindow(cfg)
     yield w
     w.close()

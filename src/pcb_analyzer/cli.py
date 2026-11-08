@@ -27,7 +27,8 @@ from .tokens import block_budget
 
 def run_all(netlist: Path, datasheets: Path | None, out_dir: Path, config: AppConfig, model_ids: list[str],
             client_factory=None, log=print, writer: str | None = None) -> dict:
-    board = load_board(netlist, datasheets, config.patterns)
+    board = load_board(netlist, datasheets, config.patterns,
+                       dnp_without_part_number=config.thresholds.dnp_without_part_number)
     s = board.summary()
     log(f"Yüklendi: {s.component_count} parça, {s.dnp_count} DNP, {s.matched_count} datasheet eşleşti, "
         f"{s.netlist_issue_count} netlist tutarsızlığı.")

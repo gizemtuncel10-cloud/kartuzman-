@@ -56,6 +56,7 @@ class Thresholds:
     block_max_ics: int = 0                 # bir blokta en fazla entegre (0 = sınır yok, yalnız token bütçesi)
     block_min_components: int = 3          # entegresiz ve bundan küçük küme komşuya katılır
     local_rail_max: int = 3                # yerel ray en fazla bu kadar entegre/ayrık parçayı besler (0: kapalı)
+    dnp_without_part_number: bool = True   # part_number'ı olmayan parça BOM'da yok: dizili değil (kullanıcı kararı 2026-11-08)
     hub_min_nets: int = 24                 # merkez entegre (FPGA/işlemci): en az bu kadar sinyal net'i…
     hub_min_ics: int = 3                   # …ve en az bu kadar başka entegreye bağlantı
     dispute_score_diff: float = 3.0        # iki hakem farkı bu eşiği aşarsa tartışmalı

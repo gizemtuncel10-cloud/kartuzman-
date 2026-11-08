@@ -241,7 +241,9 @@ class InputPage(QWidget):
         patterns = self.config.patterns
         self.load_button.setEnabled(False)
         self._status("Yükleniyor…", ok=True)
-        task = BackgroundTask(lambda report, _token: load_board(netlist, ds_dir, patterns, report))
+        no_pn_dnp = self.config.thresholds.dnp_without_part_number
+        task = BackgroundTask(lambda report, _token: load_board(netlist, ds_dir, patterns, report,
+                                                                dnp_without_part_number=no_pn_dnp))
         task.signals.progress.connect(lambda done, total, msg: self._status(f"{msg} ({done}/{total})", ok=True))
         task.signals.finished.connect(self._on_loaded)
         task.signals.failed.connect(self._on_failed)

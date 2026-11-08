@@ -98,15 +98,42 @@ def build_board(netlist: Netlist, index: DatasheetIndex, patterns: Patterns) -> 
     return LoadedBoard(netlist, index, matches, classes, unused)
 
 
+def mark_dnp_without_part_number(netlist: Netlist, patterns: Patterns) -> list[str]:
+    """Kullanıcı kararı (2026-11-08): netlist'te `part_number`'ı olmayan parça BOM'da yoktur, yani dizili değildir
+    (`populated: true` yazsa da). Test noktaları BOM'da olmayan bakır pedlerdir; dizili sayılmaya devam eder.
+    Dizili değil sayılan parçaların listesi döner; her birine `dnp_note` yazılır, tek satırlık bir uyarı eklenir."""
+    from .netlist.loader import NetlistIssue
+    from .text import norm_token, refdes_prefix
+    tp_prefixes = {p.upper() for p in patterns.test_point_prefixes}
+    changed = []
+    for refdes, comp in netlist.components.items():
+        if comp.part_number or not comp.populated:
+            continue
+        if refdes_prefix(refdes) in tp_prefixes or norm_token(comp.type or "") in ("testpoint", "testpad"):
+            continue
+        comp.populated = False
+        comp.dnp_note = comp.dnp_note or "part_number yok (BOM'da yok): dizili değil sayıldı"
+        changed.append(refdes)
+    if changed:
+        shown = ", ".join(changed[:12]) + (f" … (+{len(changed) - 12})" if len(changed) > 12 else "")
+        netlist.issues.append(NetlistIssue(
+            "dnp_no_part_number", f"{len(changed)} parça part_number olmadığı için dizili değil sayıldı: {shown}. "
+            "(Ayarlar → Eşikler'den kapatılabilir.)", changed))
+    return changed
+
+
 def load_board(
     netlist_path: str | Path,
     datasheet_dir: str | Path | None,
     patterns: Patterns,
     progress: Progress | None = None,
+    dnp_without_part_number: bool = False,
 ) -> LoadedBoard:
     report = progress or (lambda *_: None)
     report(0, 3, "Netlist okunuyor")
     netlist = load_netlist(netlist_path)
+    if dnp_without_part_number:
+        mark_dnp_without_part_number(netlist, patterns)
     report(1, 3, "Datasheet'ler taranıyor")
     index = scan_datasheets(datasheet_dir) if datasheet_dir else DatasheetIndex()
     report(2, 3, "Eşleştiriliyor")

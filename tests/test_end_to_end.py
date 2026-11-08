@@ -35,6 +35,7 @@ def config_for(url, names=("good", "good", "wrongconn")) -> AppConfig:
     cfg.thresholds.failed_block_retry_wait_s = 0
     cfg.thresholds.make_test_plan = True        # plan dosyalarını da sınayan testler
     cfg.thresholds.local_rail_max = 0         # eski blok yapısını sınayan testler (yerel ray ayrı testte)
+    cfg.thresholds.dnp_without_part_number = False   # sentetik kartlarda part_number yok
     return cfg
 
 

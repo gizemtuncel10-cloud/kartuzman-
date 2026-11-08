@@ -297,3 +297,27 @@ def test_mpn_with_spaces_and_manufacturer_prefixed_file_names(tmp_path):
         r = DatasheetMatcher([mk(stem, None)]).match(mpn)
         assert r.status == "found" and r.method == "file_suffix" and r.needs_review
     assert DatasheetMatcher([mk("DOW_CORNING_RTV_3145_CLEAR", None)]).match("CLEAR").status == "missing"
+
+
+def test_part_without_part_number_is_not_populated(tmp_path):
+    """Kullanıcı kararı 2026-11-08: part_number'ı olmayan parça BOM'da yok, dizili değil (TR3401); olan dizili (TR107).
+    Test noktası BOM'da olmayan bakır peddir, dizili kalır."""
+    import json as _json
+    from pcb_analyzer.loading import load_board
+    nl = {"components": [
+        {"refdes": "TR107", "part_number": "31526", "manufacturer_pn": "N**", "type": "Unknown",
+         "description": "TR (MFP, PWR, SMD, SOT-323, 30V 1.3A)", "populated": True,
+         "pins": [{"pin": "1", "name": "Gate (G)", "net": "Net_1"}, {"pin": "2", "name": "Source (S)", "net": "3V3"},
+                  {"pin": "3", "name": "Drain (D)", "net": "Net_2"}]},
+        {"refdes": "TR3401", "type": "Unknown", "populated": True,
+         "pins": [{"pin": "1", "net": "NetD3_1"}, {"pin": "2", "net": "KA_P"}, {"pin": "3", "net": "2CIK4"}]},
+        {"refdes": "TP5", "type": "TestPoint", "populated": True, "pins": [{"pin": "1", "net": "KA_P"}]}],
+        "nets": []}
+    path = tmp_path / "netlist.json"
+    path.write_text(_json.dumps(nl), encoding="utf-8")
+    board = load_board(path, None, Patterns(), dnp_without_part_number=True)
+    comps = board.netlist.components
+    assert comps["TR107"].populated and not comps["TR3401"].populated and comps["TP5"].populated
+    assert "part_number" in comps["TR3401"].dnp_note
+    assert any(i.kind == "dnp_no_part_number" and i.refs == ["TR3401"] for i in board.netlist.issues)
+    assert load_board(path, None, Patterns()).netlist.components["TR3401"].populated   # kural kapalıyken

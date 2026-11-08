@@ -120,6 +120,7 @@ Doğrulanan noktalar:
 - Net'lerde `class` alanı var: `signal`, `power`, `ground`. Ray tespitinde ayrı bir kaynak olarak kullanılır (bkz. 5 Adım 1).
 - Bağlantı bilgisi iki yerde var (`components[].pins` ve `nets[].connections`). Loader ikisini çapraz kontrol eder, tutarsızlıkları `netlist_issues` olarak raporlar. Örnekte dönüştürücü 221 net okuduğunu söylerken `stats.nets` 220; bu tür farklar da raporlanır.
 - `populated: false` olan parçalar (DNP) bağlantı grafiğinden çıkarılır, ama bileşen listesinde kalır ve `dnp_impact` için kullanılır. Gerekçe `dnp_note` alanındadır.
+- **`part_number` yoksa dizili değil (kullanıcı kararı, 2026-11-08):** BOM'da bulunmayan parçada `part_number` alanı yoktur; böyle bir parça `populated: true` yazsa da dizili değil (DNP) sayılır (`thresholds.dnp_without_part_number`, varsayılan açık, Ayarlar → Eşikler; değişiklik netlist yeniden yüklenince uygulanır). Test noktaları (refdes öneki TP veya tür TestPoint) BOM'da olmayan bakır pedlerdir, dizili kalır. Parçaya `dnp_note: "part_number yok (BOM'da yok): dizili değil sayıldı"` yazılır ve Girdi ekranında tek satırlık `dnp_no_part_number` uyarısı (sayı ve refdes listesi) çıkar. Kütüphane varsayılanı kapalıdır (`load_board(dnp_without_part_number=False)`); arayüz ve CLI ayarı verir.
 - `/N$13935` gibi otomatik net adları tek başına anlam taşımaz, anlamı komşu parçalardan çıkarılır.
 - Konnektör ve test noktaları `type` alanından ve refdes öneklerinden tanınır (liste ayarlanabilir).
 
