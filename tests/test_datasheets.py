@@ -242,3 +242,39 @@ def test_voltage_range_forms():
     assert parse_voltage_range("2.7 V < VDD < 5.5 V") == (2.7, 5.5, False)
     assert parse_voltage_range("4.5V - 5.5V") == (4.5, 5.5, False)
     assert parse_voltage_range("±2.5V - ±6V") == (2.5, 6.0, True)
+
+
+def test_user_lt6700_style_pins(tmp_path):
+    """LT6700 biçimi (2026-11-08): pin kayıtlarında "Paket" alanı, "–INB"/"+ INA" adları, netlist'te olmayan
+    exposed pad (PIN 7)."""
+    from pcb_analyzer.discrepancy import find_discrepancies
+    data = {"1_TEMEL_BILGILER": {"Parca_Numarasi_MPN": "SYN6700MPDCB-1#TRMPBF (kutupluluk seçeneği, DCB6 paketi)",
+                                 "Komponent_Tipi": "Dahili referanslı çift karşılaştırıcı"},
+            "3_TEKNIK_OZELLIKLER": {"Besleme_Cikis_Gerilimi_Araligi": "VS: 1.4V–18V (1.4V ≤ VS ≤ 18V). Mutlak "
+                                                                       "maksimum Total Supply Voltage: 18.5V."},
+            "4_PINLER_VE_PIN_FONKSIYONLARI": {"Pin_Listesi": [
+                {"Paket": "DCB6", "Pin_Numarasi": "1", "Pin_Adi": "OUTA", "Gorevi": "Open-collector çıkış."},
+                {"Paket": "DCB6", "Pin_Numarasi": "2", "Pin_Adi": "OUTB", "Gorevi": "Open-collector çıkış."},
+                {"Paket": "DCB6", "Pin_Numarasi": "3", "Pin_Adi": "VS", "Gorevi": "Besleme."},
+                {"Paket": "DCB6", "Pin_Numarasi": "4", "Pin_Adi": "–INB", "Gorevi": "Eviren giriş."},
+                {"Paket": "DCB6", "Pin_Numarasi": "5", "Pin_Adi": "GND", "Gorevi": "Toprak."},
+                {"Paket": "DCB6", "Pin_Numarasi": "6", "Pin_Adi": "+ INA", "Gorevi": "Evirmeyen giriş."},
+                {"Paket": "DCB6", "Pin_Numarasi": "7", "Pin_Adi": "Exposed Pad",
+                 "Gorevi": "SOLDERED EXPOSED PAD (PIN 7) INTERNALLY CONNECTED TO GND."}]}}
+    ds = parse_datasheet(data, tmp_path / "SYN6700MPDCB-1#TRMPBF.json")
+    assert ds.mpn == "SYN6700MPDCB-1#TRMPBF" and not ds.unknown_pin_keys
+    assert [p.name for p in ds.pins][3:6] == ["-INB", "GND", "+INA"]
+    nl = {"components": [
+        {"refdes": "U1", "manufacturer_pn": "SYN6700MPDCB-1#TRMPBF",
+         "pins": [{"pin": "1", "net": "OUT"}, {"pin": "2", "net": "OUT"}, {"pin": "3", "net": "3V3"},
+                  {"pin": "4", "net": "INB"}, {"pin": "5", "net": "GND"}, {"pin": "6", "net": "INA"}]},
+        {"refdes": "R1", "type": "Resistor", "value": "10k", "pins": [{"pin": "1", "net": "INA"}, {"pin": "2", "net": "3V3"}]},
+        {"refdes": "R2", "type": "Resistor", "value": "10k", "pins": [{"pin": "1", "net": "INB"}, {"pin": "2", "net": "GND"}]},
+        {"refdes": "R3", "type": "Resistor", "value": "10k", "pins": [{"pin": "1", "net": "OUT"}, {"pin": "2", "net": "3V3"}]}],
+        "nets": []}
+    from pcb_analyzer.datasheets.loader import DatasheetIndex
+    board = build_board(parse_netlist(nl), DatasheetIndex([ds]), Patterns())
+    rails = [{"net": "3V3", "type": "positive_supply", "nominal_voltage": 3.3},
+             {"net": "GND", "type": "ground", "nominal_voltage": 0.0}]
+    kinds = {d.kind for d in find_discrepancies(board, rails, Patterns())}
+    assert "pin_count_mismatch" not in kinds and "supply_out_of_range" not in kinds

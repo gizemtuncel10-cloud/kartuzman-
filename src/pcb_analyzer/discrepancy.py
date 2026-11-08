@@ -197,9 +197,12 @@ def _check_part(ctx: _Ctx, refdes: str, ds: Datasheet) -> None:
     # Büyük kılıflarda (BGA/FPGA) netlist çoğu kez yalnız bağlı pinleri listeler: pinleri datasheet'te olan
     # ve sayısı az olan 64 pinden büyük parça uyumsuzluk sayılmaz (fazla/bilinmeyen pin yine bildirilir).
     subset = all(p in ds_pins for p in pins)
-    if ds_pins and len(ds_pins) != len(pins) and not (subset and len(pins) < len(ds_pins) and len(ds_pins) > 64):
+    # Netlist'te olmayan exposed pad / termal ped (datasheet'te ayrı pin numarasıyla) sayıma girmez:
+    # "PCB connection optional" ya da dönüştürücünün pad'i pin saymaması uyumsuzluk değildir.
+    counted = {n: p for n, p in ds_pins.items() if n in pins or not _is_pad(p)}
+    if counted and len(counted) != len(pins) and not (subset and len(pins) < len(counted) and len(counted) > 64):
         ctx.add(refdes, "pin_count_mismatch", [],
-                f"Datasheet {len(ds_pins)} pin listeliyor.", f"Netlist'te {len(pins)} pin var.")
+                f"Datasheet {len(counted)} pin listeliyor.", f"Netlist'te {len(pins)} pin var.")
     unknown = sorted((p for p in pins if p not in ds_pins), key=natural_key)
     if ds_pins and unknown:
         ctx.add(refdes, "unknown_pin", [f"{refdes}.{p}" for p in unknown],
@@ -271,6 +274,14 @@ def _check_type(ctx: _Ctx, refdes: str, ds: Datasheet) -> None:
         tip = ds.part_type or ""
         ctx.add(refdes, "type_mismatch", [], f"Datasheet: {ds_claim} ({tip})".strip(),
                 f"Netlist açıklaması '{desc}': {nl_claim}")
+
+
+_PAD_WORDS = ("exposed pad", "thermal pad", "termal ped", "epad", "power pad", "paddle")
+
+
+def _is_pad(pin: DatasheetPin) -> bool:
+    text = fold(" ".join(filter(None, (pin.name, pin.function))))
+    return any(w in text for w in _PAD_WORDS) or fold(pin.name or "").strip() in ("ep", "pad", "tab")
 
 
 def _fmt_v(value) -> str:

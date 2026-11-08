@@ -109,9 +109,16 @@ _PIN_FIELD_EXACT = {"pin": "number", "no": "number", "#": "number", "ad": "name"
                     "type": "electrical"}
 
 
+# Pin kaydında bulunabilen ama pin bilgisi olmayan alanlar (kullanıcı datasheet'i 2026-11-08: "Paket": "DCB6").
+_PIN_IGNORED = {"paket", "package", "kilif"}
+
+
 def pin_field(key: str) -> str | None:
-    """Pin kaydındaki bir anahtarın hangi alana karşılık geldiği (yoksa ``None``)."""
+    """Pin kaydındaki bir anahtarın hangi alana karşılık geldiği (yoksa ``None``; ``"ignore"``: bilinen ama
+    kullanılmayan alan)."""
     k = key_fold(key)
+    if k in _PIN_IGNORED:
+        return "ignore"
     if k in _PIN_FIELD_EXACT:
         return _PIN_FIELD_EXACT[k]
     padded = k + " "
@@ -171,6 +178,14 @@ def pin_numbers(value) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def _pin_name(name: str | None) -> str | None:
+    """Pin adındaki tipografik tire/boşluk düzeltilir: "–INB" -> "-INB", "+ INA" -> "+INA"."""
+    if not name:
+        return name
+    name = name.replace("–", "-").replace("−", "-").replace("—", "-")
+    return re.sub(r"^([+-])\s+", r"\1", name)
+
+
 def _mpn_token(text: str | None) -> str | None:
     """MPN alanına açıklama da yazılmışsa ("LTC2852MPDD#TRPBF. Md başlığında…") yalnız parça numarası alınır."""
     if not text:
@@ -205,6 +220,8 @@ def parse_datasheet(data: dict, path: Path) -> Datasheet:
         fields: dict[str, object] = {}
         for key, value in p.items():
             name = pin_field(key)
+            if name == "ignore":
+                continue
             if name is None:
                 unknown.add(str(key))
             elif name not in fields:
@@ -215,7 +232,7 @@ def parse_datasheet(data: dict, path: Path) -> Datasheet:
         for number in numbers:
             pins.append(DatasheetPin(
                 number=number,
-                name=_text(fields.get("name")),
+                name=_pin_name(_text(fields.get("name"))),
                 function=_text(fields.get("function")),
                 electrical=_text(fields.get("electrical")),
                 connection=_text(fields.get("connection")),
