@@ -34,6 +34,12 @@ THEMES: dict[str, dict[str, str]] = {
 }
 
 _CHECK = (Path(__file__).parent / "assets" / "check.svg").as_posix()
+
+
+def _arrow(direction: str, c: dict[str, str]) -> str:
+    """Kaydırma çubuğu oku (kullanıcı isteği 2026-11-10: adım adım kaydırmak için çubuğun uçlarında ok)."""
+    variant = "dark" if c.get("bg") == THEMES["dark"]["bg"] else "light"
+    return (Path(__file__).parent / "assets" / f"arrow_{direction}_{variant}.svg").as_posix()
 _mode = "dark"
 _applied: tuple | None = None
 _SETTINGS = ("PCB Kart Analizi", "arayuz")
@@ -194,12 +200,27 @@ QTreeView::indicator:checked, QListView::indicator:checked {{
     background: {c['accent']}; border: 1px solid {c['accent']}; image: url({_CHECK}); }}
 QRadioButton::indicator:checked {{ background: {c['input']}; border: 5px solid {c['accent']}; }}
 QCheckBox::indicator:disabled, QTableView::indicator:disabled {{ background: {c['surface']}; border: 1px solid {c['border']}; }}
-QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar:vertical {{ background: {c['surface2']}; width: 16px; margin: 17px 0 17px 0; border-radius: 4px; }}
+QScrollBar:horizontal {{ background: {c['surface2']}; height: 16px; margin: 0 17px 0 17px; border-radius: 4px; }}
 QScrollBar::handle {{ background: {c['border_strong']}; border-radius: 4px; min-height: 24px; min-width: 24px; }}
+QScrollBar::handle:vertical {{ margin: 0 2px; }}
+QScrollBar::handle:horizontal {{ margin: 2px 0; }}
 QScrollBar::handle:hover {{ background: {c['accent']}; }}
-QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{
-    background: none; border: none; width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
+QScrollBar::sub-line:vertical {{ subcontrol-origin: margin; subcontrol-position: top; height: 16px; width: 16px;
+    background: {c['surface2']}; border: 1px solid {c['border']}; border-radius: 4px; }}
+QScrollBar::add-line:vertical {{ subcontrol-origin: margin; subcontrol-position: bottom; height: 16px; width: 16px;
+    background: {c['surface2']}; border: 1px solid {c['border']}; border-radius: 4px; }}
+QScrollBar::sub-line:horizontal {{ subcontrol-origin: margin; subcontrol-position: left; width: 16px; height: 16px;
+    background: {c['surface2']}; border: 1px solid {c['border']}; border-radius: 4px; }}
+QScrollBar::add-line:horizontal {{ subcontrol-origin: margin; subcontrol-position: right; width: 16px; height: 16px;
+    background: {c['surface2']}; border: 1px solid {c['border']}; border-radius: 4px; }}
+QScrollBar::sub-line:hover, QScrollBar::add-line:hover {{ border: 1px solid {c['accent']}; }}
+QScrollBar::sub-line:pressed, QScrollBar::add-line:pressed {{ background: {c['selection']}; }}
+QScrollBar::up-arrow:vertical {{ image: url({_arrow('up', c)}); width: 10px; height: 10px; }}
+QScrollBar::down-arrow:vertical {{ image: url({_arrow('down', c)}); width: 10px; height: 10px; }}
+QScrollBar::left-arrow:horizontal {{ image: url({_arrow('left', c)}); width: 10px; height: 10px; }}
+QScrollBar::right-arrow:horizontal {{ image: url({_arrow('right', c)}); width: 10px; height: 10px; }}
 QSplitter::handle {{ background: {c['border']}; }}
 QStatusBar {{ background: {c['sidebar']}; color: {c['muted']}; border-top: 1px solid {c['border']}; }}
 QStatusBar QLabel {{ color: {c['muted']}; }}

@@ -471,6 +471,7 @@ Adım adım ilerleyen pencereler:
 7. **Soru-cevap:** kart hakkında serbest soru (bkz. 5 Adım 9).
 
 UI iş parçacıklarında çalışır (arayüz donmaz), tüm ağ çağrıları arka planda.
+- **Kaydırma çubukları (kullanıcı isteği, 2026-11-10):** tüm ekranlarda dikey/yatay kaydırma çubuklarının uçlarında ok düğmeleri vardır (tıklama bir adım, basılı tutma sürekli kaydırma; `theme.py`, `assets/arrow_*_{dark,light}.svg`).
 - **Arka plan işleri (kullanıcı bildirimi 2026-11-02, "Signal source has been deleted" çökmesi, tür tamamlamada):** sonuçlar işin kendi sinyal nesnesiyle değil, uygulama boyunca yaşayan tek bir aktarıcıyla ana iş parçacığına iletilir; çalışan işler bitene kadar tutulur, pencere kapanırken iptal edilir (`ui/workers.py`). .exe her açılışta ayar klasörüne `baslatma_gunlugu.log` yazar (aşamalar, faulthandler).
 
 Uygulama notları (Aşama 10):

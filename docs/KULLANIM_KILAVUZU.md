@@ -53,7 +53,7 @@ Modellere giden bütün istemler (sistem metni, görev ve cevap şablonu) `docs/
 
 ## Görünüm
 
-Uygulama varsayılan olarak koyu temayla açılır. Sol alttaki **Açık tema / Koyu tema** düğmesi temayı değiştirir; seçim hatırlanır (yalnız görünüm tercihi saklanır, kart verisi değil). Ana eylem düğmeleri (Yükle, Rayları onayla, Başlat, Sor, Kaydet, İleri) renkli, geri alınamaz eylemler (Çalışma kayıtlarını sil) kırmızı çerçevelidir.
+Uygulama varsayılan olarak koyu temayla açılır. Sol alttaki **Açık tema / Koyu tema** düğmesi temayı değiştirir; seçim hatırlanır (yalnız görünüm tercihi saklanır, kart verisi değil). Ana eylem düğmeleri (Yükle, Rayları onayla, Başlat, Sor, Kaydet, İleri) renkli, geri alınamaz eylemler (Çalışma kayıtlarını sil) kırmızı çerçevelidir. Tüm listelerin ve tabloların kaydırma çubuklarının iki ucunda ok düğmeleri vardır: her tıklama bir satır (yatayda bir adım) kaydırır, basılı tutunca sürekli kaydırır.
 
 ## 2. Ayarlar (1. ekran)
 
