@@ -154,7 +154,8 @@ class _Splitter:
         if ds.key_mpn not in self._ds_cost:
             users = [u for u in self.populated if self.board.datasheet_for(u) is ds]
             pins = connected_pins(self.board, users, ds)
-            self._ds_cost[ds.key_mpn] = estimate_tokens(compact_datasheet(ds, pins), self.cpt)
+            compact = compact_datasheet(ds, pins, getattr(self.board, "note_sections", None))
+            self._ds_cost[ds.key_mpn] = estimate_tokens(compact, self.cpt)
         return self._ds_cost[ds.key_mpn]
 
     def input_cost(self, refs) -> int:

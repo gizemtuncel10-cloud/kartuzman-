@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from .datasheets.loader import NOT_IN_DATASHEET, Datasheet
 from .loading import LoadedBoard
-from .text import fold
+from .text import fold, key_fold
 
 
 # Modele giden datasheet'te bilgi taşımayan değerler (çıktı JSON'unda datasheet tam kalır).
@@ -52,7 +52,24 @@ def connected_pins(board: LoadedBoard, refs, ds: Datasheet) -> set[str] | None:
     return out
 
 
-def compact_datasheet(ds: Datasheet, only_pins: set[str] | None = None) -> dict:
+def analysis_notes(notes: dict, sections: list[str] | None) -> dict:
+    """Analize gidecek ek bölümler: pin bölümü ekleri her zaman, diğerleri adı ``sections`` desenlerinden
+    birini içeriyorsa (``None``: hepsi). Gitmeyenler bileşenin ``datasheet_notes`` alanında ve soru-cevapta kalır."""
+    if sections is None or not notes:
+        return notes
+    import re
+    pats = []
+    for s in sections:
+        try:
+            pats.append(re.compile(s, re.IGNORECASE))
+        except re.error:
+            continue
+    return {k: v for k, v in notes.items()
+            if k == "pin_notes" or any(p.search(key_fold(k)) or p.search(str(k)) for p in pats)}
+
+
+def compact_datasheet(ds: Datasheet, only_pins: set[str] | None = None,
+                      note_sections: list[str] | None = None) -> dict:
     selected = [p for p in ds.pins if only_pins is None or p.number in only_pins]
     pins = [_prune({"pin": p.number, "name": p.name, "function": p.function, "electrical": p.electrical,
                     "connection": p.connection, "details": p.details}) for p in selected]
@@ -62,7 +79,7 @@ def compact_datasheet(ds: Datasheet, only_pins: set[str] | None = None) -> dict:
         "purpose": ds.purpose,
         "specs": ds.specs,
         "pins": pins,
-        "notes": ds.notes,
+        "notes": analysis_notes(ds.notes, note_sections),
     })
     if len(selected) < len(ds.pins):
         out["omitted_pins"] = f"{len(ds.pins) - len(selected)} pin kartta bağlı olmadığı için gönderilmedi"
@@ -95,7 +112,8 @@ def block_payload(board: LoadedBoard, block, rails, discrepancies: list[dict] | 
     for refdes in block.components:
         ds = board.datasheet_for(refdes)
         if ds is not None and ds.key_mpn not in datasheets:
-            datasheets[ds.key_mpn] = compact_datasheet(ds, connected_pins(board, block.components, ds))
+            datasheets[ds.key_mpn] = compact_datasheet(ds, connected_pins(board, block.components, ds),
+                                                       getattr(board, "note_sections", None))
     payload = {
         "block_id": block.block_id,
         "kind": block.kind,

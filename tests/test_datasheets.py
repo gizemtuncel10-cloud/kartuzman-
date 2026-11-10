@@ -337,3 +337,23 @@ def test_dnp_parts_not_listed_or_asked(tmp_path):
     path.write_text(_json.dumps(nl), encoding="utf-8")
     board = load_board(path, None, Patterns(), dnp_without_part_number=True)
     assert board.missing_ics() == ["U6"] and candidates(board) == ["U6"]
+
+
+def test_only_selected_extra_sections_go_to_analysis(tmp_path):
+    """Kullanıcı kararı 2026-11-10: analize 1-4 + test notları + mutlak maksimum gider; doğrulama listesi,
+    belirsizlikler gibi ek bölümler yalnız JSON'da (datasheet_notes) ve soru-cevapta kalır."""
+    from pcb_analyzer.payload import compact_datasheet
+    data = dict(UNDERSCORE_DS, **{
+        "5_MUTLAK_MAKSIMUM_DEGERLER": "VCC 40 V",
+        "14_DOGRULAMA_KONTROL_LISTESI": "- [ ] kontrol",
+        "15_BELIRSIZLIKLER": "pin 3 belirsiz",
+    })
+    ds = parse_datasheet(data, tmp_path / "SYNSW9.json")
+    sections = Patterns().analysis_note_sections
+    sent = compact_datasheet(ds, note_sections=sections)
+    assert set(sent["notes"]) == {"pin_notes", "TEST_MUHENDISLIGI_ACISINDAN_ONEMLI_NOTLAR",
+                                  "5_MUTLAK_MAKSIMUM_DEGERLER"}
+    for key in ("purpose", "specs", "pins", "basic"):      # 1-4 her zaman
+        assert key in sent
+    assert set(compact_datasheet(ds)["notes"]) == set(ds.notes)               # soru-cevap: hepsi
+    assert set(compact_datasheet(ds, note_sections=[])["notes"]) == {"pin_notes"}   # liste boş: yalnız pin ekleri

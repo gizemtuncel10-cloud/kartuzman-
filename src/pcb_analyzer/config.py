@@ -98,6 +98,10 @@ class Patterns:
         r"GROUND\w*", r"A?VSS\w*", r"CHASSIS\w*", r"EARTH\w*", r"0V(_\w+)?", "PE", r"SHIELD\w*", "SHLD",
     ])
     ambiguous: list[str] = field(default_factory=lambda: [r"VREF\w*"])
+    # Datasheet'in 1-4 dışındaki bölümlerinden yalnız adı bunlardan birini içerenler analize gider
+    # (kullanıcı kararı 2026-11-10: test notları ve mutlak maksimum; diğerleri yalnız JSON'da ve soru-cevapta).
+    # Liste boşsa ek bölümlerin hiçbiri analize gitmez. Pin bölümünün ekleri (pin dizilimi…) her zaman gider.
+    analysis_note_sections: list[str] = field(default_factory=lambda: [r"test", r"mutlak", r"absolute", r"abs\.?\s*max"])
     # Bu eklerle biten adlar besleme/ground desenine uysa da ray sayılmaz (VCC_EN, VDD_PG, VIN_SENSE).
     signal_exclude: list[str] = field(default_factory=lambda: [
         r".*_(EN|ENA|ENABLE|PG|PGOOD|POK|OK|ON|OFF|SENSE|SNS|FB|CTRL|SEL|DET|MON|MEAS|ADC|FAULT|FLT|ALERT|"

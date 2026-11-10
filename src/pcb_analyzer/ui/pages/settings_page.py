@@ -35,6 +35,8 @@ PATTERN_LABELS = {
     "negative_supply": "Negatif besleme",
     "ground": "Ground",
     "ambiguous": "Olası (belirsiz, ör. VREF)",
+    "analysis_note_sections": "Analize giden ek datasheet bölümleri (bölüm adında geçen sözcük; 1–4 her zaman "
+                              "gider, diğerleri yalnız JSON'da ve soru-cevapta)",
     "signal_exclude": "Ray sayılmayacak adlar (ör. VCC_EN, VDD_PG)",
     "passive_types": "Pasif parça türleri (netlist 'type')",
     "passive_prefixes": "Pasif refdes önekleri",

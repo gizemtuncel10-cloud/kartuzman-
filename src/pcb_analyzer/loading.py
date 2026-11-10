@@ -39,6 +39,8 @@ class LoadedBoard:
     classes: dict[str, Classification]
     unused_datasheets: list[Datasheet] = field(default_factory=list)
     type_inference: list = field(default_factory=list)   # component_types.TypeInference kayıtları
+    # Analize gidecek ek datasheet bölümleri (Patterns.analysis_note_sections); None: hepsi.
+    note_sections: list[str] | None = None
 
     def category(self, refdes: str) -> str:
         return self.classes[refdes].category
@@ -96,7 +98,8 @@ def build_board(netlist: Netlist, index: DatasheetIndex, patterns: Patterns) -> 
         classes[refdes] = classify_component(comp, patterns, has_datasheet=match.status == "found")
     used = {id(m.datasheet) for m in matches.values() if m.datasheet is not None}
     unused = [ds for ds in index.datasheets if id(ds) not in used]
-    return LoadedBoard(netlist, index, matches, classes, unused)
+    return LoadedBoard(netlist, index, matches, classes, unused,
+                       note_sections=list(getattr(patterns, "analysis_note_sections", None) or []))
 
 
 def mark_dnp_without_part_number(netlist: Netlist, patterns: Patterns) -> list[str]:
