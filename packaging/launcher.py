@@ -45,7 +45,7 @@ def self_test() -> int:
         "arayuz": window.step_list.count() == len(STEP_TITLES),
         "sema": len(validate_board_info({})) > 0,
         "ssl": not isinstance(ssl_verify(AppConfig().models[0]), bool),
-        "keyring": _keyring()[0] is not None,
+        "keyring": _keyring() is not None,
         "analiz": _pipeline_check(),
     }
     window.close()
@@ -137,7 +137,13 @@ if __name__ == "__main__":
         # Sonuç kontrollerden gelir; Windows'ta Qt kapanırken ara sıra çıkan çökme (0xC0000409/0xC0000005,
         # bkz. tests/conftest.py) öz-denetimi yanlışlıkla başarısız göstermesin diye Qt temizlenmeden çıkılır.
         import os
-        code = self_test()
+        try:
+            code = self_test()
+        except BaseException:  # noqa: BLE001 - konsolsuz .exe'de yakalanmayan hata pencere açıp CI'ı kilitler
+            import traceback
+            if sys.stderr is not None:
+                traceback.print_exc()
+            code = 2
         for stream in (sys.stdout, sys.stderr):   # konsolsuz .exe'de ikisi de None
             if stream is not None:
                 stream.flush()
