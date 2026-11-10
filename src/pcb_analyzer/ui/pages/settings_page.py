@@ -248,7 +248,12 @@ class ModelForm(QWidget):
 
     def refresh_key_status(self) -> None:
         _, source = keystore.get_api_key(self.model_id)
-        self.key_status.setText(KEY_SOURCE_LABELS[source])
+        text = KEY_SOURCE_LABELS[source]
+        if keystore.keyring_unavailable():
+            text += (" — Windows anahtar deposu bu oturumda kullanılamıyor; girilen anahtar yalnız uygulama "
+                     "açıkken tutulur (kalıcı için PCB_ANALYZER_API_KEY_" + self.model_id.upper() + " ortam değişkeni)")
+            self.key_status.setToolTip(keystore.keyring_unavailable())
+        self.key_status.setText(text)
         self.api_key.setPlaceholderText(
             "Değiştirmek için yeni anahtar girin" if source != "none" else "API anahtarı"
         )

@@ -99,7 +99,7 @@ def test_validate_patterns_reports_bad_regex():
 
 
 def test_keystore_env_and_session_fallback(monkeypatch):
-    monkeypatch.setattr(keystore, "_keyring", lambda: (None, Exception))
+    monkeypatch.setattr(keystore, "_keyring", lambda: None)
     monkeypatch.delenv("PCB_ANALYZER_API_KEY_MODEL1", raising=False)
     assert keystore.get_api_key("model1") == (None, "none")
 
@@ -111,3 +111,31 @@ def test_keystore_env_and_session_fallback(monkeypatch):
     assert keystore.get_api_key("model1") == ("oturum", "session")
     keystore.delete_api_key("model1")
     assert keystore.get_api_key("model1") == (None, "none")
+
+
+def test_keystore_backend_error_does_not_crash(monkeypatch):
+    """Kullanıcı bildirimi 2026-11-10: başka bilgisayarda Windows CredRead 1312 (logon session yok) açılışta
+    çökertti; hata keyring'in kendi hata sınıfı değildi."""
+    class WinError(Exception):
+        pass
+
+    class Broken:
+        calls = 0
+
+        def get_password(self, *a):
+            Broken.calls += 1
+            raise WinError(1312, "CredRead", "A specified logon session does not exist.")
+
+        set_password = delete_password = get_password
+
+    monkeypatch.setattr(keystore, "_unavailable", None)
+    real = keystore._keyring
+    monkeypatch.setattr(keystore, "_keyring", lambda: None if keystore._unavailable else Broken())
+    monkeypatch.delenv("PCB_ANALYZER_API_KEY_MODEL2", raising=False)
+    assert keystore.get_api_key("model2") == (None, "none")
+    assert "1312" in keystore.keyring_unavailable()
+    assert keystore.set_api_key("model2", "oturum") == "session"      # depo bir daha denenmez
+    assert keystore.get_api_key("model2") == ("oturum", "session")
+    assert Broken.calls == 1
+    keystore.delete_api_key("model2")
+    monkeypatch.setattr(keystore, "_keyring", real)
