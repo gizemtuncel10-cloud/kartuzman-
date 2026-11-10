@@ -335,7 +335,7 @@ Uygulama notları (Aşama 9):
 - Bağlantılar koddan gelir (kesin); görev/işlev/test bilgisi modellerin analizindendir ve model bunu belirtir. Bilinmeyen bilgi uydurulmaz; kartta olmayan, sorulan refdes `not_found` olarak verilir.
 - Devam soruları ("görevi ne?") yeni parça/net/blok yoksa ve soru kart geneline ("kart…", "tüm…") değilse önceki sorunun parçalarını kullanır. Geçmişte son 6 soru-cevap (bağlamsız) tutulur.
 - Cevap düz metindir (JSON modu yok). Kod denetimi: cevapta kartta olmayan refdes (sorulan `not_found` hariç) uyarı olarak gösterilir; kesilen cevap ve atlanan bağlam bildirilir.
-- Arayüz: 7. ekran "Soru-cevap" (kaynak, cevaplayan model — varsayılan özet yazarı, sohbeti kaydet/temizle). Geçmiş yalnız bellekte; "Sohbeti kaydet" ile Markdown olarak yazılır.
+- Arayüz: 7. ekran "Soru-cevap" (kaynak, cevaplayan model — varsayılan özet yazarı, sohbeti kaydet/temizle). Geçmiş yalnız bellekte; "Sohbeti kaydet" ile Markdown olarak yazılır. **"Sor" düğmesi (kullanıcı bildirimi, 2026-11-10: .exe'de "'bool' object has no attribute 'strip'"):** Qt düğmesinin `clicked(checked)` değeri soru metni sanılıyordu; düğme ve Enter soruyu her zaman giriş kutusundan alır.
 
 ---
 

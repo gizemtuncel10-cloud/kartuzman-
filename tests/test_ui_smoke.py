@@ -19,7 +19,7 @@ def app():
 @pytest.fixture
 def window(app, tmp_path, monkeypatch):
     monkeypatch.setenv("PCB_ANALYZER_CONFIG_DIR", str(tmp_path))
-    monkeypatch.setattr(keystore, "_keyring", lambda: (None, Exception))
+    monkeypatch.setattr(keystore, "_keyring", lambda: None)
     keystore._session_keys.clear()
     cfg = AppConfig()
     cfg.thresholds.make_test_plan = True        # sonuç ekranının plan sekmesi de sınanır
@@ -417,6 +417,17 @@ def test_chat_page_reports_failure_and_keeps_question(window, app, tmp_path):
     _wait_for_tasks(app)
     assert "Cevap alınamadı" in chat.status.text() and chat.input.text() == "U4 nedir?"
     assert chat.session.turns == []
+    # "Sor" düğmesi: Qt clicked(False) gönderir, soru sanılmamalı (kullanıcı bildirimi 2026-11-10:
+    # "'bool' object has no attribute 'strip'").
+    chat.status.setText("")
+    assert chat.ask_button.isEnabled()
+    chat.ask_button.click()
+    assert chat.status.text() == "Model cevaplıyor…"
+    _wait_for_tasks(app)
+    assert "Cevap alınamadı" in chat.status.text() and chat.input.text() == "U4 nedir?"
+    chat.input.returnPressed.emit()
+    _wait_for_tasks(app)
+    assert "Cevap alınamadı" in chat.status.text() and chat.input.text() == "U4 nedir?"
 
 
 def test_run_page_finish_with_one_completed_model(window, app, tmp_path):

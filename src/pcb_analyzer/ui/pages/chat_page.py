@@ -66,9 +66,10 @@ class ChatPage(QWidget):
         ask_row = QHBoxLayout()
         self.input = QLineEdit()
         self.input.setPlaceholderText(EXAMPLES)
-        self.input.returnPressed.connect(self.ask)
+        # Qt düğmesi "clicked(checked)" ile False gönderir; soru metni sanılmasın (kullanıcı bildirimi 2026-11-10).
+        self.input.returnPressed.connect(lambda: self.ask())
         self.ask_button = theme.mark(QPushButton("Sor"))
-        self.ask_button.clicked.connect(self.ask)
+        self.ask_button.clicked.connect(lambda _checked=False: self.ask())
         ask_row.addWidget(self.input, 1)
         ask_row.addWidget(self.ask_button)
         layout.addLayout(ask_row)
@@ -135,7 +136,7 @@ class ChatPage(QWidget):
 
     def ask(self, question: str | None = None, client=None) -> bool:
         from ...llm import make_client
-        question = (question if question is not None else self.input.text()).strip()
+        question = (question if isinstance(question, str) else self.input.text()).strip()
         model_id = self.model_combo.currentData()
         if not question or self.session is None or self._task is not None:
             return False
