@@ -20,7 +20,7 @@ Denemek için sentetik kart: `tests/fixtures/small_board/synthetic_board.json` v
 
 ## Kurulum
 
-**Windows, Python'suz:** `PCB-Kart-Analizi.exe` dosyasını çift tıklayın. Exe, GitHub Actions'taki "Windows exe" iş akışıyla derlenir (Actions → son çalıştırma → Artifacts).
+**Windows, Python'suz:** `PCB-Kart-Analizi.exe` dosyasını çift tıklayın. Exe, GitHub Actions'taki "Windows exe" iş akışıyla derlenir; en son exe repodaki **Releases → "Son exe"** sürümündedir (her derlemede yenilenir).
 
 **Python ile:**
 
