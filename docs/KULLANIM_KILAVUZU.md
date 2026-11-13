@@ -301,7 +301,9 @@ Kart hakkında serbest soru sorulur. Örnek sorular:
 1. Kod sorudaki parçaları (`U11`, `u11'in`), net adlarını (`-5V`, `CTRL_A`), blokları (`B03`) ve konuları (besleme, test, arıza, uyumsuzluk, DNP, genel) bulur.
 2. Modele kartın tamamı değil, yalnız bunlarla ilgili veri gider:
    - kısa kart özeti, raylar ve blok listesi
-   - sorulan parçanın tüm pinleri ve her pinin bağlı olduğu diğer parçalar
+   - sorulan parçanın tüm pinleri ve her pinin bağlı olduğu diğer parçalar (raya bağlı pinlerde rayın gerilimi)
+   - her pinden çıkan **yol**: kod bobin, ferrit ve 0 Ω üzerinden yolu izler ve nereye vardığını yazar, ör. `PH → L1 (10uH) → FB3 → 5V (ray, 5 V)`. Dirençte durur ve öbür ucunu yazar (çekme direnci veya op-amp geri beslemesi olabilir), kondansatörden geçmez, dizili olmayan parçayı "[DNP, dizili değil]" diye gösterir
+   - sorulan parçanın bloğunun adı, işlevi ve sinyal akışı
    - sorulan net'in bağlantıları
    - blok özeti ve ilgili konunun bilgileri
 3. "Peki görevi ne?" gibi devam sorularında önceki sorudaki parça kullanılır. Soru kartın geneliyle ilgiliyse ("Kartın…") önceki parça kullanılmaz.
@@ -310,6 +312,7 @@ Kart hakkında serbest soru sorulur. Örnek sorular:
 **Güvenilirlik:**
 - Bağlantı bilgisi (hangi pin hangi net'e, net'te kimler var) netlist'ten kodla çıkarılır ve kesindir.
 - Görev, işlev ve test bilgisi analizdeki modellerin yorumudur, hatalı olabilir. Model bu durumda "analize göre" der.
+- Model kart test tasarım mühendisi gibi düşünür ve bağlantıları devre bilgisiyle yorumlar; kendi çıkarımlarını "çıkarım:" diye belirtir. Cevaplar ayrıntılıdır.
 - Cevapta kartta olmayan bir refdes geçerse ⚠ uyarısı çıkar.
 - Kartta olmayan bir parça sorulursa ("U99 nedir?") model bunu söyler.
 

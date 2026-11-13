@@ -134,3 +134,63 @@ def test_load_board_info_rejects_other_json(tmp_path):
     bad.write_text('{"a": 1}', encoding="utf-8")
     with pytest.raises(ValueError, match="kart bilgi"):
         load_board_info(bad)
+
+
+def _path_doc():
+    """Regülatör PH → L1 → FB3 → 5V; op-amp geri besleme direnci; çekme direnci; DNP ferrit; kondansatör."""
+    def comp(ref, typ, cat, pins, value=None, populated=True, block="B01"):
+        return {"refdes": ref, "type": typ, "category": cat, "value": value, "populated": populated,
+                "block_id": block, "pins": [{"pin": str(i), "net": n} for i, n in enumerate(pins, 1)]}
+    comps = [
+        comp("U5", "Regulator", "ic", ["VIN_12V", "SW", "GND", "EN5"]),
+        comp("L1", "Inductor", "passive", ["SW", "N_L1"], "10uH"),
+        comp("FB3", "FerriteBead", "passive", ["N_L1", "5V"], "600R@100MHz"),
+        comp("C9", "Capacitor", "passive", ["SW", "BOOT"], "100nF"),
+        comp("R20", "Resistor", "passive", ["EN5", "3V3"], "10k"),
+        comp("U2", "Op-Amp", "ic", ["OUTA", "INA-", "INA+", "5V", "GND"], block="B02"),
+        comp("R12", "Resistor", "passive", ["OUTA", "INA-"], "10k", block="B02"),
+        comp("R13", "Resistor", "passive", ["INA-", "SIG"], "1k", block="B02"),
+        comp("J1", "Connector", "connector", ["SIG", "GND"], block="B02"),
+        comp("FB9", "FerriteBead", "passive", ["OUTA", "OUT_F"], populated=False, block="B02"),
+        comp("U7", "ADC", "ic", ["OUT_F", "5V", "GND"], block="B02"),
+    ]
+    rails = [{"net": "5V", "type": "positive_supply", "nominal_voltage": 5.0},
+             {"net": "3V3", "type": "positive_supply", "nominal_voltage": 3.3},
+             {"net": "VIN_12V", "type": "positive_supply", "nominal_voltage": 12.0},
+             {"net": "GND", "type": "ground", "nominal_voltage": 0.0}]
+    blocks = [{"block_id": "B01", "name": "5V buck", "function": "12V'tan 5V üretir", "signal_flow": "VIN → U5 → L1 → 5V",
+               "components": ["U5", "L1", "FB3", "C9", "R20"]},
+              {"block_id": "B02", "name": "Analog ön kat", "function": "SIG yükseltilir",
+               "components": ["U2", "R12", "R13", "J1", "FB9", "U7"]}]
+    return {"meta": {}, "components": comps, "blocks": blocks, "verified_rails": rails, "discrepancies": [],
+            "test_knowledge": {}}
+
+
+def test_series_paths_follow_inductor_and_ferrite_to_rail():
+    """Kullanıcı bildirimi 2026-11-13: PH → bobin → ferrit → 5V yolu ilk soruda görülmüyordu."""
+    kb = BoardKnowledge(_path_doc())
+    pins = {p["pin"]: p for p in kb.component_context("U5", False)["pins"]}
+    assert pins["2"]["path"] == ["→ L1 (10uH) → FB3 (600R@100MHz) → 5V (ray, 5 V)"]   # PH/SW
+    assert pins["4"]["path"] == ["→ R20 (10k) → 3V3 (ray, 3.3 V)"]                    # çekme direnci: dirençte durur
+    assert pins["1"]["rail_voltage"] == 12.0 and "path" not in pins["1"]               # ray pini
+    assert all("C9" not in x for x in pins["2"]["path"])                               # kondansatörden geçmez
+
+
+def test_series_paths_stop_at_resistor_and_dnp():
+    kb = BoardKnowledge(_path_doc())
+    pins = {p["pin"]: p for p in kb.component_context("U2", False)["pins"]}
+    out = pins["1"]["path"]
+    assert "→ R12 (10k) → INA-: U2.2 (Op-Amp)" not in out          # kendi pinine dönen yol: U2 atlanır
+    assert any(x.startswith("→ R12 (10k) → INA-") for x in out)     # geri besleme direnci, öteye geçmez
+    assert not any("J1" in x or "SIG" in x for x in out)            # R12 → R13 → J1 zinciri izlenmez
+    assert "→ FB9 (FerriteBead) [DNP, dizili değil] → OUT_F" in out  # DNP ferrit: yol açık, U7'ye gidilmez
+
+
+def test_component_blocks_added_once():
+    kb = BoardKnowledge(_path_doc())
+    ctx, omitted = kb.build_context(kb.find_mentions("U5 ve L1 nedir, U2?"), 100_000)
+    assert not omitted
+    assert [b["block_id"] for b in ctx["component_blocks"]] == ["B01", "B02"]
+    assert ctx["component_blocks"][0]["signal_flow"] == "VIN → U5 → L1 → 5V"
+    ctx, _ = kb.build_context(kb.find_mentions("B01 bloğunda U5"), 100_000)
+    assert "component_blocks" not in ctx and ctx["blocks"][0]["block_id"] == "B01"   # blok zaten tam verildi

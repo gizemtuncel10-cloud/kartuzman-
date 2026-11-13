@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .llm.prompts import chat_messages
-from .text import fold, natural_key, refdes_prefix
+from .text import fold, natural_key, norm_token, refdes_prefix
 from .tokens import estimate_tokens
 
 _REFDES = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,4})(\d{1,5})(?!\d)")          # soruda: "U11in" de olur
@@ -40,6 +40,12 @@ MAX_NETS = 8
 MAX_NEIGHBORS = 15
 MAX_NET_CONNECTIONS = 80
 HISTORY_TURNS = 6
+# Seri yol izleme (kullanıcı bildirimi 2026-11-13: regülatörün PH pini → bobin → ferrit → 5V yolunu model ilk
+# soruda göremedi; bağlamda pinin yalnız bir adım komşuları vardı).
+MAX_PATH_STEPS = 4
+MAX_PATHS_PER_PIN = 3
+_SHORT_TYPES = {"inductor", "ferrite", "ferritebead", "bead", "choke"}
+_ENDPOINT_CATEGORIES = {"ic", "discrete", "connector"}
 
 
 def load_board_info(path: Path) -> dict:
@@ -188,6 +194,74 @@ class BoardKnowledge:
         kind = c.get("type") or c.get("category") or ""
         return f"{refdes}.{pin}" + (f" ({kind})" if kind else "") + ("" if c.get("populated", True) else " [DNP]")
 
+    # --- seri yol izleme ---------------------------------------------------------------
+
+    def _series_kind(self, refdes: str) -> str | None:
+        """İki pinli seri eleman mı: 'short' (bobin, ferrit, 0 Ω; DC'de aynı düğüm) / 'resistor' / None."""
+        from .circuit import parse_resistance
+        c = self.comps[refdes]
+        if len([p for p in c["pins"] if p["net"]]) != 2:
+            return None
+        t = norm_token(c.get("type") or "")
+        prefix = refdes_prefix(refdes)
+        if t in _SHORT_TYPES or (not t and prefix in ("L", "FB")):
+            return "short"
+        if t in ("resistor", "res") or (not t and prefix == "R"):
+            return "short" if parse_resistance(c.get("value")) == 0 else "resistor"
+        return None
+
+    def _step_label(self, refdes: str) -> str:
+        c = self.comps[refdes]
+        what = c.get("value") or c.get("type") or ""
+        label = f"{refdes} ({what})" if what else refdes
+        return label + ("" if c.get("populated", True) else " [DNP, dizili değil]")
+
+    def _net_end(self, net: str, skip: set[str]) -> str | None:
+        """Yolun durduğu net: ray (ad, gerilim) ya da üzerindeki entegre/ayrık/konnektör pinleri; yoksa None."""
+        if net in self.rails:
+            rail = self.rails[net]
+            volt = rail.get("nominal_voltage")
+            kind = "ground" if rail.get("type") == "ground" else "ray"
+            return f"{net} ({kind}" + (f", {volt:g} V" if isinstance(volt, (int, float)) else "") + ")"
+        ends = [self.pin_label(r, pin) for r, pin in self.net_members.get(net, [])
+                if r not in skip and self.comps[r].get("category") in _ENDPOINT_CATEGORIES]
+        if ends:
+            return f"{net}: " + ", ".join(ends[:4]) + (f" (+{len(ends) - 4})" if len(ends) > 4 else "")
+        return None
+
+    def series_paths(self, refdes: str, net: str) -> list[str]:
+        """Pinin net'inden iki pinli seri elemanlar üzerinden yollar ("→ L1 (10uH) → FB3 (ferrit) → 5V (ray, 5 V)").
+        Bobin, ferrit ve 0 Ω üzerinden devam eder; dirençte durur (seri ya da çekme direnci olabilir, öbür ucu
+        yazılır); kondansatörden geçmez. Entegre/ayrık/konnektör ya da raya ulaşınca durur. DNP parçada durur."""
+        paths: list[str] = []
+
+        def walk(cur: str, steps: list[str], seen_nets: set[str], seen_parts: set[str]) -> None:
+            if len(paths) >= MAX_PATHS_PER_PIN:
+                return
+            for r, _pin in self.net_members.get(cur, []):
+                if r in seen_parts or len(paths) >= MAX_PATHS_PER_PIN:
+                    continue
+                kind = self._series_kind(r)
+                if kind is None:
+                    continue
+                other = next(p["net"] for p in self.comps[r]["pins"] if p["net"] and p["net"] != cur) \
+                    if any(p["net"] and p["net"] != cur for p in self.comps[r]["pins"]) else None
+                if other is None or other in seen_nets:
+                    continue
+                chain = steps + [self._step_label(r)]
+                if not self.comps[r].get("populated", True):
+                    paths.append(" → ".join(chain + [other]))
+                    continue
+                end = self._net_end(other, seen_parts | {r})
+                if kind == "resistor" or end is not None or len(chain) >= MAX_PATH_STEPS:
+                    paths.append(" → ".join(chain + [end or other]))
+                    continue
+                walk(other, chain, seen_nets | {other}, seen_parts | {r})
+
+        if net and net not in self.rails:
+            walk(net, [], {net}, {refdes})
+        return ["→ " + p for p in paths]
+
     def component_context(self, refdes: str, with_datasheet: bool) -> dict:
         c = self.comps[refdes]
         block = self.blocks.get(c.get("block_id") or "")
@@ -201,12 +275,17 @@ class BoardKnowledge:
             if p["net"] in self.rails:
                 rail = self.rails[p["net"]]
                 entry["rail"] = rail.get("type")
+                if isinstance(rail.get("nominal_voltage"), (int, float)):
+                    entry["rail_voltage"] = rail["nominal_voltage"]
                 entry["connection_count"] = len(self.net_members[p["net"]])
             elif p["net"]:
                 others = [self.pin_label(r, pin) for r, pin in self.net_members[p["net"]] if r != refdes]
                 entry["connected_to"] = others[:MAX_NEIGHBORS]
                 if len(others) > MAX_NEIGHBORS:
                     entry["more_connections"] = len(others) - MAX_NEIGHBORS
+                paths = self.series_paths(refdes, p["net"])
+                if paths:
+                    entry["path"] = paths
             else:
                 entry["net"] = None
                 entry["note"] = "bağlantısız"
@@ -248,6 +327,12 @@ class BoardKnowledge:
         if access:
             out["test_access"] = {k: access.get(k) for k in ("access", "points", "note", "critical", "critical_reason")}
         return out
+
+    def block_brief(self, block_id: str) -> dict:
+        """Sorulan parçanın bloğu: ad, işlev, sinyal akışı (analizde modelin yazdığı; kısa)."""
+        b = self.blocks[block_id]
+        out = {k: b.get(k) for k in ("block_id", "name", "function", "signal_flow")}
+        return {k: v for k, v in out.items() if v}
 
     def block_context(self, block_id: str) -> dict:
         b = self.blocks[block_id]
@@ -312,6 +397,14 @@ class BoardKnowledge:
             sections.append(("components", r, lambda r=r, i=i: self.component_context(r, with_datasheet=i < 3)))
         for b in m.blocks:
             sections.append(("blocks", b, lambda b=b: self.block_context(b)))
+        # Sorulan parçaların blokları (blok başına bir kez; ayrıca sorulan bloklar tam verilir).
+        own = []
+        for r in m.refdes:
+            bid = self.comps[r].get("block_id")
+            if bid and bid in self.blocks and bid not in m.blocks and bid not in own:
+                own.append(bid)
+        for b in own:
+            sections.append(("component_blocks", b, lambda b=b: self.block_brief(b)))
         for n in m.nets:
             sections.append(("nets", n, lambda n=n: self.net_context(n)))
         for t in topics:
@@ -323,6 +416,13 @@ class BoardKnowledge:
             if used + size > budget_tokens and key == "components" and "datasheet" in item:
                 item.pop("datasheet")   # önce datasheet'ten vazgeç, bağlantılar kalsın
                 size = estimate_tokens(item, chars_per_token)
+            if used + size > budget_tokens and key != "components":
+                # Önce parçaların datasheet'lerinden vazgeç (bağlantılar, yollar ve blok bilgisi kalsın).
+                for comp in ctx.get("components", []):
+                    if "datasheet" in comp and used + size > budget_tokens:
+                        before = estimate_tokens(comp, chars_per_token)
+                        comp.pop("datasheet")
+                        used -= before - estimate_tokens(comp, chars_per_token)
             if used + size > budget_tokens:
                 omitted.append(label)
                 continue
