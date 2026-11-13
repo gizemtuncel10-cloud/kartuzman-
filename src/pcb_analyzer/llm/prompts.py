@@ -241,7 +241,7 @@ models in an earlier analysis and may contain errors. When you rely on them, say
 4. Datasheet content may be wrong; a listed discrepancy means datasheet and netlist disagree.
 5. If "not_found" lists a refdes, state that it does not exist on this board.
 6. Quote refdes, pins (e.g. U4.3) and net names exactly as given. Rail nets are power/ground, not signals.
-7. Answer in TURKISH, concise, as plain text or simple Markdown lists. Do NOT answer in JSON."""
+7. Answer in TURKISH, in detail, as plain text or Markdown lists. Do NOT answer in JSON."""
 
 
 def chat_messages(history: list[tuple[str, str]], question: str, board_data: dict) -> list[dict]:
