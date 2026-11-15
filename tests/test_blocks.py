@@ -239,3 +239,37 @@ def test_ic_count_limit_is_off_by_default(large):
     unlimited = split_blocks(board, rails, 10_000_000, max_ics=0)
     limited = split_blocks(board, rails, 10_000_000, max_ics=6)
     assert max(len(b.ics) for b in unlimited.blocks) > 6 >= max(len(b.ics) for b in limited.blocks)
+
+
+def test_rail_only_indicator_leds_share_one_block():
+    """Kullanıcı bildirimi 2026-11-15: yalnız raylara giden gösterge LED'i + direnç tek başına blok oluyordu.
+    Bu küçük devreler tek bir blokta toplanır; entegrenin sürdüğü LED entegrenin bloğunda kalır."""
+    from pcb_analyzer.blocks import INDICATOR
+
+    def with_leds():
+        nl, sheets = small_board()
+        def add(ref, typ, pins, value=None):
+            nl["components"].append({"refdes": ref, "type": typ, "value": value, "populated": True,
+                                     "part_number": f"PN-{ref}",
+                                     "pins": [{"pin": str(i), "net": n} for i, n in enumerate(pins, 1)]})
+        add("R90", "Resistor", ["+5V", "LED5_A"], "1k"); add("D90", "LED", ["LED5_A", "GND"])
+        add("R91", "Resistor", ["3V3", "LED3_A"], "470"); add("D91", "LED", ["LED3_A", "GND"])
+        add("R92", "Resistor", ["CTRL_A", "LEDC_A"], "1k"); add("D92", "LED", ["LEDC_A", "GND"])  # entegre sürüyor
+        for c in nl["components"]:
+            for p in c["pins"]:
+                net = next((n for n in nl["nets"] if n["name"] == p["net"]), None)
+                if net is None:
+                    net = {"name": p["net"], "class": "signal", "connections": []}
+                    nl["nets"].append(net)
+                if {"refdes": c["refdes"], "pin": p["pin"]} not in net["connections"]:
+                    net["connections"].append({"refdes": c["refdes"], "pin": p["pin"]})
+        return nl, sheets
+
+    board, rails = board_and_rails(with_leds)
+    result = split_blocks(board, rails, 60_000)
+    assert_partition(board, result)
+    ind = [b for b in result.blocks if b.kind == INDICATOR]
+    assert len(ind) == 1 and set(ind[0].components) == {"R90", "D90", "R91", "D91"}
+    assert ind[0].name == "Besleme gösterge LED'leri ve küçük devreler"
+    ctrl = next(b for b in result.blocks if "D92" in b.components)
+    assert ctrl.kind != INDICATOR and any(b.ics for b in [ctrl])

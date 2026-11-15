@@ -46,8 +46,12 @@ FUNCTIONAL = "functional"
 INTERFACE = "interface"
 PASSTHROUGH = "passthrough"      # konnektörden konnektöre hatlar
 HUB_IO = "hub_io"                # merkez entegre (FPGA/işlemci) ↔ konnektör hatları
+INDICATOR = "indicator"          # yalnız raylara giden küçük devreler (besleme gösterge LED'i…), tek blokta
 KIND_LABELS = {POWER: "Güç", FUNCTIONAL: "Fonksiyonel", INTERFACE: "Arayüz",
-               PASSTHROUGH: "Konnektörler arası", HUB_IO: "Merkez ↔ konnektör"}
+               PASSTHROUGH: "Konnektörler arası", HUB_IO: "Merkez ↔ konnektör", INDICATOR: "Gösterge / küçük devre"}
+# Hiçbir entegreye ya da konnektöre bağlı olmayan, yalnız raylara giden en fazla bu kadar parçalık küme
+# (3V3 → R → LED → GND) tek başına blok olmaz; hepsi tek bir blokta toplanır (kullanıcı bildirimi 2026-11-15).
+SMALL_ISOLATED_MAX = 4
 HUB_HELPER_MAX_NETS = 8   # merkezle bundan çok net paylaşan entegre (bellek, PHY) kendi bloğunda kalır
 
 _OUTPUT_PIN = re.compile(r"^(V?OUT|OUT[A-Z0-9_+-]*|[A-Z]?OUT\d*|Q\d*|TX[D]?|SDO|DOUT)$", re.IGNORECASE)
@@ -190,6 +194,7 @@ class _Splitter:
         functional: list[set[str]] = []
         self.passthrough: set[str] = set()
         self.hub_io: dict[str, set[str]] = {}
+        self.indicator: set[str] = set()
         for cluster in clusters:
             hub = self._private_hub(cluster) if hub_set else None
             conns = self._connectors_of(cluster)
@@ -207,6 +212,10 @@ class _Splitter:
                 # Yalnız yerel raylarla bağlı entegresiz güç yolu (sigorta → ters polarite MOSFET'i → filtre):
                 # ayrı bir küçük blok değil, güç bloğunun parçası (10 kartlık karşılaştırmada bulundu, 2026-11-04).
                 power.extend(cluster)
+            elif not self.ics(cluster) and not hub and not conns and not self._touches_ic(cluster) \
+                    and len(cluster) <= SMALL_ISOLATED_MAX:
+                # Yalnız raylara giden küçük devre (besleme gösterge LED'i ve direnci): tek tek blok olmasın.
+                self.indicator |= cluster
             elif self._is_converter(cluster):
                 power.extend(cluster)
                 self.notes.append(f"{', '.join(sorted(self.ics(cluster), key=natural_key))}: dışa sinyali olmayan, "
@@ -229,6 +238,8 @@ class _Splitter:
                                                                           key=lambda kv: natural_key(kv[0]))]
         if self.passthrough:
             groups.append((PASSTHROUGH, sorted(self.passthrough, key=natural_key)))
+        if self.indicator:
+            groups.append((INDICATOR, sorted(self.indicator, key=natural_key)))
         return self._attach_edges(groups)
 
     def clusters(self) -> tuple[nx.Graph, list[set[str]]]:
@@ -460,6 +471,8 @@ def _name(kind: str, refs: list[str], ic_refs: list[str], hubs: list[str] = (), 
         return "Konnektör ve test arayüzü"
     if kind == PASSTHROUGH:
         return "Konnektörler arası hatlar"
+    if kind == INDICATOR:
+        return "Besleme gösterge LED'leri ve küçük devreler"
     if kind == HUB_IO:
         conns = [r for r in refs if r in (hub_io_hub or {})] or refs[:1]
         hub = (hub_io_hub or {}).get(conns[0], "merkez")

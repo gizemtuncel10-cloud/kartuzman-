@@ -216,6 +216,7 @@ Blok sınırlarının doğruluğu önemlidir. Sonucu kullanıcıya göstermek i�
 
 **Blok ayırma iyileştirmeleri (kullanıcı isteği, 2026-10-20):**
 - Entegre sayısı sınırı varsayılan olarak yok (`block_max_ics = 0`; kayıtlı eski varsayılan 6 yüklemede 0'a çevrilir); kümeler yalnız token bütçesine göre bölünür.
+- **`indicator` bloğu "Besleme gösterge LED'leri ve küçük devreler" (kullanıcı bildirimi, 2026-11-15: yalnız bir LED ve bir dirençten oluşan bloklar çıkıyordu):** hiçbir entegreye (merkez entegre dahil) ve konnektöre bağlı olmayan, sinyal hatları yalnız kendi içinde kalan (dış bağlantısı raylar) en fazla `SMALL_ISOLATED_MAX` (4) parçalık kümeler (3V3 → R → LED → GND) tek tek blok olmaz, hepsi bu tek blokta toplanır. Entegre pininden sürülen LED entegrenin bloğunda kalır.
 - `passthrough` bloğu "Konnektörler arası hatlar": entegreye dokunmayan, en az iki konnektöre giden pasif kümeleri ve yalnız konnektör–konnektör hatları taşıyan konnektörler.
 - `hub_io` blokları "U1 ↔ J5 hatları": merkez entegreden (FPGA/işlemci) bir konnektöre giden hatlar; konnektör ve aradaki entegresiz pasif kümesi, konnektör başına bir blok. Konnektör başka fonksiyonel bloklara da gidiyorsa eski kural (arayüz bloğu) geçerlidir.
 - Blok girdisinde (kod, `PROMPT_VERSION` 4) `interface_pins` (arayüz net'inin blok dışındaki entegre/ayrık/konnektör pinleri, datasheet adlarıyla, net başına en fazla 8) ve `connector_links` (bloktaki konnektörlerin başka konnektörlere doğrudan veya iki pinli pasif üzerinden giden hatları).
