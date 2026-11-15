@@ -314,6 +314,40 @@ def test_type_inference_button(window, app):
     assert page.apply_types_button.isEnabled() and "(1)" in page.apply_types_button.text()
 
 
+def test_parts_table_class_and_type_edit(window, app):
+    """Tüm parçalar tablosunda sınıf ve tür değiştirilir; değişiklik 'Değişiklikleri uygula' ile uygulanır."""
+    from PySide6.QtCore import Qt
+    from pcb_analyzer.ui.pages.input_page import AUTO_CLASS, PC_CLASS, PC_REF, PC_TYPE
+    _load_small(window, app)
+    page, board = window.input_page, window.state.board
+    assert not page.apply_parts_button.isEnabled()
+    res = next(r for r in board.netlist.components if board.category(r) == "passive" and r.startswith("R"))
+    page.set_part_edit("U6", category="passive")
+    page.set_part_edit(res, type_name="kondansatör")
+    assert "(2)" in page.apply_parts_button.text()
+    assert board.category("U6") == "ic"                                   # henüz uygulanmadı
+    page.parts_filter.setText("U6")
+    visible = [page.parts_table.item(r, PC_REF).text() for r in range(page.parts_table.rowCount())
+               if not page.parts_table.isRowHidden(r)]
+    assert visible == ["U6"]
+    assert page.apply_part_edits() == 2
+    comps = board.netlist.components
+    assert board.category("U6") == "passive" and comps["U6"].category_user == "passive"
+    assert "U6" not in board.missing_ics() and board.classes["U6"].reason == "kullanıcı seçti"
+    assert (comps[res].type, comps[res].type_source) == ("Capacitor", "user")
+    assert not page.apply_parts_button.isEnabled() and "2 parça güncellendi" in page.parts_status.text()
+    row = next(r for r in range(page.parts_table.rowCount()) if page.parts_table.item(r, PC_REF).text() == "U6")
+    assert page.parts_table.item(row, PC_CLASS).text() == "Pasif (elle)"
+    assert page.parts_table.item(row, PC_TYPE).flags() & Qt.ItemIsEditable
+    page.set_part_edit("U6", category="auto")                              # otomatiğe dön
+    page.parts_table.item(row, PC_CLASS).setText(AUTO_CLASS)
+    page.apply_part_edits()
+    assert board.category("U6") == "ic" and comps["U6"].category_user is None
+    page.set_part_edit("U6", category="connector")
+    page.discard_part_edits()
+    assert board.category("U6") == "ic" and not page.apply_parts_button.isEnabled()
+
+
 def test_run_page_runs_production_with_mock(window, app, tmp_path):
     from fake_llm import responder
     from mock_llm_server import MockLLMServer
@@ -517,6 +551,28 @@ def test_blocks_page_review_and_manual_edits(window, app):
     assert any(b.name == "Kontrol girişi" for b in window.state.blocks.blocks)
     page.undo_edits()
     assert not window.state.block_edits and not any(b.name == "Kontrol girişi" for b in window.state.blocks.blocks)
+
+
+def test_blocks_page_merge_removes_selected_block(window, app):
+    """Kullanıcı bildirimi (2026-11-15): seçili blok birleştirmede yok olunca ayrıntı paneli StopIteration
+    veriyordu (bloklar yenilenmeden önce eski satır seçiliydi)."""
+    page = window.blocks_page
+    _load_small(window, app)
+    window.rails_page.confirm_rails()
+    _wait_for_tasks(app)
+    ids = [b.block_id for b in window.state.blocks.blocks]
+    page.tree.setCurrentItem(page.tree.topLevelItem(0))                   # seçili blok birleşip yok olur
+    page.target_block.setCurrentIndex(page.target_block.findData(ids[-1]))
+    assert page.merge_selected()
+    assert len(window.state.blocks.blocks) == len(ids) - 1
+    assert page.tree.topLevelItemCount() == len(ids) - 1
+    assert page.detail.toPlainText().startswith(window.state.blocks.blocks[0].block_id)
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QTreeWidgetItem
+    stale = QTreeWidgetItem(["B999"])
+    stale.setData(0, Qt.UserRole, "B999")                                  # artık olmayan blok
+    page._show_detail(stale)
+    assert page.detail.toPlainText() == ""
 
 
 def test_blocks_page_saves_markdown(window, app, tmp_path):

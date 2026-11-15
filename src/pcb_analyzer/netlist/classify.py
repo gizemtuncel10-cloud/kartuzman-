@@ -86,6 +86,9 @@ def classify_component(comp: Component, patterns: Patterns, has_datasheet: bool)
     discrete_types = {norm_token(t) for t in patterns.discrete_types}
     discrete_prefixes = {p.upper() for p in patterns.discrete_prefixes}
 
+    user = getattr(comp, "category_user", None)
+    if user in CATEGORY_LABELS:                      # kullanıcı girdi ekranında sınıfı elle seçti
+        return Classification(user, "kullanıcı seçti")
     if type_token:
         if type_token in _TEST_POINT_TYPES:
             return Classification(TEST_POINT, f"tür: {comp.type}")

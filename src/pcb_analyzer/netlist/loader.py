@@ -42,6 +42,7 @@ class Component:
     type_source: str | None = None     # netlist | datasheet | description | model | user | None
     raw_type: str | None = None        # netlist'teki ham değer ("unknown" dahil)
     category_hint: str | None = None   # modelin bildirdiği sınıf (tür listede tanınmıyorsa sınıflandırmada)
+    category_user: str | None = None   # kullanıcının girdi ekranında seçtiği sınıf (her kuralın önünde)
     part_number: str | None = None
     mpn: str | None = None
     manufacturer: str | None = None

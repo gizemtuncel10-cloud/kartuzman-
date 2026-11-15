@@ -151,7 +151,8 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
             })
         components.append({
             "refdes": refdes, "block_id": block_of.get(refdes),
-            "category": board.category(refdes), "type": comp.type, "type_source": comp.type_source,
+            "category": board.category(refdes), "category_source": "user" if comp.category_user else "code",
+            "type": comp.type, "type_source": comp.type_source,
             "mpn": comp.mpn, "manufacturer": comp.manufacturer, "description": comp.description,
             "value": comp.value, "value_source": comp.value_source,
             "populated": comp.populated, "dnp_note": comp.dnp_note,

@@ -193,6 +193,14 @@ def apply_type(board: LoadedBoard, refdes: str, type_name: str, source: str, pat
     board.classes[refdes] = classify_component(comp, patterns, has_ds)
 
 
+def apply_category(board: LoadedBoard, refdes: str, category: str | None, patterns: Patterns) -> None:
+    """Kullanıcının seçtiği sınıfı (entegre/pasif/ayrık/konnektör/test noktası) yazar; ``None`` kuralların
+    sınıflandırmasına döner. Seçilen sınıf tür ve önek kurallarının önündedir."""
+    comp = board.netlist.components[refdes]
+    comp.category_user = category if category in ("ic", "passive", "discrete", "connector", "test_point") else None
+    board.classes[refdes] = classify_component(comp, patterns, board.matches[refdes].status == "found")
+
+
 @dataclass
 class TypeInference:
     refdes: str

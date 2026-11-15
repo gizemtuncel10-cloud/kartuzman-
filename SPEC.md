@@ -466,7 +466,7 @@ Skor logu şeması (`scoring_log.json`): `mode`, `rounds[]` (block_id, candidate
 
 Adım adım ilerleyen pencereler:
 1. **Ayarlar:** 3 model (bölüm 7), eşikler (varsayılan 3 entegre, token bütçesi oranı, skor farkı eşiği, skor ağırlıkları, hibrit oran), regex ve pasif listesi.
-2. **Girdi:** netlist dosyası ve datasheet klasörü seçimi, yükleme özeti, eşleşmeyen datasheet listesi.
+2. **Girdi:** netlist dosyası ve datasheet klasörü seçimi, yükleme özeti, eşleşmeyen datasheet listesi. **Tüm parçalar tablosunda sınıf ve tür düzenleme (kullanıcı isteği, 2026-11-15):** Sınıf (entegre/pasif/ayrık/konnektör/test noktası veya "Otomatik") ve Tür hücreleri çift tıklayıp değiştirilir; değişen hücreler renkli görünür, "Değişiklikleri uygula" ile uygulanır ("Değişiklikleri at" geri alır), arama kutusu refdes/sınıf/tür/MPN/açıklamada süzer. Elle seçilen sınıf (`Component.category_user`, `component_types.apply_category`) tür ve önek kurallarının önündedir (gerekçe "kullanıcı seçti"); "Otomatik" kurallara döner. Elle yazılan tür `type_source: "user"`. Uygulanınca raylar ve bloklar yeniden hesaplanır; değiştirilen blokların üretim kayıtları yenilenir. Çıktıda bileşene `category_source: "user" | "code"` yazılır.
 3. **Ray onayı:** bölüm 5 Adım 1 listesi.
 4. **Blok önizleme:** kodla çıkan bloklar, bileşen sayıları, tahmini token.
 5. **Çalıştırma:** hangi modeller çalışacak (1/2/3 seçimi), ilerleme (blok/model bazında), tahmini ve gerçek token kullanımı, iptal/devam etme. Uzun işlerde ilerleme diske kaydedilir, uygulama kapanırsa kaldığı yerden devam eder.
@@ -475,6 +475,7 @@ Adım adım ilerleyen pencereler:
 
 UI iş parçacıklarında çalışır (arayüz donmaz), tüm ağ çağrıları arka planda.
 - **Uygulama adı (kullanıcı isteği, 2026-11-15):** sol üstte üç satır: "KARTAI", altında "Şematik Analiz Asistanı", en altta "YAPAY ZEKÂ DESTEKLİ"; pencere başlığı "KARTAI Şematik Analiz Asistanı <sürüm>". Ayar klasörü ve kayıtlı tercihler değişmedi. **Exe adı** `KARTAI-Sematik-Analizi.exe` (kullanıcı isteği, 2026-11-15; önce `PCB-Kart-Analizi.exe`); Releases'teki eski adlı dosya derlemede silinir.
+- **Blok önizleme ayrıntı paneli (kullanıcı bildirimi, 2026-11-15: "Seçili önerileri uygula"da `_show_detail` StopIteration, düzenlemeler yine uygulanıyordu):** ağaç yenilenirken seçim sinyali kapalıdır (Qt seçimi eski, artık olmayan bloğun satırına taşıyabiliyordu); olmayan blok için ayrıntı boş kalır.
 - **Kaydırma çubukları (kullanıcı isteği, 2026-11-10):** tüm ekranlarda dikey/yatay kaydırma çubuklarının uçlarında ok düğmeleri vardır (tıklama bir adım, basılı tutma sürekli kaydırma; `theme.py`, `assets/arrow_*_{dark,light}.svg`).
 - **Arka plan işleri (kullanıcı bildirimi 2026-11-02, "Signal source has been deleted" çökmesi, tür tamamlamada):** sonuçlar işin kendi sinyal nesnesiyle değil, uygulama boyunca yaşayan tek bir aktarıcıyla ana iş parçacığına iletilir; çalışan işler bitene kadar tutulur, pencere kapanırken iptal edilir (`ui/workers.py`). .exe her açılışta ayar klasörüne `baslatma_gunlugu.log` yazar (aşamalar, faulthandler).
 

@@ -6,8 +6,8 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QListWidget, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
-    QWidget,
+    QLineEdit, QListWidget, QPushButton, QSizePolicy, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
+    QTabWidget, QVBoxLayout, QWidget,
 )
 
 from ...config import AppConfig, save_config
@@ -26,8 +26,41 @@ TYPE_SOURCE_LABELS = {"netlist": "netlist", "datasheet": "datasheet", "descripti
 CONF_LABELS = {"low": "düşük", "medium": "orta", "high": "yüksek"}
 # Tür tablosu sütunları
 TC_APPLY, TC_REF, TC_MPN, TC_DESC, TC_CURRENT, TC_SUGGEST, TC_TYPE, TC_REASON = range(8)
+# Tüm parçalar tablosu sütunları (Sınıf ve Tür düzenlenebilir)
+PC_REF, PC_CLASS, PC_TYPE, PC_TYPE_SRC, PC_MPN, PC_DESC, PC_VALUE, PC_POP, PC_PINS = range(9)
+PART_HEADERS = ["Refdes", "Sınıf", "Tür", "Tür kaynağı", "MPN", "Açıklama", "Değer", "Dizili", "Pin"]
+AUTO_CLASS = "Otomatik (kurallara göre)"
+USER_CLASS_KEYS = ("ic", "passive", "discrete", "connector", "test_point")
+_CLASS_BY_LABEL = {CATEGORY_LABELS[k]: k for k in USER_CLASS_KEYS}
+_KEEP = object()          # bekleyen düzenlemede "sınıf değişmedi"
 CATEGORY_HINT_LABELS = {"ic": "entegre", "passive": "pasif", "discrete": "ayrık", "connector": "konnektör",
                         "test_point": "test noktası", "mechanical": "mekanik"}
+
+
+class _PartsDelegate(QStyledItemDelegate):
+    """Tüm parçalar tablosu: Sınıf sütununda seçim kutusu, Tür sütununda yazılabilir seçim kutusu."""
+
+    def __init__(self, vocab: list[str], parent=None) -> None:
+        super().__init__(parent)
+        self.vocab = vocab
+
+    def createEditor(self, parent, option, index):  # noqa: N802 - Qt adı
+        combo = QComboBox(parent)
+        if index.column() == PC_CLASS:
+            combo.addItems([AUTO_CLASS] + [CATEGORY_LABELS[k] for k in USER_CLASS_KEYS])
+        else:
+            combo.setEditable(True)
+            combo.addItems([""] + self.vocab)
+        return combo
+
+    def setEditorData(self, editor, index):  # noqa: N802
+        text = str(index.data(Qt.EditRole) or "")
+        if index.column() == PC_CLASS:
+            text = text.removesuffix(" (elle)")
+        editor.setCurrentText("" if text == "-" else text)
+
+    def setModelData(self, editor, model, index):  # noqa: N802
+        model.setData(index, editor.currentText().strip(), Qt.EditRole)
 
 
 def _table(headers: list[str]) -> QTableWidget:
@@ -176,12 +209,49 @@ class InputPage(QWidget):
         self.match_table = _table(["Refdes", "Netlist MPN", "Datasheet MPN", "Yöntem", "Dosya"])
         self.issue_table = _table(["Tür", "Açıklama"])
         self.warning_list = QListWidget()
-        self.parts_table = _table(["Refdes", "Sınıf", "Tür", "Tür kaynağı", "MPN", "Değer", "Dizili", "Pin"])
+        self.parts_table = _table(PART_HEADERS)
+        from ...component_types import TYPE_VOCABULARY, UNKNOWN
+        self.parts_table.setItemDelegate(_PartsDelegate([t for t in TYPE_VOCABULARY if t != UNKNOWN],
+                                                        self.parts_table))
+        self.parts_table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.SelectedClicked
+                                         | QAbstractItemView.EditKeyPressed)
+        self.parts_table.verticalHeader().setDefaultSectionSize(30)
+        self.parts_table.itemChanged.connect(self._part_edited)
+        self._part_edits: dict[str, dict] = {}      # refdes -> {"type": str|None, "category": key|None|_KEEP}
+        self._filling_parts = False
+        parts_tab = QWidget()
+        pt = QVBoxLayout(parts_tab)
+        pt.setContentsMargins(0, 6, 0, 0)
+        parts_hint = QLabel("Sınıf ve Tür hücrelerine çift tıklayıp değiştirin; değişen hücreler renkli görünür ve "
+                            "'Değişiklikleri uygula' ile uygulanır. Sınıf: entegre/pasif/ayrık/konnektör/test "
+                            "noktası (ray sayımı ve blok ayırma buna göre yapılır); 'Otomatik' tür ve önek "
+                            "kurallarına döner. Elle seçilen sınıf her kuralın önündedir.")
+        parts_hint.setWordWrap(True)
+        parts_hint.setObjectName("pageDescription")
+        pt.addWidget(parts_hint)
+        self.parts_filter = QLineEdit()
+        self.parts_filter.setPlaceholderText("Ara: refdes, sınıf, tür, MPN, açıklama…")
+        self.parts_filter.setClearButtonEnabled(True)
+        self.parts_filter.textChanged.connect(self._filter_parts)
+        pt.addWidget(self.parts_filter)
+        pt.addWidget(self.parts_table, 1)
+        part_buttons = QHBoxLayout()
+        self.parts_status = QLabel()
+        self.parts_status.setWordWrap(True)
+        self.parts_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.discard_parts_button = QPushButton("Değişiklikleri at")
+        self.discard_parts_button.clicked.connect(self.discard_part_edits)
+        self.apply_parts_button = theme.mark(QPushButton("Değişiklikleri uygula"))
+        self.apply_parts_button.clicked.connect(lambda: self.apply_part_edits())
+        part_buttons.addWidget(self.parts_status, 1)
+        part_buttons.addWidget(self.discard_parts_button)
+        part_buttons.addWidget(self.apply_parts_button)
+        pt.addLayout(part_buttons)
         self.tabs.addTab(missing_tab, "Datasheet'siz entegreler ve türü eksik parçalar")
         self.tabs.addTab(self.match_table, "Datasheet eşleşmeleri")
         self.tabs.addTab(self.issue_table, "Tutarsızlıklar")
         self.tabs.addTab(self.warning_list, "Dönüştürücü uyarıları")
-        self.tabs.addTab(self.parts_table, "Tüm parçalar")
+        self.tabs.addTab(parts_tab, "Tüm parçalar")
         layout.addWidget(self.tabs, 1)
 
         for edit in (self.netlist_path, self.datasheet_dir, self.output_dir):
@@ -474,8 +544,9 @@ class InputPage(QWidget):
         if board is None:
             for label in labels:
                 label.setText("-")
-            for table in (self.missing_table, self.match_table, self.issue_table, self.parts_table):
+            for table in (self.missing_table, self.match_table, self.issue_table):
                 table.setRowCount(0)
+            self._fill_parts(None)
             self._suggestions.clear()
             self._type_rows = []
             self.type_status.setText("")
@@ -522,10 +593,129 @@ class InputPage(QWidget):
         _fill(self.issue_table, issue_rows)
         self.warning_list.clear()
         self.warning_list.addItems(nl.warnings or ["(uyarı yok)"])
-        _fill(self.parts_table, [
-            [c.refdes, CATEGORY_LABELS[board.category(c.refdes)], c.type,
-             TYPE_SOURCE_LABELS.get(c.type_source, c.type_source), c.mpn,
-             (c.value + (" (MPN'den)" if c.value_source == "mpn" else "")) if c.value else None,
-             "evet" if c.populated else "hayır (DNP)", str(len(c.pins))]
-            for c in comps.values()
-        ])
+        self._fill_parts(board)
+
+    # --- tüm parçalar: sınıf ve tür düzenleme ---
+    def _fill_parts(self, board: LoadedBoard | None) -> None:
+        self._part_edits.clear()
+        table = self.parts_table
+        self._filling_parts = True
+        try:
+            table.setSortingEnabled(False)
+            comps = list(board.netlist.components.values()) if board else []
+            table.setRowCount(len(comps))
+            for r, c in enumerate(comps):
+                cls = CATEGORY_LABELS[board.category(c.refdes)] + (" (elle)" if c.category_user else "")
+                row = [c.refdes, cls, c.type, TYPE_SOURCE_LABELS.get(c.type_source, c.type_source), c.mpn,
+                       c.description,
+                       (c.value + (" (MPN'den)" if c.value_source == "mpn" else "")) if c.value else None,
+                       "evet" if c.populated else "hayır (DNP)", str(len(c.pins))]
+                for col, value in enumerate(row):
+                    item = QTableWidgetItem(value if value is not None else "-")
+                    if col not in (PC_CLASS, PC_TYPE):
+                        item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                    else:
+                        item.setToolTip("Değiştirmek için çift tıklayın")
+                    if col == PC_CLASS:
+                        item.setToolTip(f"{board.classes[c.refdes].reason}. Değiştirmek için çift tıklayın")
+                    table.setItem(r, col, item)
+            table.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)
+            table.setSortingEnabled(True)
+        finally:
+            self._filling_parts = False
+        self._filter_parts(self.parts_filter.text())
+        self._update_part_buttons()
+
+    def _filter_parts(self, text: str) -> None:
+        needle = text.strip().casefold()
+        table = self.parts_table
+        for r in range(table.rowCount()):
+            cells = (table.item(r, c) for c in range(table.columnCount()))
+            hay = " ".join(i.text() for i in cells if i is not None).casefold()
+            table.setRowHidden(r, bool(needle) and needle not in hay)
+
+    def _part_edited(self, item: QTableWidgetItem) -> None:
+        if self._filling_parts or item.column() not in (PC_CLASS, PC_TYPE) or self.state.board is None:
+            return
+        from ...component_types import normalize_user_type
+        table = self.parts_table
+        refdes = table.item(item.row(), PC_REF).text()
+        board = self.state.board
+        comp = board.netlist.components[refdes]
+        edit = self._part_edits.setdefault(refdes, {"type": None, "category": _KEEP})
+        text = item.text().strip()
+        self._filling_parts = True
+        try:
+            if item.column() == PC_TYPE:
+                new = normalize_user_type(text) if text and text != "-" else None
+                if new is None or new == comp.type:
+                    edit["type"] = None
+                    item.setText(comp.type or "-")
+                else:
+                    edit["type"] = new
+                    item.setText(new)
+                changed = edit["type"] is not None
+            else:
+                key = None if text in ("", AUTO_CLASS) else _CLASS_BY_LABEL.get(text.removesuffix(" (elle)"))
+                same = key == comp.category_user or (comp.category_user is None and key == board.category(refdes))
+                edit["category"] = _KEEP if same else key
+                if same:
+                    item.setText(CATEGORY_LABELS[board.category(refdes)] + (" (elle)" if comp.category_user else ""))
+                changed = edit["category"] is not _KEEP
+            font = item.font()
+            font.setBold(changed)
+            item.setFont(font)
+            item.setForeground(theme.qcolor("warning") if changed else table.palette().text())
+        finally:
+            self._filling_parts = False
+        if edit["type"] is None and edit["category"] is _KEEP:
+            self._part_edits.pop(refdes, None)
+        self._update_part_buttons()
+
+    def _update_part_buttons(self) -> None:
+        n = len(self._part_edits)
+        self.apply_parts_button.setText(f"Değişiklikleri uygula ({n})" if n else "Değişiklikleri uygula")
+        self.apply_parts_button.setEnabled(n > 0)
+        self.discard_parts_button.setEnabled(n > 0)
+
+    def discard_part_edits(self) -> None:
+        self._fill_parts(self.state.board)
+        self.parts_status.setText("Değişiklikler atıldı.")
+
+    def set_part_edit(self, refdes: str, *, type_name: str | None = None, category: str | None = None) -> None:
+        """Tabloda bir parçanın sınıf/tür hücresini düzenler (kullanıcının çift tıklayıp seçmesiyle aynı)."""
+        table = self.parts_table
+        for r in range(table.rowCount()):
+            if table.item(r, PC_REF).text() == refdes:
+                if type_name is not None:
+                    table.item(r, PC_TYPE).setText(type_name)
+                if category is not None:
+                    table.item(r, PC_CLASS).setText(CATEGORY_LABELS.get(category, AUTO_CLASS))
+                return
+        raise KeyError(refdes)
+
+    def apply_part_edits(self) -> int:
+        """Bekleyen sınıf/tür değişikliklerini uygular; ray ve blok adımları yeniden hesaplanır."""
+        from ...component_types import TypeInference, apply_category, apply_type
+        from ...netlist.loader import TYPE_FROM_USER
+        board = self.state.board
+        if board is None or not self._part_edits:
+            return 0
+        done = []
+        for refdes, edit in sorted(self._part_edits.items()):
+            parts = []
+            if edit["type"] is not None:
+                apply_type(board, refdes, edit["type"], TYPE_FROM_USER, self.config.patterns)
+                board.type_inference.append(TypeInference(refdes, edit["type"], None, "kullanıcı girdi", True))
+                parts.append(f"tür {edit['type']}")
+            if edit["category"] is not _KEEP:
+                apply_category(board, refdes, edit["category"], self.config.patterns)
+                parts.append("sınıf " + (CATEGORY_LABELS[edit["category"]] if edit["category"] else "otomatik"))
+            done.append(f"{refdes}: {', '.join(parts)} → {CATEGORY_LABELS[board.category(refdes)].lower()}")
+        self.state.set_board(board)                      # sınıflandırma değişti: raylar ve bloklar yeniden
+        self.show_board(board)
+        text = f"{len(done)} parça güncellendi: " + "; ".join(done[:5])
+        if len(done) > 5:
+            text += f" … (+{len(done) - 5})"
+        self.parts_status.setText(text + ".")
+        return len(done)

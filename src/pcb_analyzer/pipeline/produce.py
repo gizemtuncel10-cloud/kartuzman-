@@ -87,7 +87,7 @@ def run_fingerprint(board: LoadedBoard, rails: list[dict], blocks: BlockResult,
     data = {
         "prompt": PROMPT_VERSION,
         "netlist": board.netlist.sha256,
-        "types": {r: (c.type, c.type_source) for r, c in board.netlist.components.items()},
+        "types": {r: (c.type, c.type_source, c.category_user) for r, c in board.netlist.components.items()},
         "rails": rails,
         "blocks": [[b.block_id, b.components] for b in blocks.blocks],
         "discrepancies": [[d.id, d.refdes, d.kind, d.pins] for d in discrepancies],

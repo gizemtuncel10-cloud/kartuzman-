@@ -465,6 +465,9 @@ class BlocksPage(QWidget):
 
     def show_result(self, result: BlockResult) -> None:
         board = self.state.board
+        # Ağaç temizlenirken Qt seçimi eski (artık olmayan) bloğun satırına taşıyabilir; yenileme bitene kadar
+        # seçim sinyali kapalı, sonunda ilk blok seçilir.
+        self.tree.blockSignals(True)
         self.tree.clear()
         disc_count: dict[str, int] = {}
         for d in self.state.discrepancies or []:
@@ -490,6 +493,7 @@ class BlocksPage(QWidget):
                 child.setData(0, Qt.UserRole, block.block_id)
                 item.addChild(child)
             self.tree.addTopLevelItem(item)
+        self.tree.blockSignals(False)
         over = result.over_budget()
         biggest = max(result.blocks, key=lambda b: b.est_tokens, default=None)
         multi = sum(1 for b in result.blocks if b.est_calls > 1)
@@ -508,6 +512,7 @@ class BlocksPage(QWidget):
         self._fill_targets()
         if self.tree.topLevelItemCount():
             self.tree.setCurrentItem(self.tree.topLevelItem(0))
+        self._show_detail(self.tree.currentItem())
 
     def _show_detail(self, item: QTreeWidgetItem | None, _prev=None) -> None:
         self._update_edit_buttons()
@@ -515,7 +520,12 @@ class BlocksPage(QWidget):
         if item is None or result is None:
             self.detail.clear()
             return
-        block = next(b for b in result.blocks if b.block_id == item.data(0, Qt.UserRole))
+        # Düzenleme uygulanınca bloklar yeniden hesaplanır; ağaç yenilenmeden önce eski (artık olmayan)
+        # bloğun satırı seçili olabilir (birleşen/silinen blok): ayrıntı boş kalır, ağaç yenilenince dolar.
+        block = next((b for b in result.blocks if b.block_id == item.data(0, Qt.UserRole)), None)
+        if block is None:
+            self.detail.clear()
+            return
         labels = {"inputs": "Girişler", "outputs": "Çıkışlar", "control": "Kontrol", "unknown": "Yönü belirsiz"}
         lines = [f"<b>{block.block_id} · {block.name}</b>",
                  f"Besleme: {', '.join(block.supply_rails) or '-'}<br>Ground: {', '.join(block.ground) or '-'}",
