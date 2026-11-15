@@ -164,3 +164,24 @@ def test_user_board_prefixes_and_saved_default_upgrade(tmp_path, monkeypatch):
     edited.test_point_prefixes = ["TP", "TST"]                 # kullanıcının değiştirdiği listeye dokunulmaz
     _upgrade_default_patterns(edited)
     assert edited.test_point_prefixes == ["TP", "TST"]
+
+
+def test_k_and_kn_prefixes_are_connectors():
+    """Kullanıcının kartları (2026-11-15): K ve KN konnektördür; türü "Relay" yazan K parçası röledir.
+    Eski varsayılan konnektör/ayrık önek listeleri yeni varsayılana yükseltilir."""
+    from types import SimpleNamespace as N
+    from pcb_analyzer.config import Patterns, _upgrade_default_patterns
+    from pcb_analyzer.netlist.classify import classify_component
+
+    def cat(ref, typ=None):
+        comp = N(refdes=ref, type=typ, description=None, mpn=None, category_hint=None, populated=True,
+                 pins=[N(pin="1", net="A"), N(pin="2", net="B")])
+        return classify_component(comp, Patterns(), False).category
+    assert [cat(r) for r in ("K1", "KN12", "RLY1")] == ["connector", "connector", "discrete"]
+    assert cat("K5", "Relay") == "discrete"
+    old = Patterns()
+    old.connector_prefixes = ["J", "P", "CN"]
+    old.discrete_prefixes = ["Q", "Y", "F", "K", "LED", "RN", "RA", "SW", "S", "JP", "BT", "MH", "H", "FID", "FP",
+                             "RV"]
+    _upgrade_default_patterns(old)
+    assert {"K", "KN"} <= set(old.connector_prefixes) and "K" not in old.discrete_prefixes

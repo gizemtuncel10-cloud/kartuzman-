@@ -143,8 +143,8 @@ _IC_WORDS = {"IC", "DRIVER", "CONTROLLER", "REGULATOR", "LDO", "CONVERTER", "AMP
 # Refdes öneki -> beklenen tür (kural ile önek aynı türü gösteriyorsa öneri kesindir).
 _PREFIX_TYPES = {"C": "Capacitor", "R": "Resistor", "L": "Inductor", "IND": "Inductor", "FB": "FerriteBead",
                  "D": "Diode", "ZD": "Diode", "T": "TestPoint",
-                 "LED": "LED", "Y": "Crystal", "X": "Crystal", "F": "Fuse", "K": "Relay", "Q": "Transistor",
-                 "J": "Connector", "P": "Connector", "CN": "Connector", "TP": "TestPoint"}
+                 "LED": "LED", "Y": "Crystal", "X": "Crystal", "F": "Fuse", "RLY": "Relay", "Q": "Transistor",
+                 "J": "Connector", "P": "Connector", "CN": "Connector", "K": "Connector", "KN": "Connector", "TP": "TestPoint"}
 
 
 @dataclass(frozen=True)

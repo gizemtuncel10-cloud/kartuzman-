@@ -85,7 +85,7 @@ Diğer sekmeler:
   - girdi bütçesi oranı, düzeltme turu sayısı (3)
   - skor ağırlıkları, hakem/kod oranı (%70 / %30) ve tartışmalı blok eşiği (3 puan)
   - hakem sapması düzeltmesi ve hata ayıklama modu
-- **Desenler:** besleme ve ground adı desenleri (ör. `PWR_3P3` eklenebilir), pasif tür ve refdes önek listesi, konnektör ve test noktası önekleri. Varsayılan önekler: pasif `R, C, L, IND, FB, D, ZD, TP, J`; test noktası `TP, T`; ayrık parça `Q, Y, F, K, LED, RN, RA, SW, S, JP, BT, MH, H, FID, FP, RV`; konnektör `J, P, CN`. Bu listeleri daha önce değiştirdiyseniz yeni önekler kendiliğinden eklenmez; Ayarlar'dan elle ekleyin.
+- **Desenler:** besleme ve ground adı desenleri (ör. `PWR_3P3` eklenebilir), pasif tür ve refdes önek listesi, konnektör ve test noktası önekleri. Varsayılan önekler: pasif `R, C, L, IND, FB, D, ZD, TP, J`; test noktası `TP, T`; ayrık parça `Q, Y, F, RLY, LED, RN, RA, SW, S, JP, BT, MH, H, FID, FP, RV`; konnektör `J, P, CN, K, KN`. K önekli röleler türü "Relay" yazılırsa röle (ayrık) sayılır. Bu listeleri daha önce değiştirdiyseniz yeni önekler kendiliğinden eklenmez; Ayarlar'dan elle ekleyin.
 
 `Kaydet` düğmesi ayarları dosyaya yazar. `Kaydedilen değerlere dön` düğmesi kaydedilmemiş değişiklikleri geri alır.
 

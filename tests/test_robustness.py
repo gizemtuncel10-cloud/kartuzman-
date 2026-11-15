@@ -85,7 +85,7 @@ def discretes():
     b.add("Y1", None, "SYNXTAL", {1: "XTAL1", 2: "XTAL2"})
     b.add("Q1", None, "SYNNPN", {1: "Q1_B", 2: "RELAY_COIL", 3: "GND"})
     b.res("RELAY_DRV", "Q1_B", "1k")
-    b.add("K1", None, "SYNRELAY", {1: "+12V", 2: "RELAY_COIL", 3: "COM", 4: "NO"})
+    b.add("RLY1", None, "SYNRELAY", {1: "+12V", 2: "RELAY_COIL", 3: "COM", 4: "NO"})
     b.add("F1", None, "SYNFUSE", {1: "+12V_IN", 2: "+12V"})
     b.add("LED1", None, "SYNLED", {1: "LED_A", 2: "GND"})
     b.res("LED_DRV", "LED_A", "330R")
@@ -118,7 +118,7 @@ def test_unnamed_filtered_supply_keeps_channels_apart():
 def test_untyped_discretes_are_not_ics():
     board, _, rails = load(discretes)
     assert [r for r, c in board.categories().items() if c == IC] == ["U1"]
-    assert {board.category(r) for r in ("Y1", "Q1", "K1", "F1", "LED1", "RN1", "MH1", "FID1")} == {DISCRETE}
+    assert {board.category(r) for r in ("Y1", "Q1", "RLY1", "F1", "LED1", "RN1", "MH1", "FID1")} == {DISCRETE}
     assert not [d for d in find_discrepancies(board, rails, Patterns()) if d.kind == "ic_without_supply"]
     assert "+12V_IN" in {r["net"] for r in rails}
 

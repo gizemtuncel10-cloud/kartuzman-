@@ -223,7 +223,7 @@ def board_c():
         b.r(f"CTRL{i}", f"BASE{i}", "1k")
         b.r(f"BASE{i}", "GND", "10k")
         b.add(f"Q{i}", {1: f"BASE{i}", 2: "GND", 3: f"COIL{i}"}, None, "NPN40", desc="TRANS NPN 40V SOT23")
-        b.add(f"K{i}", {1: "+24V", 2: f"COIL{i}", 3: f"COM{i}", 4: f"NO{i}", 5: f"NC{i}"}, None, "RLY24",
+        b.add(f"K{i}", {1: "+24V", 2: f"COIL{i}", 3: f"COM{i}", 4: f"NO{i}", 5: f"NC{i}"}, "Relay", "RLY24",
               desc="RELAY SPDT 24VDC 10A")
         b.add(f"D{i}", {1: f"COIL{i}", 2: "+24V"}, None, "1N4148", desc="DIODE SWITCHING 100V")
     b.add("J2", {i: f"COM{i}" for i in range(1, 5)}, None, "TERM4", desc="CONN TERMINAL 4P")

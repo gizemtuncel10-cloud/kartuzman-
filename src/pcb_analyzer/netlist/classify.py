@@ -93,16 +93,17 @@ def classify_component(comp: Component, patterns: Patterns, has_datasheet: bool)
             return Classification(CONNECTOR, f"tür: {comp.type}")
         if type_token in passive_types:
             return Classification(PASSIVE, f"tür: {comp.type}")
-    if prefix in tp_prefixes:
-        return Classification(TEST_POINT, f"refdes öneki: {prefix}")
-    if prefix in conn_prefixes:
-        return Classification(CONNECTOR, f"refdes öneki: {prefix}")
+    # Türü olan parça türünden sınıflanır (K önekli ama türü "Relay" olan parça konnektör değil röledir).
     if type_token and type_token in discrete_types:
         return Classification(DISCRETE, f"tür: {comp.type}")
     if type_token:
         by_words = _category_from_words(comp.type, passive_types, discrete_types)
         if by_words:
             return Classification(by_words, f"tür: {comp.type}")
+    if prefix in tp_prefixes:
+        return Classification(TEST_POINT, f"refdes öneki: {prefix}")
+    if prefix in conn_prefixes:
+        return Classification(CONNECTOR, f"refdes öneki: {prefix}")
     hint = _HINTS.get(comp.category_hint or "")
     if hint and type_token and type_token not in discrete_types:
         return Classification(hint, f"tür: {comp.type} (yapay zekâ sınıfı: {CATEGORY_LABELS[hint].lower()})")
