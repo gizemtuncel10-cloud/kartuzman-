@@ -10,7 +10,7 @@ Kısa akış: **Ayarlar → Girdi → Ray onayı → Blok önizleme → Çalış
 
 ### Kolay yol: Windows .exe (Python gerekmez)
 
-`PCB-Kart-Analizi.exe` dosyasını istediğiniz bir klasöre koyup çift tıklayın. Kurulum gerekmez.
+`KARTAI-Sematik-Analizi.exe` dosyasını istediğiniz bir klasöre koyup çift tıklayın. Kurulum gerekmez.
 - İlk açılış 10-20 saniye sürebilir, çünkü dosya kendini geçici klasöre açar.
 - Ayarlar her kullanıcı için `%APPDATA%\pcb_analyzer\` altında tutulur. API anahtarları Windows Kimlik Bilgisi Yöneticisi'ne kaydedilir.
 - SSL doğrulama "Açık" iken Windows'un sertifika deposu kullanılır. Şirket kök sertifikası orada kayıtlıysa ek ayar gerekmez.

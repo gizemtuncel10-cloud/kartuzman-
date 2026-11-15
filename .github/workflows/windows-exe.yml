@@ -48,9 +48,9 @@ jobs:
       - name: Exe öz-denetimi
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath dist\PCB-Kart-Analizi.exe -ArgumentList "--self-test" -Wait -PassThru
+          $p = Start-Process -FilePath dist\KARTAI-Sematik-Analizi.exe -ArgumentList "--self-test" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Öz-denetim başarısız: $($p.ExitCode)" }
-          Get-Item dist\PCB-Kart-Analizi.exe | Select-Object Name, Length
+          Get-Item dist\KARTAI-Sematik-Analizi.exe | Select-Object Name, Length
 
       - name: Releases'e yükle (son-exe)
         # Actions dosya kotası dolunca (2026-11-10) exe indirilemedi; Releases dosyaları kotaya sayılmaz.
@@ -63,10 +63,11 @@ jobs:
           $notes = "Dal: ${{ github.ref_name }}`nCommit: ${{ github.sha }}`nDerleme: ${{ github.run_number }}"
           gh release view son-exe 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create son-exe dist/PCB-Kart-Analizi.exe --target ${{ github.sha }} --prerelease --title "Son exe" --notes $notes
+            gh release create son-exe dist/KARTAI-Sematik-Analizi.exe --target ${{ github.sha }} --prerelease --title "Son exe" --notes $notes
             if ($LASTEXITCODE -ne 0) { throw "Releases'te sürüm oluşturulamadı." }
           } else {
-            gh release upload son-exe dist/PCB-Kart-Analizi.exe --clobber
+            gh release delete-asset son-exe PCB-Kart-Analizi.exe -y 2>$null   # eski adlı exe kalmasın (ad 2026-11-15'te değişti)
+            gh release upload son-exe dist/KARTAI-Sematik-Analizi.exe --clobber
             if ($LASTEXITCODE -ne 0) { throw "Releases'e yüklenemedi." }
             gh release edit son-exe --notes $notes
           }
@@ -74,6 +75,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         continue-on-error: true   # kota doluysa derleme başarısız sayılmasın (exe Releases'te)
         with:
-          name: PCB-Kart-Analizi-windows
-          path: dist/PCB-Kart-Analizi.exe
+          name: KARTAI-Sematik-Analizi-windows
+          path: dist/KARTAI-Sematik-Analizi.exe
           retention-days: 7

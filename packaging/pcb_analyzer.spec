@@ -1,6 +1,6 @@
 # PyInstaller tanımı: tek dosya, konsolsuz Windows uygulaması.
 #   pyinstaller packaging/pcb_analyzer.spec --noconfirm
-# Çıktı: dist/PCB-Kart-Analizi.exe
+# Çıktı: dist/KARTAI-Sematik-Analizi.exe
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = SPECPATH + "/.."
@@ -31,7 +31,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="PCB-Kart-Analizi",
+    name="KARTAI-Sematik-Analizi",
     console=False,
     upx=False,
 )
