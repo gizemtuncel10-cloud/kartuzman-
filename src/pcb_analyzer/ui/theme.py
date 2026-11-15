@@ -122,6 +122,7 @@ QToolTip {{ background: {c['surface2']}; color: {c['text']}; border: 1px solid {
 #sidebar {{ background: {c['sidebar']}; border-right: 1px solid {c['border']}; }}
 #brandMark {{ background: transparent; }}
 #brandTitle {{ font-size: 15pt; font-weight: 700; color: {c['text']}; }}
+#brandName {{ font-size: 10pt; font-weight: 600; color: {c['text']}; }}
 #brandSub {{ color: {c['accent_text']}; font-size: 8.5pt; letter-spacing: 1px; }}
 #sidebarFooter {{ color: {c['faint']}; font-size: 8.5pt; }}
 #stepList {{ background: transparent; border: none; outline: 0; font-size: 10.5pt; }}

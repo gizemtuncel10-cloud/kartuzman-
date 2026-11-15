@@ -30,12 +30,17 @@ STEP_TITLES = [
 ]
 
 
+# Arayüzde görünen ad (kullanıcı isteği 2026-11-15). Ayar/QSettings adları değişmez (kayıtlı tercihler korunur).
+APP_NAME = "KARTAI"
+APP_SUBTITLE = "Şematik Analiz Asistanı"
+APP_TITLE = f"{APP_NAME} {APP_SUBTITLE}"
+
 class MainWindow(QMainWindow):
     def __init__(self, config: AppConfig) -> None:
         super().__init__()
         self.config = config
         self.state = AppState()
-        self.setWindowTitle(f"PCB Kart Analizi {__version__}")
+        self.setWindowTitle(f"{APP_TITLE} {__version__}")
         self.resize(1280, 820)
         theme.apply_theme()
         self.setWindowIcon(theme.app_icon())
@@ -107,11 +112,14 @@ class MainWindow(QMainWindow):
         mark.setPixmap(theme.app_icon().pixmap(40, 40))
         names = QVBoxLayout()
         names.setSpacing(0)
-        title = QLabel("PCB Kart Analizi")
+        title = QLabel(APP_NAME)
         title.setObjectName("brandTitle")
+        subtitle = QLabel(APP_SUBTITLE)
+        subtitle.setObjectName("brandName")
         sub = QLabel("YAPAY ZEKÂ DESTEKLİ")
         sub.setObjectName("brandSub")
         names.addWidget(title)
+        names.addWidget(subtitle)
         names.addWidget(sub)
         brand.addWidget(mark)
         brand.addSpacing(6)

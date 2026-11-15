@@ -16,7 +16,7 @@ def main(trace=None) -> int:
     from .ui.workers import shutdown
 
     app = QApplication(sys.argv)
-    app.setApplicationName("PCB Kart Analizi")
+    app.setApplicationName("KARTAI Şematik Analiz Asistanı")
     app.aboutToQuit.connect(shutdown)      # pencere kapanırken süren arka plan işleri iptal edilir
     trace("Qt başlatıldı")
     config = load_config()
