@@ -126,7 +126,16 @@ class MainWindow(QMainWindow):
         names.addWidget(subtitle)
         names.addSpacing(2)
         names.addWidget(sub)
-        brand.addWidget(mark)
+        names.addStretch(1)
+        # İkon ortadaki satırın ("Şematik Analiz Asistanı") ortasına hizalanır (kullanıcı isteği 2026-11-15).
+        middle = title.height() + names.spacing() + subtitle.sizeHint().height() / 2
+        offset = int(round(middle - mark.sizeHint().height() / 2))
+        icon_col = QVBoxLayout()
+        icon_col.setContentsMargins(0, max(offset, 0), 0, 0)
+        icon_col.addWidget(mark, 0, Qt.AlignTop)
+        icon_col.addStretch(1)
+        names.setContentsMargins(0, max(-offset, 0), 0, 0)
+        brand.addLayout(icon_col)
         brand.addSpacing(6)
         brand.addLayout(names, 1)
         lay.addLayout(brand)
