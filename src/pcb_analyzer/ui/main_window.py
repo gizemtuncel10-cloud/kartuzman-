@@ -118,8 +118,13 @@ class MainWindow(QMainWindow):
         subtitle.setObjectName("brandName")
         sub = QLabel("YAPAY ZEKÂ DESTEKLİ")
         sub.setObjectName("brandSub")
+        # Üç satır arası görünen boşluk eşit olsun (kullanıcı isteği 2026-11-15): büyük yazı tipinin alt payı
+        # kırpılır, ikinci ve üçüncü satır arasına aynı boşluk eklenir.
+        title.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        title.setFixedHeight(title.sizeHint().height() - 4)
         names.addWidget(title)
         names.addWidget(subtitle)
+        names.addSpacing(2)
         names.addWidget(sub)
         brand.addWidget(mark)
         brand.addSpacing(6)
