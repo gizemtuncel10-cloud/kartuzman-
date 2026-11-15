@@ -1,3 +1,4 @@
+import pytest
 from pathlib import Path
 
 from pcb_analyzer.component_types import (
@@ -127,7 +128,7 @@ def test_free_form_type_uses_model_category():
     board = board_with(mutate_unknowns)
     response = {"types": [
         {"refdes": "U6", "type": "LED", "category": "ic", "confidence": "high"},        # LED ayrık listesinde
-        {"refdes": "Y1", "type": "Buzzer", "category": "discrete", "confidence": "high"},
+        {"refdes": "Y1", "type": "Piezo Sounder", "category": "discrete", "confidence": "high"},  # listede yok
         {"refdes": "J1", "type": "Pin Header 2x5", "category": "connector"},
         {"refdes": "J2", "type": "Thick Film Chip", "category": "bilinmiyor"},          # geçersiz sınıf
         {"refdes": "R5", "type": "Mounting Bracket", "category": "mechanical"},
@@ -232,3 +233,19 @@ def test_netlist_type_conflicting_with_description_is_suggested():
     c1 = board.netlist.components["C1"]
     assert (c1.type, c1.raw_type, board.category("C1")) == ("Capacitor", "Logic", PASSIVE)
     assert type_conflicts(board) == {}
+
+
+@pytest.mark.parametrize("typ,expected", [
+    ("Zener Diode", PASSIVE), ("ZenerDiode", PASSIVE), ("Zener", PASSIVE), ("TVS Diode", PASSIVE),
+    ("Schottky Diode", PASSIVE), ("Ceramic Capacitor", PASSIVE), ("NTC Thermistor", DISCRETE),
+    ("Potentiometer", DISCRETE), ("Buzzer", DISCRETE), ("Mechanical", DISCRETE),
+    ("LED Driver", IC), ("Analog-Switch", IC), ("Power-Switch", IC), ("Op-Amp", IC), ("Logic", IC),
+])
+def test_compound_type_names_classified_by_words(typ, expected):
+    """Kullanıcı bildirimi 2026-11-15: "Zener Diode" türlü D önekli parça entegre sayılıp opamp'ın yanında
+    ayrı blok oluyordu (tür yalnız birebir "Diode" ile karşılaştırılıyordu)."""
+    from types import SimpleNamespace as N
+    from pcb_analyzer.netlist.classify import classify_component
+    comp = N(refdes="D7", type=typ, description=None, mpn=None, category_hint=None, populated=True,
+             pins=[N(pin="1", net="A"), N(pin="2", net="B")])
+    assert classify_component(comp, Patterns(), False).category == expected

@@ -103,7 +103,7 @@ Diğer sekmeler:
    - eşleşen ve eşleşmeyen datasheet sayısı
    - netlist iç tutarsızlıkları
 3. Sekmeler:
-   - **Tüm parçalar:** refdes, tür ve türün kaynağı (`netlist` / `datasheet` / `model`), sınıf (entegre/pasif/konnektör/test noktası), datasheet durumu.
+   - **Tüm parçalar:** refdes, tür ve türün kaynağı (`netlist` / `datasheet` / `model`), sınıf (entegre/pasif/konnektör/test noktası), datasheet durumu. Netlist'teki tür birleşik bir adsa ("Zener Diode", "Schottky Diode", "NTC Thermistor") sınıf türdeki sözcüklerden bulunur: diyot/zener/kondansatör/direnç sözcüğü → pasif; LED, transistör, termistör, potansiyometre, buzzer → ayrık parça; adında driver, regulator, amplifier, analog, sensor gibi bir entegre sözcüğü varsa ("LED Driver", "Analog-Switch") entegre.
    - **Datasheet eşleşmeleri:** hangi parça hangi dosyayla, hangi kuralla (birebir / kök / önek / dosya adından) eşleşti. Eşleşme önce dosyanın içindeki MPN alanına bakar; dosya adında üretici öneki olması (`ANALOG_DEVICES_LTC2852MPDD_TRPBF.json`) sorun değildir. MPN alanı boşsa dosya adının sonu denenir ve satır "dosya adından (kontrol edin)" olarak işaretlenir.
    - **Datasheet'siz entegreler ve türü eksik parçalar:** datasheet'i bulunmayan entegreler (yalnız tür, değer ve bağlantılarıyla analiz edilirler) ve türü olmayan parçalar. Türleri bu tabloda düzeltilir (aşağıya bakın).
    - **Tutarsızlıklar:** `components[].pins` ile `nets[].connections` arasındaki farklar ve `board.stats` sayım farkları.

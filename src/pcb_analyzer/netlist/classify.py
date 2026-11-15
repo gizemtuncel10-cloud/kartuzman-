@@ -11,6 +11,7 @@ Gerçek netlist'te entegrelerin ``type`` alanı yok (SPEC 4.1); bu yüzden sıra
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from ..config import Patterns
@@ -31,6 +32,42 @@ _CONNECTOR_TYPES = {"connector", "header", "socket"}
 # Tür tamamlamada modelin bildirdiği sınıf -> kategori (mekanik parça ayrık sayılır, entegre değildir).
 _HINTS = {"ic": IC, "passive": PASSIVE, "discrete": DISCRETE, "connector": CONNECTOR, "test_point": TEST_POINT,
           "mechanical": DISCRETE}
+
+
+# Birleşik tür adları (kullanıcı bildirimi 2026-11-15: "Zener Diode" türlü parça entegre sayılıp opamp'ın
+# yanında kendi bloğunu alıyordu; tür yalnız birebir "Diode" ile karşılaştırılıyordu). Türdeki sözcüklere
+# bakılır: entegre sözcüğü varsa ("LED Driver", "Relay Driver") entegre kalır; yoksa pasif/ayrık sözcüğü
+# türü belirler ("Zener Diode", "Schottky Diode", "TVS Diode" -> pasif, "NTC Thermistor" -> ayrık).
+_IC_WORDS = {"ic", "driver", "controller", "regulator", "ldo", "converter", "amplifier", "amp", "opamp",
+             "comparator", "mcu", "microcontroller", "processor", "fpga", "cpld", "adc", "dac", "sensor",
+             "transceiver", "phy", "memory", "eeprom", "flash", "logic", "gate", "buffer", "oscillator",
+             "supervisor", "isolator", "optocoupler", "multiplexer", "mux", "analog", "module", "interface",
+             "reference"}
+_PASSIVE_WORDS = {"diode", "zener", "schottky", "rectifier", "varactor", "capacitor", "cap", "mlcc", "resistor",
+                  "res", "inductor", "choke", "ferrite", "bead", "ferritebead", "transformer"}
+_DISCRETE_WORDS = {"led", "transistor", "mosfet", "bjt", "fet", "crystal", "xtal", "resonator", "fuse",
+                   "polyfuse", "ptc", "relay", "thermistor", "ntc", "potentiometer", "trimmer", "buzzer",
+                   "varistor", "battery", "jumper", "mechanical"}
+# "Switch" yalnız tek başına ayrık sayılır (anahtar); "Analog-Switch", "Power-Switch" entegredir.
+_WORD_EXCLUDE = {"switch"}
+
+
+def _type_words(text: str) -> set[str]:
+    spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text or "")      # ZenerDiode -> Zener Diode
+    return {norm_token(w) for w in re.findall(r"[A-Za-z]+", spaced)}
+
+
+def _category_from_words(type_text: str, passive_types: set[str], discrete_types: set[str]) -> str | None:
+    words = _type_words(type_text)
+    if not words or words & _IC_WORDS:
+        return None
+    if "led" in words:
+        return DISCRETE
+    if words & ((_PASSIVE_WORDS | passive_types) - _WORD_EXCLUDE):
+        return PASSIVE
+    if words & ((_DISCRETE_WORDS | discrete_types) - _WORD_EXCLUDE):
+        return DISCRETE
+    return None
 
 
 @dataclass(frozen=True)
@@ -62,6 +99,10 @@ def classify_component(comp: Component, patterns: Patterns, has_datasheet: bool)
         return Classification(CONNECTOR, f"refdes öneki: {prefix}")
     if type_token and type_token in discrete_types:
         return Classification(DISCRETE, f"tür: {comp.type}")
+    if type_token:
+        by_words = _category_from_words(comp.type, passive_types, discrete_types)
+        if by_words:
+            return Classification(by_words, f"tür: {comp.type}")
     hint = _HINTS.get(comp.category_hint or "")
     if hint and type_token and type_token not in discrete_types:
         return Classification(hint, f"tür: {comp.type} (yapay zekâ sınıfı: {CATEGORY_LABELS[hint].lower()})")
