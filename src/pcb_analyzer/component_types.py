@@ -141,7 +141,8 @@ _IC_WORDS = {"IC", "DRIVER", "CONTROLLER", "REGULATOR", "LDO", "CONVERTER", "AMP
              "PHY", "FPGA", "MEMORY", "EEPROM", "FLASH", "LOGIC", "GATE", "BUFFER", "OSCILLATOR", "OSC", "SUPERVISOR",
              "ISOLATOR", "OPTOCOUPLER", "MODULE", "ARRAY", "NETWORK"}
 # Refdes öneki -> beklenen tür (kural ile önek aynı türü gösteriyorsa öneri kesindir).
-_PREFIX_TYPES = {"C": "Capacitor", "R": "Resistor", "L": "Inductor", "FB": "FerriteBead", "D": "Diode",
+_PREFIX_TYPES = {"C": "Capacitor", "R": "Resistor", "L": "Inductor", "IND": "Inductor", "FB": "FerriteBead",
+                 "D": "Diode", "ZD": "Diode", "T": "TestPoint",
                  "LED": "LED", "Y": "Crystal", "X": "Crystal", "F": "Fuse", "K": "Relay", "Q": "Transistor",
                  "J": "Connector", "P": "Connector", "CN": "Connector", "TP": "TestPoint"}
 

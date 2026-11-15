@@ -53,7 +53,7 @@ def _is_short(comp) -> bool:
     prefix = re.match(r"[A-Za-z]*", comp.refdes).group(0).upper()
     if "ferrite" in t or "bead" in t or "inductor" in t or "bobin" in t:
         return True
-    if not t and prefix in ("FB", "L"):
+    if not t and prefix in ("FB", "L", "IND"):
         return True
     return _is_resistor(comp) and parse_resistance(comp.value) == 0
 

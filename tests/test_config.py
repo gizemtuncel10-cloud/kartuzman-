@@ -139,3 +139,28 @@ def test_keystore_backend_error_does_not_crash(monkeypatch):
     assert Broken.calls == 1
     keystore.delete_api_key("model2")
     monkeypatch.setattr(keystore, "_keyring", real)
+
+
+def test_user_board_prefixes_and_saved_default_upgrade(tmp_path, monkeypatch):
+    """Kullanıcının kartları (2026-11-15): T101/T11 test noktası, FP fiducial, IND bobin, ZD zener diyot.
+    Kayıtlı ayardaki önek listesi eski varsayılanla aynıysa yeni varsayılana yükseltilir."""
+    from types import SimpleNamespace as N
+    from pcb_analyzer.config import Patterns, _upgrade_default_patterns
+    from pcb_analyzer.netlist.classify import classify_component
+
+    def cat(ref, typ=None):
+        comp = N(refdes=ref, type=typ, description=None, mpn=None, category_hint=None, populated=True,
+                 pins=[N(pin="1", net="A"), N(pin="2", net="B")])
+        return classify_component(comp, Patterns(), False).category
+    assert [cat(r) for r in ("T101", "T11", "FP1", "IND4", "ZD2", "D9")] == \
+        ["test_point", "test_point", "discrete", "passive", "passive", "passive"]
+    assert cat("T3", "Transformer") == "passive"          # türü olan T parçası türünden sınıflanır
+    old = Patterns()
+    old.passive_prefixes = ["R", "C", "L", "FB", "D", "TP", "J"]
+    old.test_point_prefixes = ["TP"]
+    _upgrade_default_patterns(old)
+    assert "ZD" in old.passive_prefixes and "T" in old.test_point_prefixes
+    edited = Patterns()
+    edited.test_point_prefixes = ["TP", "TST"]                 # kullanıcının değiştirdiği listeye dokunulmaz
+    _upgrade_default_patterns(edited)
+    assert edited.test_point_prefixes == ["TP", "TST"]

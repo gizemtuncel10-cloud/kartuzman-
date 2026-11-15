@@ -114,8 +114,9 @@ class Patterns:
         "Resistor", "Capacitor", "Inductor", "Ferrite", "FerriteBead",
         "Transformer", "Diode", "TestPoint", "Connector",
     ])
+    # IND (bobin), ZD (zener diyot): kullanıcının kartlarındaki önekler (2026-11-15).
     passive_prefixes: list[str] = field(default_factory=lambda: [
-        "R", "C", "L", "FB", "D", "TP", "J",
+        "R", "C", "L", "IND", "FB", "D", "ZD", "TP", "J",
     ])
     # Entegre sayılmayan ayrık parçalar (transistör, kristal, sigorta, röle, LED, direnç dizisi…).
     discrete_types: list[str] = field(default_factory=lambda: [
@@ -123,10 +124,12 @@ class Patterns:
         "ResistorNetwork", "Switch", "Jumper", "Battery", "MountingHole", "Fiducial", "Varistor", "TVS",
     ])
     discrete_prefixes: list[str] = field(default_factory=lambda: [
-        "Q", "Y", "F", "K", "LED", "RN", "RA", "SW", "S", "JP", "BT", "MH", "H", "FID", "RV",
+        "Q", "Y", "F", "K", "LED", "RN", "RA", "SW", "S", "JP", "BT", "MH", "H", "FID", "FP", "RV",
     ])
     connector_prefixes: list[str] = field(default_factory=lambda: ["J", "P", "CN"])
-    test_point_prefixes: list[str] = field(default_factory=lambda: ["TP"])
+    # T101, T11: kullanıcının kartlarında test noktası (2026-11-15). Türü "Transformer" olan T parçası
+    # türünden pasif sayılır; yalnız türü olmayan T parçası test noktasıdır.
+    test_point_prefixes: list[str] = field(default_factory=lambda: ["TP", "T"])
 
 
 @dataclass
@@ -184,6 +187,9 @@ _LEGACY_PATTERN_DEFAULTS = {
                          r"\+?\d+(\.\d+)?V", r"\d+V\d+", r"V\+"]],
     "negative_supply": [[r"-\d+(\.\d+)?V", "VEE", "VNEG", r"V-"]],
     "ground": [["GND", "GROUND", "AGND", "DGND", "PGND", "SGND", "VSS", "AVSS", "CHASSIS", "EARTH", "0V"]],
+    "passive_prefixes": [["R", "C", "L", "FB", "D", "TP", "J"]],
+    "discrete_prefixes": [["Q", "Y", "F", "K", "LED", "RN", "RA", "SW", "S", "JP", "BT", "MH", "H", "FID", "RV"]],
+    "test_point_prefixes": [["TP"]],
 }
 
 

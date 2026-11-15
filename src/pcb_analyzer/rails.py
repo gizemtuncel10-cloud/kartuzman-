@@ -297,7 +297,7 @@ def _is_series_short(comp) -> bool:
     if len([p for p in comp.pins if p.net]) != 2:
         return False
     t = norm_token(comp.type or "")
-    if t in ("ferrite", "ferritebead", "inductor", "bead") or (not t and refdes_prefix(comp.refdes) in ("FB", "L")):
+    if t in ("ferrite", "ferritebead", "inductor", "bead") or (not t and refdes_prefix(comp.refdes) in ("FB", "L", "IND")):
         return True
     return (t == "resistor" or (not t and refdes_prefix(comp.refdes) == "R")) and parse_resistance(comp.value) == 0
 

@@ -204,7 +204,7 @@ class BoardKnowledge:
             return None
         t = norm_token(c.get("type") or "")
         prefix = refdes_prefix(refdes)
-        if t in _SHORT_TYPES or (not t and prefix in ("L", "FB")):
+        if t in _SHORT_TYPES or (not t and prefix in ("L", "IND", "FB")):
             return "short"
         if t in ("resistor", "res") or (not t and prefix == "R"):
             return "short" if parse_resistance(c.get("value")) == 0 else "resistor"
