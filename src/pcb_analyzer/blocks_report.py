@@ -101,6 +101,15 @@ def block_markdown(board: LoadedBoard, block, discrepancies: list | None = None,
                 lines.append(f"| {title_k} | {_cell(it['net'])} | {', '.join(other) or '-'} | "
                              f"{_cell(', '.join(outside.get(it['net'], [])))} |")
         lines.append("")
+    paths = context.get("interface_paths", {})
+    if paths:
+        lines += ["## Seri parçalar üzerinden karşı uçlar", "",
+                  "Arayüz net'i blok dışındaki seri direnç/bobin/ferrit/0 Ω üzerinden nereye gidiyor "
+                  "(direnç yolu bitirir; seri ya da çekme direnci olabilir).", ""]
+        for net, found in paths.items():
+            for path in found:
+                lines.append(f"- {_cell(net)} {_cell(path)}")
+        lines.append("")
     links = context.get("connector_links", [])
     if links:
         lines += ["## Konnektörden konnektöre hatlar", ""]

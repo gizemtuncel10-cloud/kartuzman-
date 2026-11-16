@@ -130,7 +130,7 @@ def block_payload(board: LoadedBoard, block, rails, discrepancies: list[dict] | 
     dc = analysis_for(board, rails).for_block(block.components).get("dc_voltages")
     if dc:
         payload["dc_voltages"] = dc
-    links = interface_context(board, block, set(rails))
+    links = interface_context(board, block, rails)
     payload.update(links)
     if discrepancies:
         payload["discrepancies"] = discrepancies
@@ -139,15 +139,86 @@ def block_payload(board: LoadedBoard, block, rails, discrepancies: list[dict] | 
 
 MAX_CONTEXT_PINS = 8
 MAX_CONTEXT_NETS = 150
+MAX_PATH_STEPS = 4
+MAX_PATHS_PER_NET = 3
+_SHORT_TYPES = {"inductor", "ferritebead", "ferrite", "bead", "choke"}
 
 
-def interface_context(board: LoadedBoard, block, rail_nets: set[str]) -> dict:
-    """Bağlam kopmasın diye bloğun dışındaki karşı uçlar (kod, kesin):
+def series_kind(board: LoadedBoard, refdes: str) -> str | None:
+    """İki pinli seri pasif mi: 'short' (bobin, ferrit, 0 Ω; DC'de aynı düğüm) / 'resistor' / None
+    (kondansatör, diyot ve diğerleri: hat bunlardan geçmez)."""
+    from .circuit import parse_resistance
+    from .text import norm_token, refdes_prefix
+    c = board.netlist.components[refdes]
+    if board.category(refdes) != "passive" or len([p for p in c.pins if p.net]) != 2:
+        return None
+    t, prefix = norm_token(c.type or ""), refdes_prefix(refdes)
+    if t in _SHORT_TYPES or (not t and prefix in ("L", "IND", "FB")):
+        return "short"
+    if t in ("resistor", "res") or (not t and prefix == "R"):
+        return "short" if parse_resistance(c.value) == 0 else "resistor"
+    return None
+
+
+def interface_paths(board: LoadedBoard, net: str, inside: set[str], rails, label) -> list[str]:
+    """Arayüz net'inden blok DIŞINDAKİ seri pasifler üzerinden karşı uçlar (kullanıcı isteği, 2026-11-16:
+    FPGA → 33 Ω seri direnç (başka blokta) → ADC hattında karşı uç modele hiç görünmüyordu).
+    Bobin, ferrit, 0 Ω üzerinden devam eder; dirençte durur ve öbür ucunu yazar; kondansatörden geçmez;
+    entegre/ayrık/konnektör pininde, rayda ya da DNP parçada durur."""
+    from .netlist.classify import CONNECTOR, DISCRETE, IC
+    nl = board.netlist
+    paths: list[str] = []
+
+    def end_of(other: str, skip: str) -> str | None:
+        if other in rails:
+            rail = rails[other] if isinstance(rails, dict) else {}
+            volt = rail.get("nominal_voltage")
+            kind = "ground" if rail.get("type") == "ground" else "ray"
+            return f"{other} ({kind}" + (f", {volt:g} V" if isinstance(volt, (int, float)) else "") + ")"
+        ends = [label(r, p) for r, p in nl.nets[other].members
+                if r != skip and r not in inside and nl.components[r].populated
+                and board.category(r) in (IC, DISCRETE, CONNECTOR)]
+        if ends:
+            return f"{other}: " + ", ".join(ends[:4]) + (f" (+{len(ends) - 4})" if len(ends) > 4 else "")
+        return None
+
+    def walk(cur: str, chain: list[str], seen_nets: set[str], seen_parts: set[str]) -> None:
+        for r, _pin in nl.nets[cur].members:
+            if len(paths) >= MAX_PATHS_PER_NET or r in seen_parts or r in inside:
+                continue
+            kind = series_kind(board, r)
+            if kind is None:
+                continue
+            other = next((p.net for p in nl.components[r].pins if p.net and p.net != cur), None)
+            if other is None or other in seen_nets or other not in nl.nets:
+                continue
+            c = nl.components[r]
+            what = c.value or c.type or ""
+            step = (f"{r} ({what})" if what else r) + ("" if c.populated else " [DNP, dizili değil]")
+            if not c.populated:
+                paths.append("→ " + " → ".join(chain + [step, other]))
+                continue
+            end = end_of(other, r)
+            if kind == "resistor" or end is not None or len(chain) + 1 >= MAX_PATH_STEPS:
+                paths.append("→ " + " → ".join(chain + [step, end or other]))
+                continue
+            walk(other, chain + [step], seen_nets | {other}, seen_parts | {r})
+
+    if net in nl.nets and net not in rails:
+        walk(net, [], {net}, set())
+    return paths
+
+
+def interface_context(board: LoadedBoard, block, rail_nets) -> dict:
+    """Bağlam kopmasın diye bloğun dışındaki karşı uçlar (kod, kesin). ``rail_nets``: ray net'leri kümesi ya
+    da net -> onaylı ray kaydı (yollarda gerilim yazılır).
 
     - ``interface_pins``: arayüz net'inde başka bloklardaki entegre/ayrık parça/konnektör pinleri,
       datasheet pin adıyla ("U1.A5 (IO_L1P)").
+    - ``interface_paths``: arayüz net'inden blok dışındaki seri direnç/bobin/ferrit/0 Ω üzerinden ulaşılan
+      karşı uçlar (``interface_paths()``).
     - ``connector_links``: bloktaki konnektörlerin başka konnektörlere giden hatları (doğrudan veya
-      seri pasif üzerinden)."""
+      seri direnç/bobin/ferrit üzerinden; kondansatör hat sayılmaz)."""
     from .netlist.classify import CONNECTOR, DISCRETE, IC
     nl = board.netlist
     inside = set(block.components)
@@ -167,6 +238,13 @@ def interface_context(board: LoadedBoard, block, rail_nets: set[str]) -> dict:
         if outside:
             pins[net] = outside[:MAX_CONTEXT_PINS] + ([f"… (+{len(outside) - MAX_CONTEXT_PINS})"]
                                                      if len(outside) > MAX_CONTEXT_PINS else [])
+    paths: dict[str, list[str]] = {}
+    for net in dict.fromkeys(nets):
+        if len(paths) >= MAX_CONTEXT_NETS:
+            break
+        found = interface_paths(board, net, inside, rail_nets, label)
+        if found:
+            paths[net] = found
     links = []
     for refdes in block.components:
         if board.category(refdes) != CONNECTOR:
@@ -182,7 +260,7 @@ def interface_context(board: LoadedBoard, block, rail_nets: set[str]) -> dict:
                 cat = board.category(r)
                 if cat == CONNECTOR:
                     far.append(f"{r}.{q}")
-                elif cat == "passive" and len(nl.components[r].pins) == 2:
+                elif series_kind(board, r) is not None:
                     other = next((x.net for x in nl.components[r].pins if x.pin != q), None)
                     if other and other not in rail_nets and other in nl.nets:
                         ends = [f"{r2}.{q2}" for r2, q2 in nl.nets[other].members
@@ -196,6 +274,8 @@ def interface_context(board: LoadedBoard, block, rail_nets: set[str]) -> dict:
     out = {}
     if pins:
         out["interface_pins"] = pins
+    if paths:
+        out["interface_paths"] = paths
     if links:
         out["connector_links"] = links[:MAX_CONTEXT_NETS]
     return out

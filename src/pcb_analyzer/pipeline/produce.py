@@ -329,7 +329,7 @@ class ProductionRun:
             "datasheets": _digest(payload.pop("datasheets", None)),
             "discrepancies": _digest(payload.pop("discrepancies", None)),
             "interfaces": _digest([payload.pop("interfaces", None), payload.pop("interface_pins", None),
-                                   payload.pop("connector_links", None)]),
+                                   payload.pop("connector_links", None), payload.pop("interface_paths", None)]),
             "dnp": _digest(dnp),
             "analysis": _digest([payload.pop("code_analysis", None), payload.pop("dc_voltages", None)]),
         }

@@ -273,3 +273,53 @@ def test_rail_only_indicator_leds_share_one_block():
     assert ind[0].name == "Besleme gösterge LED'leri ve küçük devreler"
     ctrl = next(b for b in result.blocks if "D92" in b.components)
     assert ctrl.kind != INDICATOR and any(b.ics for b in [ctrl])
+
+
+def test_interface_paths_cross_series_resistor_in_other_block(fpga):
+    """Kullanıcı isteği (2026-11-16): FPGA → 33 Ω seri direnç (ADC'nin bloğunda) → ADC hattında karşı uç
+    eskiden modele hiç görünmüyordu; blok girdisine seri parçalar üzerinden yol eklenir."""
+    board, rails = fpga
+    result = split_blocks(board, rails, 41_800)
+    rail_map = {r["net"]: r for r in rails}
+    hub = next(b for b in result.blocks if "U1" in b.components)
+    payload = block_payload(board, hub, rail_map)
+    paths = payload["interface_paths"]
+    assert any("R1 (33R)" in p and "U10.1" in p for p in paths["ADC_SCLK_F"])
+    assert "ADC_SCLK_F" not in payload.get("interface_pins", {})       # tek adımda karşı uç yoktu
+    assert all(p.startswith("→ ") for found in paths.values() for p in found)
+
+
+def test_interface_paths_rules_and_capacitor_is_not_a_connector_line():
+    """Bobin/ferrit üzerinden devam eder, dirençte durur, kondansatörden geçmez, DNP'de durur; konnektörler
+    arası hat kondansatör üzerinden sayılmaz."""
+    from types import SimpleNamespace as N
+    from pcb_analyzer.payload import interface_context
+
+    def comp(ref, typ, pins, value=None, populated=True):
+        return {"refdes": ref, "type": typ, "value": value, "populated": populated, "part_number": "x",
+                "pins": [{"pin": str(i), "net": n} for i, n in enumerate(pins, 1)]}
+    comps = [comp("J1", "Connector", ["A", "B", "C", "D"]),
+             comp("L1", "Inductor", ["A", "A2"], "10uH"), comp("FB1", "FerriteBead", ["A2", "A3"], "600R"),
+             comp("U2", None, ["A3", "GND", "+5V"]),
+             comp("R1", "Resistor", ["B", "B2"], "1k"), comp("U3", None, ["B2", "GND", "+5V"]),
+             comp("C1", "Capacitor", ["C", "C2"], "100nF"), comp("J2", "Connector", ["C2", "D2"]),
+             comp("R2", "Resistor", ["D", "D2"], "0R", populated=False)]
+    members = {}
+    for c in comps:
+        for p in c["pins"]:
+            members.setdefault(p["net"], []).append({"refdes": c["refdes"], "pin": p["pin"]})
+    nl = {"board": {"name": "YOL"}, "components": comps, "warnings": [],
+          "nets": [{"name": n, "class": "ground" if n == "GND" else "power" if n == "+5V" else "signal",
+                    "connections": v} for n, v in members.items()]}
+    board = build_board(parse_netlist(nl), DatasheetIndex([]), Patterns())
+    rails = {"GND": {"net": "GND", "type": "ground"}, "+5V": {"net": "+5V", "type": "positive_supply",
+                                                              "nominal_voltage": 5.0}}
+    iface = {"inputs": [], "outputs": [], "control": [],
+             "unknown": [{"net": n, "blocks": []} for n in ("A", "B", "C", "D")]}
+    ctx = interface_context(board, N(components=["J1"], interfaces=iface), rails)
+    paths = ctx["interface_paths"]
+    assert paths["A"] == ["→ L1 (10uH) → FB1 (600R) → A3: U2.1"]
+    assert paths["B"] == ["→ R1 (1k) → B2: U3.1"]
+    assert "C" not in paths                                              # kondansatörden geçmez
+    assert paths["D"] == ["→ R2 (0R) [DNP, dizili değil] → D2"]
+    assert not ctx.get("connector_links")                                # C1 üzerinden hat sayılmaz
