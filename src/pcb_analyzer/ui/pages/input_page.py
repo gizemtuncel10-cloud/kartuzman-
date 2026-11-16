@@ -1,6 +1,7 @@
 """Ekran 2: Girdi seçimi ve yükleme özeti (SPEC 5 Adım 0, 9.2)."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -380,7 +381,7 @@ class InputPage(QWidget):
     # --- tür tablosu ---
     def _fill_type_table(self, board: LoadedBoard) -> None:
         """Datasheet'siz entegreler ve türü eksik parçalar: öneri, düzenlenebilir tür, uygula kutusu."""
-        from ...component_types import TYPE_VOCABULARY, UNKNOWN, type_conflicts
+        from ...component_types import type_conflicts
         comps = board.netlist.components
         conflicts = type_conflicts(board)
         for refdes, sug in conflicts.items():          # netlist türü açıklamayla çelişiyor: kod önerisi
@@ -388,6 +389,20 @@ class InputPage(QWidget):
         rows = sorted(set(board.missing_ics()) | {r for r in board.untyped() if comps[r].populated} | set(conflicts),
                       key=lambda r: (0 if board.category(r) == "ic" else 1, r))
         self._type_rows = rows
+        table = self.missing_table
+        # Doldururken her işaret kutusu itemChanged gönderiyor ve her biri tüm satırları tarıyordu (satır sayısının
+        # karesi kadar iş: kullanıcı bildirimi 2026-11-16, 53 değişiklik uygulanınca program dondu). Sinyaller
+        # doldurma bitene kadar kapalı; düğmeler sonda bir kez güncellenir.
+        table.blockSignals(True)
+        try:
+            self._fill_type_rows(board, rows)
+        finally:
+            table.blockSignals(False)
+        self._update_type_buttons()
+
+    def _fill_type_rows(self, board: LoadedBoard, rows: list[str]) -> None:
+        from ...component_types import TYPE_VOCABULARY, UNKNOWN
+        comps = board.netlist.components
         table = self.missing_table
         table.setSortingEnabled(False)
         for i in range(table.rowCount()):            # eski kutular hemen gizlensin (deleteLater olay döngüsünü bekler)
@@ -431,9 +446,10 @@ class InputPage(QWidget):
             combo.setToolTip("Listeden seçin ya da yazın: 'direnç', 'kondansatör', 'bobin', 'diyot', 'konnektör'…")
             combo.currentTextChanged.connect(lambda _t, r=i: self._row_edited(r))
             table.setCellWidget(i, TC_TYPE, combo)
-        self._update_type_buttons()
 
     def _row_edited(self, row: int) -> None:
+        if getattr(self, "_bulk_type_edit", False):
+            return
         item = self.missing_table.item(row, TC_APPLY)
         if item is not None and self.missing_table.cellWidget(row, TC_TYPE).currentText().strip():
             item.setCheckState(Qt.Checked)
@@ -455,27 +471,42 @@ class InputPage(QWidget):
     def select_all_type_rows(self) -> int:
         """Tür hücresi dolu satırları işaretler (öneri gelmiş ama hücresi boşalmış satıra öneri yazılır)."""
         n = 0
-        for i, refdes in enumerate(self._type_rows):
-            combo = self.missing_table.cellWidget(i, TC_TYPE)
-            if not combo.currentText().strip() and refdes in self._suggestions:
-                combo.setCurrentText(self._suggestions[refdes].type)
-            if combo.currentText().strip():
-                self.missing_table.item(i, TC_APPLY).setCheckState(Qt.Checked)
-                n += 1
+        with self._quiet_type_table():
+            for i, refdes in enumerate(self._type_rows):
+                combo = self.missing_table.cellWidget(i, TC_TYPE)
+                if not combo.currentText().strip() and refdes in self._suggestions:
+                    combo.setCurrentText(self._suggestions[refdes].type)
+                if combo.currentText().strip():
+                    self.missing_table.item(i, TC_APPLY).setCheckState(Qt.Checked)
+                    n += 1
         self._update_type_buttons()
         return n
 
     def clear_type_rows(self) -> None:
-        for i in range(self.missing_table.rowCount()):
-            self.missing_table.item(i, TC_APPLY).setCheckState(Qt.Unchecked)
+        with self._quiet_type_table():
+            for i in range(self.missing_table.rowCount()):
+                self.missing_table.item(i, TC_APPLY).setCheckState(Qt.Unchecked)
         self._update_type_buttons()
 
     def mark_suggestions(self) -> None:
-        for i, refdes in enumerate(self._type_rows):
-            if refdes in self._suggestions:
-                self.missing_table.cellWidget(i, TC_TYPE).setCurrentText(self._suggestions[refdes].type)
-                self.missing_table.item(i, TC_APPLY).setCheckState(Qt.Checked)
+        with self._quiet_type_table():
+            for i, refdes in enumerate(self._type_rows):
+                if refdes in self._suggestions:
+                    self.missing_table.cellWidget(i, TC_TYPE).setCurrentText(self._suggestions[refdes].type)
+                    self.missing_table.item(i, TC_APPLY).setCheckState(Qt.Checked)
         self._update_type_buttons()
+
+    @contextmanager
+    def _quiet_type_table(self):
+        """Toplu işaretlemede satır başına sinyal (ve her birinde tüm tabloyu tarama) olmasın; tür kutusunun
+        _row_edited çağrısı da beklesin. Düğmeler işlem sonunda bir kez güncellenir."""
+        self._bulk_type_edit = True
+        self.missing_table.blockSignals(True)
+        try:
+            yield
+        finally:
+            self.missing_table.blockSignals(False)
+            self._bulk_type_edit = False
 
     def apply_selected_types(self) -> int:
         """İşaretli satırların türünü uygular. Öneriyle aynıysa kaynak 'yapay zekâ', değilse 'kullanıcı'."""
