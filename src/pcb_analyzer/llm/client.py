@@ -309,7 +309,14 @@ class LLMClient:
                             if status == 400 and self._downgrade(payload, text):
                                 attempts -= 1
                                 continue
-                            raise _http_error(status, resp)
+                            error = _http_error(status, resp)
+                            if status == 400:
+                                # Bağlam aşımı çoğu sunucuda yalın 400 döner: kullanıcı neyin büyük olduğunu görsün.
+                                est = request_chars // 3
+                                error.args = (f"{error.args[0]} — istek yaklaşık {est:,} token (3 karakter = 1 "
+                                              f"token tahmini), modelin penceresi {self.model.context_window:,}, "
+                                              f"istenen cevap {payload['max_tokens']:,} token".replace(",", "."),)
+                            raise error
                         if "text/event-stream" in resp.headers.get("content-type", ""):
                             data = _read_sse(resp)
                         else:

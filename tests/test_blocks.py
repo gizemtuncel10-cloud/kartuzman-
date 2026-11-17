@@ -227,7 +227,7 @@ def test_connector_to_connector_lines_get_own_block():
     result = split_blocks(board, verified_rails(cands, cands), 60_000)
     block = {r: blk for blk in result.blocks for r in blk.components}
     c2c = block["J1"]
-    assert c2c.kind == "passthrough" and c2c.name == "Konnektörler arası hatlar"
+    assert c2c.kind == "passthrough" and c2c.name == "J1 ↔ J2 hatları"
     assert {"J1", "J2", "R1", "D1"} == set(c2c.components)
     assert block["J3"] is block["U1"]                       # entegreye giden konnektör kendi devresinde
 
@@ -323,3 +323,46 @@ def test_interface_paths_rules_and_capacitor_is_not_a_connector_line():
     assert "C" not in paths                                              # kondansatörden geçmez
     assert paths["D"] == ["→ R2 (0R) [DNP, dizili değil] → D2"]
     assert not ctx.get("connector_links")                                # C1 üzerinden hat sayılmaz
+
+
+def test_connector_lines_grouped_by_connectors_and_packed_by_connectivity():
+    """Kullanıcı bildirimi (2026-11-17): bütün konnektör hatları tek blokta toplanıp refdes sırasıyla
+    bölünüyordu (önce bütün C'ler, sonra R'ler); hattın direnci ve kondansatörü ayrı bloklara düşüyor, arayüz
+    kayıtları girdiyi bütçenin üstüne çıkarıyordu. Hatlar konnektörlerine göre ayrı bloklarda, bölme bağlantı
+    sırasıyla."""
+    from pcb_analyzer.config import Patterns
+    from pcb_analyzer.datasheets.loader import DatasheetIndex
+    from pcb_analyzer.loading import build_board
+    from pcb_analyzer.netlist.loader import parse_netlist
+    comps = []
+
+    def add(ref, typ, pins, value=None):
+        comps.append({"refdes": ref, "type": typ, "value": value, "populated": True, "part_number": "PN",
+                      "pins": [{"pin": str(i), "net": n} for i, n in enumerate(pins, 1)]})
+    n_conn, lines = 4, 60
+    for k in range(n_conn):
+        ins = [f"M{k - 1}_{i}" for i in range(lines)] if k else []
+        outs = [f"L{k}_{i}" for i in range(lines)] if k < n_conn - 1 else []
+        add(f"J{k + 1}", "Connector", ins + outs + ["GND"])
+    r = 0
+    for k in range(n_conn - 1):
+        for i in range(lines):
+            r += 1
+            add(f"R{r}", "Resistor", [f"L{k}_{i}", f"M{k}_{i}"], "33R")
+            add(f"C{r}", "Capacitor", [f"M{k}_{i}", "GND"], "100pF")
+    members = {}
+    for c in comps:
+        for p in c["pins"]:
+            members.setdefault(p["net"], []).append({"refdes": c["refdes"], "pin": p["pin"]})
+    nl = {"board": {"name": "ARKA"}, "components": comps, "warnings": [],
+          "nets": [{"name": n, "class": "ground" if n == "GND" else "signal", "connections": v}
+                   for n, v in members.items()]}
+    board = build_board(parse_netlist(nl), DatasheetIndex([]), Patterns())
+    rails = [{"net": "GND", "type": "ground", "nominal_voltage": 0.0}]
+    big = split_blocks(board, rails, 1_000_000)
+    names = sorted(b.name for b in big.blocks if b.kind == "passthrough")
+    assert names and all("↔" in n for n in names)
+    small = split_blocks(board, rails, 6_000)
+    assert len([b for b in small.blocks if b.kind == "passthrough"]) > 1
+    broken = [f"R{i}" for i in range(1, r + 1) if small.block_of[f"R{i}"] != small.block_of[f"C{i}"]]
+    assert not broken

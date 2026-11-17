@@ -192,7 +192,7 @@ class _Splitter:
             (hub_groups[fed[0]].add(r) if fed else power.append(r))
 
         functional: list[set[str]] = []
-        self.passthrough: set[str] = set()
+        self.passthrough: list[tuple[set[str], set[str]]] = []     # (küme, dokunduğu konnektörler)
         self.hub_io: dict[str, set[str]] = {}
         self.indicator: set[str] = set()
         for cluster in clusters:
@@ -206,7 +206,7 @@ class _Splitter:
                     and not any(self.cat[r] == DISCRETE for r in cluster):
                 # Yalnız pasifler: konnektörler arası hat. Transistör/röle sürücüsü gibi ayrık aktif parçalı
                 # küme işlevsel bir devredir, kendi bloğu olur.
-                self.passthrough |= cluster
+                self.passthrough.append((cluster, conns))
             elif not self.ics(cluster) and not hub and \
                     all(n in self.link_rails for r in cluster for n in self.signal_nets[r]):
                 # Yalnız yerel raylarla bağlı entegresiz güç yolu (sigorta → ters polarite MOSFET'i → filtre):
@@ -236,11 +236,53 @@ class _Splitter:
         groups.sort(key=lambda g: (g[0] != POWER, natural_key(g[1][0])))
         groups += [(HUB_IO, sorted(g, key=natural_key)) for _, g in sorted(self.hub_io.items(),
                                                                           key=lambda kv: natural_key(kv[0]))]
-        if self.passthrough:
-            groups.append((PASSTHROUGH, sorted(self.passthrough, key=natural_key)))
+        groups += [(PASSTHROUGH, sorted(g, key=natural_key)) for g in self._passthrough_groups()]
         if self.indicator:
             groups.append((INDICATOR, sorted(self.indicator, key=natural_key)))
         return self._attach_edges(groups)
+
+    def _passthrough_groups(self) -> list[set[str]]:
+        """Konnektörler arası hatlar konnektör kümesine göre ayrı bloklardır (kullanıcı bildirimi 2026-11-17:
+        bütün hatlar tek blokta toplanıp refdes sırasıyla bölünüyordu; bir hattın direnci ile kondansatörü ayrı
+        bloklara düşüyor, çağrılar bütçeyi aşıyordu). Aynı konnektörlere giden hatlar bir arada; ortak konnektörü
+        olan küçük gruplar, birleşik grup bütçenin yarısını aşmadıkça birleştirilir."""
+        merged: list[tuple[set[str], set[str]]] = []
+        for cluster, conns in sorted(self.passthrough,
+                                     key=lambda cc: [natural_key(c) for c in sorted(cc[1], key=natural_key)]):
+            target = next((g for g in merged if g[1] == conns), None)
+            if target is None:
+                target = next((g for g in merged if g[1] & conns
+                               and self.cost(g[0] | cluster) <= self.budget // 2), None)
+            if target is None:
+                merged.append((set(cluster), set(conns)))
+            else:
+                target[0].update(cluster)
+                target[1].update(conns)
+        return [g for g, _ in merged]
+
+    def connected_units(self, refs: list[str]) -> list[list[str]]:
+        """Parçaları sinyal net'leri üzerinden bağlı birimlere ayırır (konnektör ve merkez entegre üzerinden
+        yayılmaz; onlar tek başına birimdir): bölmede bir hattın / devrenin parçaları (seri direnç ve
+        kondansatörü) birlikte kalır."""
+        pending = set(refs)
+        units: list[list[str]] = []
+        for start in sorted(refs, key=natural_key):
+            if start not in pending:
+                continue
+            pending.discard(start)
+            unit, queue = [], [start]
+            while queue:
+                r = queue.pop(0)
+                unit.append(r)
+                if self.cat.get(r) == CONNECTOR or r in self.hubs:
+                    continue          # konnektör/merkez üzerinden yayılınca bütün hatlar birbirine karışır
+                for n in sorted(self.signal_nets.get(r, ()), key=natural_key):
+                    for m in sorted(self.net_members[n], key=natural_key):
+                        if m in pending and self.cat.get(m) != CONNECTOR and m not in self.hubs:
+                            pending.discard(m)
+                            queue.append(m)
+            units.append(unit)
+        return units
 
     def clusters(self) -> tuple[nx.Graph, list[set[str]]]:
         """Merkez entegreler dışında, sinyal net'leri (ve yerel raylar) üzerinden bağlı parça kümeleri."""
@@ -440,8 +482,17 @@ class _Splitter:
                     self.hub_io_hub[r] = next(h for h in self.hubs if block_of.get(h) in targets)
                 target = own
             elif self.cat[r] == CONNECTOR and (c2c or special) and targets <= {i for i in targets if kinds[i] == PASSTHROUGH}:
-                # Yalnız başka konnektörlere giden hatlar: "Konnektörler arası hatlar" bloğu.
-                own = next((i for i, k in enumerate(kinds) if k == PASSTHROUGH), None)
+                # Yalnız başka konnektörlere giden hatlar: hatlarının çoğunun bulunduğu "konnektörler arası" bloğu;
+                # hiç pasifi olmayan (doğrudan konnektör–konnektör) hatlar karşı konnektörün bloğuna.
+                shared = {i: sum(1 for n in self.signal_nets[r] if any(block_of.get(m) == i
+                                                                      for m in self.net_members[n]))
+                          for i in targets}
+                own = max(sorted(shared), key=lambda i: shared[i]) if shared else None
+                if own is None:
+                    partners = {m for n in self.signal_nets[r] for m in self.net_members[n]
+                                if m != r and self.cat[m] == CONNECTOR}
+                    own = next((block_of[m] for m in sorted(partners, key=natural_key)
+                                if m in block_of and kinds[block_of[m]] == PASSTHROUGH), None)
                 if own is None:
                     groups.append((PASSTHROUGH, []))
                     kinds.append(PASSTHROUGH)
@@ -464,12 +515,16 @@ class _Splitter:
 
 
 def _name(kind: str, refs: list[str], ic_refs: list[str], hubs: list[str] = (), hub_io_hub: dict | None = None,
-          discrete_refs=None) -> str:
+          discrete_refs=None, connector_refs=None) -> str:
     if kind == POWER:
         return "Güç kaynağı ve dekuplaj"
     if kind == INTERFACE:
         return "Konnektör ve test arayüzü"
     if kind == PASSTHROUGH:
+        conns = list(connector_refs or [])
+        if conns:
+            shown = " ↔ ".join(conns[:4]) + (f" … (+{len(conns) - 4})" if len(conns) > 4 else "")
+            return f"{shown} hatları"
         return "Konnektörler arası hatlar"
     if kind == INDICATOR:
         return "Besleme gösterge LED'leri ve küçük devreler"
@@ -491,12 +546,15 @@ def _name(kind: str, refs: list[str], ic_refs: list[str], hubs: list[str] = (), 
 
 
 def _pack(splitter: _Splitter, refs: list[str]) -> list[list[str]]:
+    """Bütçeyi aşan grubu bağlantı sırasıyla (refdes sırasıyla değil) paketler: devreler parçalanmasın."""
     chunks, current = [], []
-    for r in refs:
-        if current and splitter.cost(current + [r]) > splitter.budget:
-            chunks.append(current)
-            current = []
-        current.append(r)
+    for unit in splitter.connected_units(refs):
+        pieces = [unit] if splitter.cost(unit) <= splitter.budget else [[r] for r in unit]
+        for piece in pieces:
+            if current and splitter.cost(current + piece) > splitter.budget:
+                chunks.append(current)
+                current = []
+            current.extend(piece)
     if current:
         chunks.append(current)
     return chunks
@@ -590,9 +648,11 @@ def _split_once(board, verified_rails, splitter, budget, chars_per_token, discre
     final: list[tuple[str, list[str], str]] = []
     for kind, refs in groups:
         name = _name(kind, refs, splitter.ics(refs), splitter.hubs, splitter.hub_io_hub,
-                     [r for r in refs if splitter.cat.get(r) == DISCRETE])
+                     [r for r in refs if splitter.cat.get(r) == DISCRETE],
+                     sorted(splitter._connectors_of(refs) | {r for r in refs if splitter.cat.get(r) == CONNECTOR},
+                            key=natural_key))
         if len(refs) > 1 and splitter.cost(refs) > budget:
-            chunks = _pack(splitter, refs)
+            chunks = [sorted(c, key=natural_key) for c in _pack(splitter, refs)]
             splitter.notes.append(f"{KIND_LABELS[kind]} grubu ({refs[0]}…) bütçeyi aştığı için {len(chunks)} parçaya bölündü.")
             final.extend((kind, c, f"{name} ({i}/{len(chunks)})") for i, c in enumerate(chunks, start=1))
         else:
