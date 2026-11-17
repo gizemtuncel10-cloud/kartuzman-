@@ -167,10 +167,73 @@ def parse_review(response: dict, board: LoadedBoard, result: BlockResult) -> Blo
     return out
 
 
-def run_block_review(board: LoadedBoard, result: BlockResult, client) -> BlockReview:
-    from .llm.client import parse_json_response
-    answer = client.chat(review_messages(review_summary(board, result)), json_mode=True)
-    return parse_review(parse_json_response(answer.content), board, result)
+_SUGGESTION_KEYS = ("suggestions", "oneriler", "öneriler", "recommendations", "edits", "changes")
+_BROKEN_KEYS = ("broken_context", "broken_contexts", "kopan_baglam", "kopan_bağlam", "issues")
+
+
+def normalize_review(obj) -> dict | None:
+    """Model cevabını {"suggestions": [...], "broken_context": [...]} biçimine getirir (anahtarlar büyük/küçük
+    harfe duyarsız, eş anlamlılar kabul); tanınacak hiçbir şey yoksa None."""
+    if isinstance(obj, list):
+        return {"suggestions": obj, "broken_context": []}
+    if not isinstance(obj, dict):
+        return None
+    if len(obj) == 1 and isinstance(next(iter(obj.values())), dict):     # {"review": {...}} sarmalı
+        inner = normalize_review(next(iter(obj.values())))
+        if inner is not None:
+            return inner
+    low = {str(k).strip().lower(): v for k, v in obj.items()}
+    sug = next((low[k] for k in _SUGGESTION_KEYS if isinstance(low.get(k), list)), None)
+    broken = next((low[k] for k in _BROKEN_KEYS if isinstance(low.get(k), list)), None)
+    if sug is None and broken is None:
+        return None
+    return {"suggestions": sug or [], "broken_context": broken or []}
+
+
+def _json_in_reasoning(text: str) -> dict | None:
+    """Sunucu cevabı yanlışlıkla düşünme alanına yazdıysa oradaki son geçerli öneri nesnesini bulur."""
+    from .llm.client import JSONParseError, parse_json_response
+    starts = [i for i, ch in enumerate(text) if ch == "{"][-60:]
+    for i in reversed(starts):
+        try:
+            found = normalize_review(parse_json_response(text[i:]))
+        except JSONParseError:
+            continue
+        if found is not None:
+            return found
+    return None
+
+
+def run_block_review(board: LoadedBoard, result: BlockResult, client, max_rounds: int = 3) -> BlockReview:
+    """Kullanıcı bildirimi (2026-11-17: üç modelden ikisinde "JSONParseError: Cevap boş"): boş cevapta neden
+    açıklanır (düşünen model çıktı sınırını düşünmeye harcamış olabilir), cevap düşünme alanındaysa oradan
+    alınır, bozuk/tanınmayan cevapta düzeltme turu yapılır."""
+    from .llm.client import JSONParseError, LLMError, empty_answer_note, parse_json_response
+    from .llm.prompts import correction_message
+    convo = review_messages(review_summary(board, result))
+    problem = "Model geçerli bir cevap vermedi."
+    for _ in range(max_rounds):
+        answer = client.chat(convo, json_mode=True)
+        text = answer.content or ""
+        if not text.strip():
+            found = _json_in_reasoning(answer.reasoning) if answer.reasoning else None
+            if found is not None:
+                return parse_review(found, board, result)
+            problem = empty_answer_note(answer)
+            if answer.reasoning or answer.finish_reason == "length":
+                break                     # aynı istek yine sınırda biter; ayar gerekir
+            continue
+        try:
+            found = normalize_review(parse_json_response(text))
+            error = None if found is not None else (
+                'the JSON object must have "suggestions" and "broken_context" arrays (see response_template)')
+        except JSONParseError as exc:
+            found, error = None, f"invalid JSON: {exc}"
+        if found is not None:
+            return parse_review(found, board, result)
+        problem = f"Cevap anlaşılamadı ({error}). Cevabın başı: {text.strip()[:200]}"
+        convo = convo + [{"role": "assistant", "content": text}, correction_message([error])]
+    raise LLMError(problem)
 
 
 def sorted_ids(ids) -> list[str]:

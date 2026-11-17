@@ -139,3 +139,36 @@ def test_blocks_markdown(tmp_path):
                    for p in write_blocks_markdown(tmp_path / "f", fb, split_blocks(fb, fr, 60_000), rails=fr))
     assert "## Arayüz" in text and "| Blok dışındaki pinler |" in text and "U1." in text
     assert "U1 ↔ J1 hatları" in text
+
+
+def test_review_reasoning_models_and_alternate_keys():
+    """Kullanıcı bildirimi (2026-11-17): bağlantı testi geçen iki model blok kontrolünde "JSONParseError: Cevap
+    boş" verdi. Düşünen model çıktı sınırını düşünmeye harcarsa neden açıklanır; cevap düşünme alanına
+    yazılmışsa oradan alınır; farklı anahtar adları tanınır, bozuk cevapta düzeltme turu yapılır."""
+    import pytest
+    from pcb_analyzer.llm.client import LLMError
+    board, rails, result = small()
+    ids = [b.block_id for b in result.blocks]
+    calls = []
+
+    def responder(messages, model):
+        calls.append(model)
+        if model == "alt" and len(calls) == 1:
+            return "Önerilerim şunlar, kısa bir açıklama."             # JSON değil: düzeltme turu
+        if model == "alt":
+            return {"Öneriler": [{"op": "rename", "block": ids[0], "name": "Güç"}]}
+        return {"suggestions": [{"op": "rename", "block": ids[1], "name": "Ölçüm"}], "broken_context": []}
+
+    with MockLLMServer(responder=responder) as srv:
+        def client(name):
+            return LLMClient(ModelConfig(api_url=srv.url, model_name=name, max_retries=0), None,
+                             sleep=lambda s: None)
+        with pytest.raises(LLMError) as exc:
+            run_block_review(board, result, client("think_overflow"))
+        msg = str(exc.value)
+        assert "cevap metni yazmadı" in msg and "length" in msg and "Maks. çıktı token" in msg
+        review = run_block_review(board, result, client("think_only"))
+        assert review.suggestions[0].valid and "Ölçüm" in review.suggestions[0].text
+        calls.clear()
+        review = run_block_review(board, result, client("alt"))
+        assert review.suggestions[0].valid and len(calls) == 2

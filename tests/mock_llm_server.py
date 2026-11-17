@@ -15,6 +15,8 @@ Senaryo, istekteki ``model`` adıyla seçilir:
   no_stream_usage : stream_options gelirse 400 döner
   stream_ignored  : stream istense de düz JSON döner
   slow_stream     : akışta her parçadan önce ``chunk_delay`` bekler (toplam süre uzun, parça arası kısa)
+  think_overflow  : düşünen model çıktı sınırını düşünmeye harcar: içerik boş, reasoning_content dolu, "length"
+  think_only      : cevap yanlışlıkla düşünme alanında (reasoning_content), içerik boş
 İstekte ``stream: true`` varsa cevap OpenAI biçiminde SSE parçaları olarak gönderilir.
 API anahtarı ``required_key`` ile verilirse yanlış anahtar 401 alır.
 """
@@ -99,6 +101,9 @@ class MockLLMServer:
         try:
             base = {"id": "mock", "object": "chat.completion.chunk", "model": payload["model"]}
             send({**base, "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]})
+            if choice["message"].get("reasoning_content"):
+                send({**base, "choices": [{"index": 0, "delta": {"reasoning_content": choice["message"]
+                                                                  ["reasoning_content"]}, "finish_reason": None}]})
             for piece in pieces:
                 if model == "slow_stream":
                     time.sleep(self.chunk_delay)
@@ -145,6 +150,11 @@ class MockLLMServer:
             return 200, self._completion('```json\n{"ok": true, "items": [1, 2,],}\n```', model)
         answer = self.responder(messages, model)
         content = answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+        if model in ("think_overflow", "think_only"):
+            out = self._completion("", model, finish="length" if model == "think_overflow" else "stop")
+            thought = "Blokları inceliyorum. " * 200
+            out["choices"][0]["message"]["reasoning_content"] = thought + (content if model == "think_only" else "")
+            return 200, out
         if model == "truncated":
             return 200, self._completion(content[: max(1, len(content) // 2)], model, finish="length")
         return 200, self._completion(content, model, usage=model != "no_usage")

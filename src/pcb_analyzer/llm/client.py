@@ -56,6 +56,7 @@ class ChatResult:
     elapsed_s: float
     request_chars: int
     attempts: int = 1
+    reasoning: str = ""          # düşünen modellerin ayrı "reasoning_content"/"reasoning" alanı (cevaba katılmaz)
 
     @property
     def truncated(self) -> bool:
@@ -92,6 +93,22 @@ def ssl_verify(model: ModelConfig):
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _TRAILING_COMMA = re.compile(r",\s*([}\]])")
+
+
+def empty_answer_note(result: "ChatResult") -> str:
+    """Cevap metni boş geldiğinde nedenini açıklar (düşünen modeller düşünmede çıktı sınırını doldurabilir)."""
+    bits = []
+    if result.finish_reason:
+        bits.append(f"bitiş nedeni: {result.finish_reason}")
+    if result.completion_tokens:
+        bits.append(f"{result.completion_tokens:,} çıktı token'ı".replace(",", "."))
+    if result.reasoning:
+        bits.append(f"{len(result.reasoning):,} karakter düşünme metni".replace(",", "."))
+    note = "Model cevap metni yazmadı" + (f" ({', '.join(bits)})" if bits else "") + "."
+    if result.reasoning or result.finish_reason == "length":
+        note += (" Düşünen bir model çıktı sınırını düşünmeye harcamış olabilir: Ayarlar'da bu modelin "
+                 "'Maks. çıktı token' değerini artırın (sunucu izin veriyorsa 16.000–32.000).")
+    return note
 
 
 def parse_json_response(text: str) -> dict:
@@ -401,6 +418,7 @@ def _http_error(status: int, resp: httpx.Response) -> LLMError:
 def _read_sse(resp: httpx.Response) -> dict:
     """OpenAI akış parçalarını (``data: {...}`` satırları) tek bir chat.completion cevabına birleştirir."""
     parts: list[str] = []
+    thoughts: list[str] = []
     finish = model = None
     usage = None
     got_choice = False
@@ -429,10 +447,17 @@ def _read_sse(resp: httpx.Response) -> dict:
             delta = choice.get("delta") or choice.get("message") or {}
             if isinstance(delta.get("content"), str):
                 parts.append(delta["content"])
+            for key in ("reasoning_content", "reasoning"):
+                if isinstance(delta.get(key), str):
+                    thoughts.append(delta[key])
+                    break
             finish = choice.get("finish_reason") or finish
     if not got_choice:
         raise LLMError("Akış cevabında 'choices' yok (OpenAI uyumlu değil mi?).")
-    out = {"model": model, "choices": [{"message": {"content": "".join(parts)}, "finish_reason": finish}]}
+    message = {"content": "".join(parts)}
+    if thoughts:
+        message["reasoning_content"] = "".join(thoughts)
+    out = {"model": model, "choices": [{"message": message, "finish_reason": finish}]}
     if usage:
         out["usage"] = usage
     return out
@@ -442,6 +467,9 @@ def _parse_chat(data: dict, elapsed: float, request_chars: int, attempts: int) -
     try:
         choice = data["choices"][0]
         content = choice["message"].get("content") or ""
+        msg = choice["message"]
+        reasoning = msg.get("reasoning_content") or msg.get("reasoning") or ""
+        reasoning = reasoning if isinstance(reasoning, str) else ""
     except (KeyError, IndexError, TypeError, AttributeError):
         raise LLMError("Cevapta 'choices[0].message.content' yok (OpenAI uyumlu değil mi?).") from None
     usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
@@ -454,4 +482,5 @@ def _parse_chat(data: dict, elapsed: float, request_chars: int, attempts: int) -
         elapsed_s=elapsed,
         request_chars=request_chars,
         attempts=attempts,
+        reasoning=reasoning,
     )

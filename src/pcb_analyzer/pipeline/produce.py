@@ -220,6 +220,9 @@ def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], m
             errors = check(obj)
         except JSONParseError as exc:
             obj, errors = None, [f"invalid JSON: {exc}"]
+            if not text.strip():
+                from ..llm.client import empty_answer_note
+                errors = [f"invalid JSON: {exc} {empty_answer_note(result)}"]
         except Exception as exc:  # noqa: BLE001 - beklenmedik yapı (ör. liste yerine metin) düzeltme turuna gider
             errors = [f"unexpected structure: {exc.__class__.__name__}: {exc}"]
         if not errors:
