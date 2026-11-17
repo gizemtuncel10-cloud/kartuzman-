@@ -27,6 +27,7 @@ def window(app, tmp_path, monkeypatch):
     cfg.thresholds.dnp_without_part_number = False   # sentetik kartlarda part_number yok
     w = MainWindow(cfg)
     yield w
+    w.run_page.unschedule(None)        # başarısız testte açık kalan zamanlama kapanışta onay penceresi açmasın
     w.close()
 
 
@@ -653,8 +654,8 @@ def test_run_page_scheduled_start(window, app, monkeypatch):
     page.schedule_mode.setCurrentIndex(page.schedule_mode.findData("at"))
     page.schedule_time.setTime(QTime(9, 30))                               # geçmiş saat: ertesi gün
     assert page.schedule_target(now) == datetime(2026, 11, 18, 9, 30)
-    page.schedule(datetime.now() + timedelta(hours=2))
-    assert "kalan 1 sa" in page.schedule_label.text() and page.unschedule_button.isEnabled()
+    page.schedule(datetime.now() + timedelta(hours=1, minutes=30))     # Windows saat çözünürlüğüne dayanıklı
+    assert "kalan 1 sa " in page.schedule_label.text() and page.unschedule_button.isEnabled()
     assert "şu an başlatılamaz" in page.log_view.toPlainText()             # netlist yok: uyarılır
     page.unschedule()
     assert not page.unschedule_button.isEnabled() and page._scheduled_at is None
