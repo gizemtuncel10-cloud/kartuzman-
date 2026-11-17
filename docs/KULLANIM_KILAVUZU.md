@@ -210,6 +210,10 @@ Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hes
    - En az 2 model bitmişse skorlama, birleştirme, kart özeti ve test planı bu modellerle yapılır.
    - Yalnız 1 model bitmişse çapraz skorlama yapılamaz; o modelin JSON'u (`model1.json` gibi) ve test planı yazılır, soru-cevap ekranı bu dosyayı kullanır.
    - Durdurulan modellerin bitirdiği bloklar kayıtlıdır; **Başlat / devam et** ile kaldığı yerden sürdürülebilir.
+5. **Zamanlı başlat:** Düğmelerin altındaki satırdan bir süre ya da saat seçip **Zamanla**'ya basın:
+   - **süre sonra:** 03:00 yazılırsa 3 saat sonra başlar.
+   - **saatinde:** 22:30 yazılırsa saat 22:30'da başlar (saat geçmişse ertesi gün).
+   Zaman gelince **Başlat / devam et** kendiliğinden çalışır; kalan süre satırın altında görünür. **Zamanlamayı kaldır** iptal eder, elle başlatmak zamanlamayı kaldırır. Uygulama açık ve bilgisayar uyanık kalmalıdır (uyku modunda başlamaz; uyanınca zamanı geçmişse hemen başlar). Zamanlama bekliyorken uygulamayı kapatırsanız onay sorulur. Seçimler (modeller, raylar, bloklar) zaman geldiğindeki hâliyle kullanılır.
 
 **Kaldığı yerden devam:** Her cevap çıktı klasöründeki `.pcb_run/` altına hemen kaydedilir. Uygulama kapanırsa ya da iptal edilirse **Başlat / devam et** düğmesi yalnız eksik ve başarısız blokları çalıştırır. Kayıtlar **blok blok** doğrulanır: bir bloğun modele giden girdisi (parçaları ve türleri, onaylı raylar, datasheet'ler, uyumsuzluklar, arayüz, model adresi/adı) aynıysa kayıttan alınır, değiştiyse yalnız o blok yeniden çalışır ve logda nedeni yazar (ör. "B03: girdisi değişti (bloğun parçaları veya türleri), yeniden üretilecek"). Bir parçanın türünü değiştirmek yalnız o parçanın bloğunu etkiler; bir rayın gerilimi tüm bloklara gittiği için hepsini yeniler. Model sayısını 3'ten 2'ye indirmek kalan modellerin kayıtlarını bozmaz. Netlist dosyası değişirse kayıtlar kullanılmaz. **Baştan başlat** düğmesi onay aldıktan sonra bu girdiye ait kayıtlı ilerlemeyi silip her şeyi yeniden çalıştırır.
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow, QPushButton, QStackedWidget,
+    QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QStackedWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -176,6 +176,19 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         self.back_button.setEnabled(index > 0)
         self.next_button.setEnabled(index < len(self.pages) - 1)
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt adı
+        """Zamanlı başlatma bekliyorsa kapatmadan önce sorulur (kapanınca çalıştırma başlamaz)."""
+        when = getattr(self.run_page, "_scheduled_at", None)
+        if when is not None:
+            answer = QMessageBox.question(
+                self, "Zamanlı başlatma bekliyor",
+                f"Çalıştırma {when:%d.%m %H:%M} için zamanlandı. Uygulama kapanırsa başlamaz. Yine de kapatılsın mı?")
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+            self.run_page.unschedule(None)
+        super().closeEvent(event)
 
     def _on_config_saved(self) -> None:
         self.run_page.refresh_models()

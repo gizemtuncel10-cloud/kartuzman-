@@ -83,9 +83,15 @@ def test_block_budget_uses_smallest_enabled_window(window):
 
 
 def _wait_for_tasks(app):
+    import time
     from PySide6.QtCore import QThreadPool
+    from pcb_analyzer.ui.workers import _RUNNING
     QThreadPool.globalInstance().waitForDone(10_000)
     for _ in range(5):
+        app.processEvents()
+    deadline = time.monotonic() + 10      # bitiş bildirimleri (kuyruklu sinyaller) de işlensin
+    while _RUNNING and time.monotonic() < deadline:
+        QThreadPool.globalInstance().waitForDone(100)
         app.processEvents()
 
 
@@ -632,3 +638,45 @@ def test_rails_page_block_link_column(window, app):
     rails = {r["net"]: r for r in window.state.verified_rails}
     assert rails["-5V"]["block_link"] is False and "block_link" not in rails["GND"]
     assert any("-5V" in e.describe() for e in window.state.rail_edits)
+
+
+def test_run_page_scheduled_start(window, app, tmp_path):
+    """Kullanıcı isteği (2026-11-17): 'Başlat / devam et' süre sonra (3 saat) ya da belli saatte çalışsın."""
+    from datetime import datetime, timedelta
+    from fake_llm import responder
+    from mock_llm_server import MockLLMServer
+    from PySide6.QtCore import QTime
+    page = window.run_page
+    now = datetime(2026, 11, 17, 10, 15)
+    page.schedule_mode.setCurrentIndex(page.schedule_mode.findData("after"))
+    page.schedule_time.setTime(QTime(3, 0))
+    assert page.schedule_target(now) == datetime(2026, 11, 17, 13, 15)
+    page.schedule_mode.setCurrentIndex(page.schedule_mode.findData("at"))
+    page.schedule_time.setTime(QTime(9, 30))                               # geçmiş saat: ertesi gün
+    assert page.schedule_target(now) == datetime(2026, 11, 18, 9, 30)
+    page.schedule(datetime.now() + timedelta(hours=2))
+    assert "kalan 1 sa" in page.schedule_label.text() and page.unschedule_button.isEnabled()
+    page.unschedule()
+    assert not page.unschedule_button.isEnabled() and page._scheduled_at is None
+    with MockLLMServer(responder=responder) as srv:
+        for m in window.config.models:
+            m.api_url, m.model_name, m.max_retries = srv.url, "good", 0
+        window.input_page.output_dir.setText(str(tmp_path))
+        _load_small(window, app)
+        window.rails_page.confirm_rails()
+        _wait_for_tasks(app)
+        page.refresh_models()
+        for mid in ("model2", "model3"):
+            page.model_checks[mid].setChecked(False)
+        page.schedule(datetime.now() + timedelta(hours=1))
+        assert page._task is None                                          # henüz başlamadı
+        page._scheduled_at = datetime.now() - timedelta(seconds=1)         # zaman geldi
+        page._schedule_tick()
+        assert page._scheduled_at is None and page._task is not None
+        _wait_for_tasks(app)
+        assert (tmp_path / "model1.json").exists()
+        assert "Zamanlanan an geldi" in page.log_view.toPlainText()
+        page.schedule(datetime.now() + timedelta(hours=1))
+        page.start()                                                       # elle başlatma zamanlamayı kaldırır
+        _wait_for_tasks(app)
+    assert page._scheduled_at is None and "Elle başlatıldı" in page.log_view.toPlainText()

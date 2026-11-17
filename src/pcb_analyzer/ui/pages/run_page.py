@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
+from PySide6.QtCore import QTime, QTimer
 from PySide6.QtWidgets import (
-    QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPlainTextEdit,
+    QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QTimeEdit, QVBoxLayout, QWidget,
 )
 
 from ...config import AppConfig, save_config
@@ -120,6 +122,37 @@ class RunPage(QWidget):
         buttons.addWidget(self.start_button)
         layout.addLayout(buttons)
 
+        # Zamanlı başlatma (kullanıcı isteği 2026-11-17: "3 saat sonra başlatılsın"): uygulama açık ve bilgisayar
+        # uyanık kaldığı sürece seçilen anda "Başlat / devam et" çalışır.
+        timer_row = QHBoxLayout()
+        self.schedule_mode = QComboBox()
+        self.schedule_mode.addItem("süre sonra", "after")
+        self.schedule_mode.addItem("saatinde", "at")
+        self.schedule_time = QTimeEdit()
+        self.schedule_time.setDisplayFormat("HH:mm")
+        self.schedule_time.setTime(QTime(3, 0))
+        self.schedule_mode.currentIndexChanged.connect(self._schedule_mode_changed)
+        self.schedule_button = QPushButton("Zamanla")
+        self.schedule_button.setToolTip("'Başlat / devam et' seçilen süre sonra ya da saatte kendiliğinden çalışır. "
+                                        "Uygulama açık ve bilgisayar uyanık kalmalıdır.")
+        self.schedule_button.clicked.connect(lambda: self.schedule())
+        self.unschedule_button = QPushButton("Zamanlamayı kaldır")
+        self.unschedule_button.clicked.connect(lambda: self.unschedule())
+        self.unschedule_button.setEnabled(False)
+        self.schedule_label = QLabel()
+        timer_row.addStretch(1)
+        timer_row.addWidget(QLabel("Zamanlı başlat:"))
+        timer_row.addWidget(self.schedule_time)
+        timer_row.addWidget(self.schedule_mode)
+        timer_row.addWidget(self.schedule_button)
+        timer_row.addWidget(self.unschedule_button)
+        layout.addLayout(timer_row)
+        layout.addWidget(self.schedule_label)
+        self._scheduled_at: datetime | None = None
+        self._schedule_timer = QTimer(self)
+        self._schedule_timer.setInterval(1000)
+        self._schedule_timer.timeout.connect(self._schedule_tick)
+
         for sig in (self.state.board_changed, self.state.rails_changed):
             sig.connect(self._update_mode)
         self.refresh_models()
@@ -176,6 +209,7 @@ class RunPage(QWidget):
         running = self._task is not None
         self.start_button.setEnabled(reason is None and not running)
         self.restart_button.setEnabled(reason is None and not running)
+        self.schedule_button.setEnabled(not running)
 
     # --- çalıştırma ---
     def _confirm_restart(self) -> None:
@@ -184,7 +218,65 @@ class RunPage(QWidget):
         if answer == QMessageBox.Yes:
             self.start(restart=True)
 
+    # --- zamanlı başlatma ---
+    def _schedule_mode_changed(self) -> None:
+        if self.schedule_mode.currentData() == "at":
+            now = datetime.now() + timedelta(hours=1)
+            self.schedule_time.setTime(QTime(now.hour, 0))
+        else:
+            self.schedule_time.setTime(QTime(3, 0))
+
+    def schedule_target(self, now: datetime | None = None) -> datetime:
+        now = now or datetime.now()
+        t = self.schedule_time.time()
+        if self.schedule_mode.currentData() == "after":
+            return now + timedelta(hours=t.hour(), minutes=t.minute())
+        target = now.replace(hour=t.hour(), minute=t.minute(), second=0, microsecond=0)
+        return target if target > now else target + timedelta(days=1)
+
+    def schedule(self, when: datetime | None = None) -> datetime:
+        """'Başlat / devam et'i ``when`` anında (verilmezse seçilen süre/saatte) çalıştırır."""
+        self._scheduled_at = when or self.schedule_target()
+        self._schedule_timer.start()
+        self.unschedule_button.setEnabled(True)
+        self._log(f"Zamanlandı: {self._scheduled_at:%d.%m.%Y %H:%M} başlayacak.")
+        reason = self._ready_reason()
+        if reason:
+            self._log(f"Dikkat: şu an başlatılamaz ({reason}). Zaman geldiğinde de hazır değilse başlamaz.")
+        self._schedule_tick()
+        return self._scheduled_at
+
+    def unschedule(self, note: str | None = "Zamanlama kaldırıldı.") -> None:
+        if self._scheduled_at is None:
+            return
+        self._scheduled_at = None
+        self._schedule_timer.stop()
+        self.unschedule_button.setEnabled(False)
+        self.schedule_label.setText("")
+        if note:
+            self._log(note)
+
+    def _schedule_tick(self) -> None:
+        if self._scheduled_at is None:
+            return
+        left = self._scheduled_at - datetime.now()
+        if left.total_seconds() > 0:
+            secs = int(left.total_seconds())
+            self.schedule_label.setText(f"Zamanlı başlatma: {self._scheduled_at:%d.%m %H:%M} "
+                                        f"(kalan {secs // 3600} sa {secs % 3600 // 60:02d} dk {secs % 60:02d} sn). "
+                                        "Uygulama açık ve bilgisayar uyanık kalmalı.")
+            return
+        self.unschedule(note=None)
+        if self._task is not None:
+            self._log("Zamanlanan an geldi ama bir çalıştırma zaten sürüyor; yeniden başlatılmadı.")
+            return
+        self._log("Zamanlanan an geldi: 'Başlat / devam et' çalıştırılıyor.")
+        if not self.start(restart=False):
+            self.stage_label.setText("Zamanlı başlatma yapılamadı; günlüğe bakın.")
+
     def start(self, restart: bool = False) -> bool:
+        if self._scheduled_at is not None:
+            self.unschedule("Elle başlatıldı; zamanlama kaldırıldı.")
         reason = self._ready_reason()
         if reason:
             self._log(reason)
