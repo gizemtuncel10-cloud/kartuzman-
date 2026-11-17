@@ -33,3 +33,5 @@ pcb_analyzer = ["schema/*.json", "ui/assets/*.svg"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", ".", "tests"]
+# Takılan test (Windows derlemesinde 2026-11-17) 120 sn sonra yığın dökümü yazsın.
+faulthandler_timeout = 120

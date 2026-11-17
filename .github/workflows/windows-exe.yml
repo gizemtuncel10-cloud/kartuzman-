@@ -31,6 +31,7 @@ jobs:
           python -m pip install --no-deps -e .
 
       - name: Testler
+        timeout-minutes: 15
         # Sonuç JUnit raporundan okunur: Qt'nin Windows'ta kapanışta çökmesi (bkz. tests/conftest.py)
         # geçen testleri başarısız göstermesin, başarısız test veya eksik rapor ise adımı kırsın.
         run: |

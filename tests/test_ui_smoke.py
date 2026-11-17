@@ -640,11 +640,10 @@ def test_rails_page_block_link_column(window, app):
     assert any("-5V" in e.describe() for e in window.state.rail_edits)
 
 
-def test_run_page_scheduled_start(window, app, tmp_path):
-    """Kullanıcı isteği (2026-11-17): 'Başlat / devam et' süre sonra (3 saat) ya da belli saatte çalışsın."""
+def test_run_page_scheduled_start(window, app, monkeypatch):
+    """Kullanıcı isteği (2026-11-17): 'Başlat / devam et' süre sonra (3 saat) ya da belli saatte çalışsın.
+    Gerçek üretim başlatılmaz (çalıştırma yolu diğer testlerde): zaman gelince start(restart=False) çağrılır."""
     from datetime import datetime, timedelta
-    from fake_llm import responder
-    from mock_llm_server import MockLLMServer
     from PySide6.QtCore import QTime
     page = window.run_page
     now = datetime(2026, 11, 17, 10, 15)
@@ -656,27 +655,19 @@ def test_run_page_scheduled_start(window, app, tmp_path):
     assert page.schedule_target(now) == datetime(2026, 11, 18, 9, 30)
     page.schedule(datetime.now() + timedelta(hours=2))
     assert "kalan 1 sa" in page.schedule_label.text() and page.unschedule_button.isEnabled()
+    assert "şu an başlatılamaz" in page.log_view.toPlainText()             # netlist yok: uyarılır
     page.unschedule()
     assert not page.unschedule_button.isEnabled() and page._scheduled_at is None
-    with MockLLMServer(responder=responder) as srv:
-        for m in window.config.models:
-            m.api_url, m.model_name, m.max_retries = srv.url, "good", 0
-        window.input_page.output_dir.setText(str(tmp_path))
-        _load_small(window, app)
-        window.rails_page.confirm_rails()
-        _wait_for_tasks(app)
-        page.refresh_models()
-        for mid in ("model2", "model3"):
-            page.model_checks[mid].setChecked(False)
-        page.schedule(datetime.now() + timedelta(hours=1))
-        assert page._task is None                                          # henüz başlamadı
-        page._scheduled_at = datetime.now() - timedelta(seconds=1)         # zaman geldi
-        page._schedule_tick()
-        assert page._scheduled_at is None and page._task is not None
-        _wait_for_tasks(app)
-        assert (tmp_path / "model1.json").exists()
-        assert "Zamanlanan an geldi" in page.log_view.toPlainText()
-        page.schedule(datetime.now() + timedelta(hours=1))
-        page.start()                                                       # elle başlatma zamanlamayı kaldırır
-        _wait_for_tasks(app)
+    calls = []
+    monkeypatch.setattr(page, "start", lambda restart=False: calls.append(restart) or True)
+    page.schedule(datetime.now() + timedelta(hours=1))
+    page._schedule_tick()
+    assert calls == []                                                     # henüz zamanı gelmedi
+    page._scheduled_at = datetime.now() - timedelta(seconds=1)             # zaman geldi
+    page._schedule_tick()
+    assert calls == [False] and page._scheduled_at is None
+    assert "Zamanlanan an geldi" in page.log_view.toPlainText()
+    monkeypatch.undo()
+    page.schedule(datetime.now() + timedelta(hours=1))
+    assert not page.start()                                                # hazır değil ama zamanlama kalkar
     assert page._scheduled_at is None and "Elle başlatıldı" in page.log_view.toPlainText()
