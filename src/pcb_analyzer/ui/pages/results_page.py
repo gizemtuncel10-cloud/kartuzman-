@@ -99,9 +99,11 @@ class ResultsPage(QWidget):
         self.open_folder = QPushButton("Çıktı klasörünü aç")
         self.export_button = theme.mark(QPushButton("Dışa aktar…"))
         self.export_button.setToolTip("Dosyalar: " + ", ".join(OUTPUT_FILES) + ". Ham cevaplar kopyalanmaz.")
-        self.clear_cache.clicked.connect(self.clear_run_cache)
-        self.open_folder.clicked.connect(self.open_output_folder)
-        self.export_button.clicked.connect(self.export)
+        # Qt düğmesinin clicked(checked) değeri parametre sanılmasın (kullanıcı bildirimi, 2026-11-27: "Dışa aktar…"
+        # 'bool' yolu hatası verdi; aynı nedenle "Çalışma kayıtlarını sil" onay sormadan siliyordu).
+        self.clear_cache.clicked.connect(lambda: self.clear_run_cache())
+        self.open_folder.clicked.connect(lambda: self.open_output_folder())
+        self.export_button.clicked.connect(lambda: self.export())
         buttons.addWidget(self.action_status, 1)
         buttons.addWidget(self.clear_cache)
         buttons.addWidget(self.open_folder)

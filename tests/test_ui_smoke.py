@@ -694,3 +694,40 @@ def test_run_page_refuses_unwritable_output_dir(window, app, tmp_path):
     assert "Çıktı klasörüne yazılamıyor" in page.log_view.toPlainText()
     assert "yazılamıyor" in page.stage_label.text()
     assert not bad.exists()
+
+
+def test_buttons_do_not_pass_clicked_value_as_argument():
+    """Qt'nin clicked(checked) değeri parametreli bir metoda doğrudan bağlanınca yol ya da onay sanılıyordu
+    (kullanıcı bildirimi, 2026-11-27: "Dışa aktar…" → 'bool' yolu hatası; "Çalışma kayıtlarını sil" onay sormadan
+    siliyordu; önceden "Sor" düğmesi). Parametreli metotlar lambda ile bağlanmalı."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "src" / "pcb_analyzer" / "ui"
+    bad = []
+    for f in root.rglob("*.py"):
+        s = f.read_text(encoding="utf-8")
+        defs = {m.group(1): (m.group(2) or "") for m in re.finditer(r"def (\w+)\(self(?:, *([^)]*))?\)", s)}
+        for m in re.finditer(r"\.(clicked|triggered)\.connect\(self\.(\w+)\)", s):
+            if defs.get(m.group(2), "").strip():
+                bad.append(f"{f.name}: {m.group(2)}")
+    assert not bad, bad
+
+
+def test_results_buttons_export_and_confirm(window, app, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+    page = window.results_page
+    src = tmp_path / "cikti"
+    (src / ".pcb_run" / "abc").mkdir(parents=True)
+    (src / ".pcb_run" / "abc" / "x.json").write_text("{}", encoding="utf-8")
+    (src / "model1.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(page, "out_dir", lambda: src)
+    for b in (page.clear_cache, page.export_button):
+        b.setEnabled(True)
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: (asked.append(a[1]), QMessageBox.No)[1]))
+    page.clear_cache.click()
+    assert asked and (src / ".pcb_run" / "abc" / "x.json").exists()      # onay soruldu, "Hayır" → silinmedi
+    target = tmp_path / "hedef"
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: str(target)))
+    page.export_button.click()
+    assert (target / "model1.json").exists() and "dışa aktarıldı" in page.action_status.text()
