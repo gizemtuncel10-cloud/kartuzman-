@@ -13,3 +13,6 @@ netlist.json
 /output/
 *.secret
 test-report.xml
+
+# İndirilen derleme (.exe release sayfasında)
+/exe/
