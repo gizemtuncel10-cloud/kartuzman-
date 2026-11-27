@@ -97,7 +97,7 @@ Diğer sekmeler:
 
 ![Girdi](screenshots/2_girdi.png)
 
-1. Netlist dosyasını, datasheet klasörünü ve çıktı klasörünü `Seç…` ile seçin. Çıktı klasörü boş bırakılırsa `~/pcb_analyzer_cikti/<kart adı>` kullanılır.
+1. Netlist dosyasını, datasheet klasörünü ve çıktı klasörünü `Seç…` ile seçin. Çıktı klasörü boş bırakılırsa `~/pcb_analyzer_cikti/<kart adı>` kullanılır. Seçilen klasöre yazılıp yazılamadığı hemen denenir; yazılamıyorsa (ör. Windows 'Denetimli klasör erişimi' Masaüstü/Belgeler'i koruyorsa) durum satırında nedeni yazar ve analiz başlamaz. Çözüm: Windows Güvenliği → Virüs ve tehdit koruması → Fidye yazılımı koruması → 'Denetimli klasör erişimi aracılığıyla bir uygulamaya izin ver' bölümünden programı ekleyin ya da başka bir klasör seçin.
 2. **Yükle ve kontrol et** düğmesine basın. Yükleme arka planda yapılır. Özet kutusunda şunlar görünür:
    - bileşen sayısı, DNP sayısı, net sayısı
    - eşleşen ve eşleşmeyen datasheet sayısı

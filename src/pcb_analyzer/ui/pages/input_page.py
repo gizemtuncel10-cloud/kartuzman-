@@ -294,6 +294,16 @@ class InputPage(QWidget):
         if path:
             self.output_dir.setText(path)
             self._remember_paths()
+            self.check_output_dir()
+
+    def check_output_dir(self) -> str | None:
+        """Seçilen çıktı klasörüne yazılabildiğini dener; yazılamıyorsa durum satırında Türkçe açıklama gösterir."""
+        from ...outdir import check_writable
+        path = self.output_dir.text().strip()
+        problem = check_writable(path) if path else None
+        if problem:
+            self.load_status.setText(problem)
+        return problem
 
     def _remember_paths(self) -> None:
         self.config.last_netlist_path = self.netlist_path.text().strip()

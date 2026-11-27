@@ -672,3 +672,25 @@ def test_run_page_scheduled_start(window, app, monkeypatch):
     page.schedule(datetime.now() + timedelta(hours=1))
     assert not page.start()                                                # hazır değil ama zamanlama kalkar
     assert page._scheduled_at is None and "Elle başlatıldı" in page.log_view.toPlainText()
+
+
+def test_run_page_refuses_unwritable_output_dir(window, app, tmp_path):
+    """Kullanıcı bildirimi (2026-11-27): Masaüstü seçilince hiçbir dosya oluşmadı. Yazılamayan klasörde analiz
+    başlamaz, neden günlükte ve Girdi ekranında Türkçe yazılır."""
+    blocker = tmp_path / "dosya.txt"
+    blocker.write_text("x", encoding="utf-8")
+    bad = blocker / "cikti"                     # bir dosyanın altında klasör oluşturulamaz
+    for m in window.config.models:
+        m.api_url, m.model_name, m.max_retries = "http://127.0.0.1:9/v1", "good", 0
+    window.input_page.output_dir.setText(str(bad))
+    assert "Çıktı klasörüne yazılamıyor" in (window.input_page.check_output_dir() or "")
+    assert "yazılamıyor" in window.input_page.load_status.text()
+    _load_small(window, app)
+    window.rails_page.confirm_rails()
+    _wait_for_tasks(app)
+    page = window.run_page
+    page.refresh_models()
+    assert not page.start()
+    assert "Çıktı klasörüne yazılamıyor" in page.log_view.toPlainText()
+    assert "yazılamıyor" in page.stage_label.text()
+    assert not bad.exists()

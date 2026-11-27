@@ -283,6 +283,12 @@ class RunPage(QWidget):
             return False
         s = self.state
         out_dir = default_output_dir(self.config, s.board.netlist.board.get("name"))
+        from ...outdir import check_writable
+        problem = check_writable(out_dir)
+        if problem:
+            self._log(problem)
+            self.stage_label.setText("Başlamadı: çıktı klasörüne yazılamıyor (ayrıntı günlükte).")
+            return False
         run = ProductionRun(s.board, s.verified_rails, s.blocks, s.discrepancies, self.config,
                             self.selected_models(), out_dir, lambda m: make_client(m, self.config))
         if restart:
@@ -467,8 +473,9 @@ class RunPage(QWidget):
 
     def _on_failed(self, message: str) -> None:
         self._finish_common()
+        from ...outdir import explain_write_error
         self.stage_label.setText("Hata ile durdu.")
-        self._log(f"HATA: {message}")
+        self._log(f"HATA: {explain_write_error(message)}")
 
     # --- yardımcılar ---
     def _fill_tokens(self) -> None:
