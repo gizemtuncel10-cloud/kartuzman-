@@ -731,3 +731,43 @@ def test_results_buttons_export_and_confirm(window, app, tmp_path, monkeypatch):
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: str(target)))
     page.export_button.click()
     assert (target / "model1.json").exists() and "dışa aktarıldı" in page.action_status.text()
+
+
+def test_discrepancy_detail_and_row_cap(window, app):
+    """Uzun uyumsuzluk açıklamaları (kullanıcı bildirimi, 2026-11-29): her uyumsuzluk tek satır,
+    seçilen satırın bütün metni ayrıntı kutusunda."""
+    from PySide6.QtWidgets import QTableWidgetItem
+    page = window.blocks_page
+    _load_small(window, app)
+    window.rails_page.confirm_rails()
+    _wait_for_tasks(app)
+    long_text = "Uzun açıklama " * 200
+    page.disc_table.setItem(0, 5, QTableWidgetItem(long_text))
+    page._fit_disc_rows()
+    one_line = page.disc_table.fontMetrics().lineSpacing() + 12
+    assert all(page.disc_table.rowHeight(r) == one_line for r in range(page.disc_table.rowCount()))
+    page.disc_table.setCurrentCell(0, 0)
+    text = page.disc_detail.toPlainText()
+    assert "D001" in text and long_text.strip()[:200] in text and "Netlist'te" in text
+
+
+def test_wheel_does_not_change_combos_or_spins(window, app):
+    """Kullanıcı isteği (2026-11-29): tekerlek kutuların değerini değiştirmez; tıklayıp seçmek değiştirir."""
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QComboBox, QSpinBox
+    combo = QComboBox(window)
+    combo.addItems(["a", "b", "c"])
+    spin = QSpinBox(window)
+    spin.setValue(5)
+    for w in (combo, spin, window.run_page.schedule_time):
+        before = w.currentIndex() if isinstance(w, QComboBox) else w.text()
+        ev = QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(0, -120), Qt.NoButton,
+                         Qt.NoModifier, Qt.NoScrollPhase, False)
+        app.sendEvent(w, ev)
+        after = w.currentIndex() if isinstance(w, QComboBox) else w.text()
+        assert before == after
+    combo.setCurrentIndex(2)          # tıklayıp seçmek (programla) çalışır
+    assert combo.currentText() == "c"
+    assert window.run_page.schedule_time.time().toString("HH:mm") == "00:00"
+    assert window.run_page.schedule_mode.currentData() == "after"

@@ -129,7 +129,7 @@ def board_a():
         "dc": {"EN_BUCK": 4.0},
         "regulator": {"U1": 3.318},
         "control": {"U1.3": "HIGH", "U2.12": "LOW", "U2.3": "HIGH", "U3.7": "LOW"},
-        "types": {"F1": "Fuse", "D1": "Diode", "Y1": "Crystal", "J1": "Connector", "C6": "Capacitor"},
+        "types": {"F1": "Fuse", "D1": "TVS-Diode", "Y1": "Crystal", "J1": "Connector", "C6": "Capacitor"},
         "no_disc_kinds_on": {"U2": ["supply_pin_not_on_rail"]},   # VDDA ferritten sonra: gerçek sorun değil
     }
     return b.build(), sheets, expect

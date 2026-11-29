@@ -28,7 +28,8 @@ from .text import fold, norm_token, refdes_prefix
 UNKNOWN = "Unknown"
 TYPE_VOCABULARY = [
     # Pasif / ayrık
-    "Resistor", "Capacitor", "Inductor", "FerriteBead", "Diode", "Transformer", "Crystal", "Fuse",
+    "Resistor", "Capacitor", "Inductor", "FerriteBead", "Diode", "Zener-Diode", "Schottky-Diode", "TVS-Diode",
+    "Transformer", "Crystal", "Fuse",
     "Transistor", "Relay", "LED", "Switch", "Potentiometer", "Varistor", "Thermistor", "Battery", "Buzzer",
     "Optocoupler", "Resistor-Array", "TestPoint", "Connector", "Mechanical",
     # Entegre
@@ -49,7 +50,11 @@ TYPE_SYNONYMS = {
                   "capacitors", "elko"],
     "Inductor": ["bobin", "endüktans", "indüktör", "ind", "l"],
     "FerriteBead": ["ferrit", "ferrite", "fb", "boncuk"],
-    "Diode": ["diyot", "diot", "tvs", "zener", "d"],
+    "Diode": ["diyot", "diot", "d", "rectifier", "doğrultucu diyot"],
+    # Diyot türleri ayrı (kullanıcı isteği, 2026-11-29): yazılınca "Diode"a çevrilip bilgi kaybolmasın.
+    "Zener-Diode": ["zener", "zener diyot", "zener diyodu", "zd"],
+    "Schottky-Diode": ["schottky", "schottky diyot", "schottky diyodu", "şotki"],
+    "TVS-Diode": ["tvs", "tvs diyot", "tvs diyodu", "transil"],
     "Transformer": ["trafo", "transformatör"],
     "Crystal": ["kristal", "xtal", "rezonatör"],
     "Fuse": ["sigorta"],
@@ -115,7 +120,9 @@ def canonical_type(text: str | None) -> str | None:
             continue
         hit = _VOCAB.get(key) or _SYNONYMS.get(key)
         if hit and hit not in _SCAN_SKIP:
-            found = hit
+            # "Schottky Barrier Diode": sondaki genel "Diode" önceki özel diyot türünü silmesin.
+            if not (hit == "Diode" and found in DIODE_TYPES):
+                found = hit
     return found or whole
 
 
@@ -125,7 +132,10 @@ DESCRIPTION_RULES = {
     "Resistor": (("RES", "RESISTOR", "RESISTANCE"), "passive"),
     "Inductor": (("IND", "INDUCTOR", "CHOKE"), "passive"),
     "FerriteBead": (("FERRITE", "BEAD"), "passive"),
-    "Diode": (("DIODE", "TVS", "ZENER", "SCHOTTKY", "RECTIFIER"), "passive"),
+    "Diode": (("DIODE", "RECTIFIER"), "passive"),
+    "Zener-Diode": (("ZENER",), "passive"),
+    "Schottky-Diode": (("SCHOTTKY",), "passive"),
+    "TVS-Diode": (("TVS",), "passive"),
     "LED": (("LED",), "discrete"),
     "Crystal": (("XTAL", "CRYSTAL"), "discrete"),
     "Fuse": (("FUSE", "POLYFUSE"), "discrete"),
@@ -142,9 +152,24 @@ _IC_WORDS = {"IC", "DRIVER", "CONTROLLER", "REGULATOR", "LDO", "CONVERTER", "AMP
              "ISOLATOR", "OPTOCOUPLER", "MODULE", "ARRAY", "NETWORK"}
 # Refdes öneki -> beklenen tür (kural ile önek aynı türü gösteriyorsa öneri kesindir).
 _PREFIX_TYPES = {"C": "Capacitor", "R": "Resistor", "L": "Inductor", "IND": "Inductor", "FB": "FerriteBead",
-                 "D": "Diode", "ZD": "Diode", "T": "TestPoint",
+                 "D": "Diode", "ZD": "Zener-Diode", "T": "TestPoint",
                  "LED": "LED", "Y": "Crystal", "X": "Crystal", "F": "Fuse", "RLY": "Relay", "Q": "Transistor",
                  "J": "Connector", "P": "Connector", "CN": "Connector", "K": "Connector", "KN": "Connector", "TP": "TestPoint"}
+
+
+DIODE_TYPES = {"Diode", "Zener-Diode", "Schottky-Diode", "TVS-Diode"}
+
+
+def _same_family(prefix_type: str | None, type_name: str) -> bool:
+    """Refdes öneki türle uyuşuyor mu? D öneki bütün diyot türleriyle uyuşur (D + ZENER = Zener-Diode);
+    ZD öneki yalnız zener ve genel diyotla."""
+    if prefix_type is None:
+        return False
+    if prefix_type == type_name:
+        return True
+    if prefix_type == "Diode":
+        return type_name in DIODE_TYPES
+    return prefix_type == "Zener-Diode" and type_name == "Diode"
 
 
 @dataclass(frozen=True)
@@ -162,12 +187,18 @@ def description_rule(comp) -> RuleMatch | None:
         return None
     hits = {(_RULE_WORDS[w], w) for w in words if w in _RULE_WORDS}
     types = {t for t, _w in hits}
+    if len(types) > 1 and types <= DIODE_TYPES:
+        # "DIODE ZENER 5V1": genel "Diode" ile tek bir özel diyot türü birlikteyse özel tür geçerlidir.
+        specific = types - {"Diode"}
+        if len(specific) == 1:
+            types = specific
+            hits = {h for h in hits if h[0] in specific}
     if len(types) != 1:
         return None
     (type_name,) = types
     word = next(w for t, w in sorted(hits))
     return RuleMatch(type_name, DESCRIPTION_RULES[type_name][1], word,
-                     _PREFIX_TYPES.get(refdes_prefix(comp.refdes)) == type_name)
+                     _same_family(_PREFIX_TYPES.get(refdes_prefix(comp.refdes)), type_name))
 
 
 def _rule_inference(comp, rule: RuleMatch, extra: str | None = None) -> "TypeInference":
@@ -244,6 +275,8 @@ def type_conflicts(board: LoadedBoard) -> dict[str, "TypeInference"]:
             continue
         if rule.type in (comp.type, canonical_type(comp.type)):
             continue
+        if rule.type in DIODE_TYPES and canonical_type(comp.type) in DIODE_TYPES:
+            continue      # netlist "Diode", açıklama "ZENER": çelişki değil, aynı aile
         out[refdes] = _rule_inference(comp, rule, f"netlist türü '{comp.type}' açıklamayla çelişiyor")
     return out
 

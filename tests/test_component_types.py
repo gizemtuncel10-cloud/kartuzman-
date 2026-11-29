@@ -71,7 +71,7 @@ def test_apply_inferred_types_validates_and_reclassifies():
     assert results[("R5", True)].type == "Resistor"
     assert board.netlist.components["R5"].type_source == "model"
     d1 = results[("D1", True)]
-    assert (d1.type, d1.model_type, d1.category) == ("Diode", "TVS Diode", "passive")   # listedeki ada çevrilir
+    assert (d1.type, d1.model_type, d1.category) == ("TVS-Diode", "TVS Diode", "passive")   # listedeki ada çevrilir (2026-11-29: TVS ayrı tür)
     assert board.category("D1") == PASSIVE
     assert results[("Y1", False)].note == "model emin değil"
     assert results[("U99", False)].note == "istenmeyen veya tekrarlanan parça"
@@ -249,3 +249,36 @@ def test_compound_type_names_classified_by_words(typ, expected):
     comp = N(refdes="D7", type=typ, description=None, mpn=None, category_hint=None, populated=True,
              pins=[N(pin="1", net="A"), N(pin="2", net="B")])
     assert classify_component(comp, Patterns(), False).category == expected
+
+
+def test_zener_schottky_tvs_are_own_types():
+    """Kullanıcı isteği (2026-11-29): Zener, Schottky ve TVS diyot ayrı tür; yazılınca "Diode"a çevrilmez,
+    pasif sayılır, açıklama kuralı ve önekle önerilir; netlist "Diode" ile açıklamadaki "ZENER" çelişki değildir."""
+    from pcb_analyzer.component_types import TYPE_VOCABULARY, canonical_type, description_rule, normalize_user_type
+    from pcb_analyzer.netlist.classify import classify_component
+    from pcb_analyzer.netlist.loader import Component
+    for t in ("Zener-Diode", "Schottky-Diode", "TVS-Diode"):
+        assert t in TYPE_VOCABULARY
+        assert classify_component(Component(refdes="U9", type=t), Patterns(), False).category == PASSIVE
+    assert normalize_user_type("zener diyot") == "Zener-Diode"
+    assert normalize_user_type("Zener Diode") == "Zener-Diode" and canonical_type("TVS Diode") == "TVS-Diode"
+    assert canonical_type("Schottky Barrier Diode") == "Schottky-Diode"
+    assert normalize_user_type("diyot") == "Diode"
+    r = description_rule(_comp("D7", "DIODE ZENER 5V1 SOD-323"))
+    assert r.type == "Zener-Diode" and r.prefix_agrees
+    r = description_rule(_comp("ZD3", "ZENER 3V3"))
+    assert r.type == "Zener-Diode" and r.prefix_agrees
+    assert description_rule(_comp("D2", "TVS 24V")).type == "TVS-Diode"
+    assert description_rule(_comp("D1", "RECTIFIER DIODE")).type == "Diode"
+
+
+def test_netlist_diode_with_zener_description_is_not_a_conflict():
+    from pcb_analyzer.component_types import type_conflicts
+
+    def mutate(nl):
+        for c in nl["components"]:
+            if c["refdes"].startswith("D"):
+                c["type"], c["description"] = "Diode", "DIODE ZENER 5V1"
+                return
+    board = board_with(mutate)
+    assert not any(r.startswith("D") for r in type_conflicts(board))

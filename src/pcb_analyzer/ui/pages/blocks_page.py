@@ -71,14 +71,28 @@ class BlocksPage(QWidget):
         self.disc_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.disc_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.disc_table.verticalHeader().setVisible(False)
-        self.disc_table.setWordWrap(True)
+        self.disc_table.setWordWrap(False)
+        self.disc_table.setTextElideMode(Qt.ElideRight)
+        # Uzun açıklamalar (kullanıcı bildirimi, 2026-11-29: dar panelde açıklama sütunları ekran dışına
+        # itiliyor, satırlar çok uzuyordu): her uyumsuzluk tek satır, uzun metin "…" ile kısalır (sütun
+        # genişliği elle değiştirilebilir); seçilen satırın bütün metni alttaki ayrıntı kutusunda okunur.
         header = self.disc_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeToContents)
-        for col in (5, 6):
-            header.setSectionResizeMode(col, QHeaderView.Stretch)
+        for col, width in ((4, 110), (5, 260), (6, 260)):
+            header.setSectionResizeMode(col, QHeaderView.Interactive)
+            self.disc_table.setColumnWidth(col, width)
+        header.setStretchLastSection(True)
+        self.disc_table.currentCellChanged.connect(lambda row, *_: self._show_disc_detail(row))
+        self.disc_detail = QTextBrowser()
+        self.disc_detail.setPlaceholderText("Bir uyumsuzluk satırı seçin; bütün açıklama burada görünür.")
+        disc_split = QSplitter(Qt.Vertical)
+        disc_split.addWidget(self.disc_table)
+        disc_split.addWidget(self.disc_detail)
+        disc_split.setStretchFactor(0, 3)
+        disc_split.setStretchFactor(1, 1)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.tree, "Bloklar")
-        self.tabs.addTab(self.disc_table, "Uyumsuzluklar")
+        self.tabs.addTab(disc_split, "Uyumsuzluklar")
         splitter.addWidget(self.tabs)
 
         side = QWidget()
@@ -401,6 +415,7 @@ class BlocksPage(QWidget):
             self._auto = None
             self.state.discrepancies = None
             self.disc_table.setRowCount(0)
+            self.disc_detail.clear()
             self.tabs.setTabText(1, "Uyumsuzluklar")
             self.block_count.setText("-")
             self.largest_block.setText("-")
@@ -448,6 +463,25 @@ class BlocksPage(QWidget):
         self.show_discrepancies(found)
         self._update_edit_buttons()
 
+    def _fit_disc_rows(self) -> None:
+        """Her uyumsuzluk tek satır (metin "…" ile kısalır; tamamı ayrıntı kutusunda)."""
+        table = self.disc_table
+        height = table.fontMetrics().lineSpacing() + 12
+        for row in range(table.rowCount()):
+            table.setRowHeight(row, height)
+
+    def _show_disc_detail(self, row: int) -> None:
+        import html
+        table = self.disc_table
+        if row < 0 or row >= table.rowCount() or table.item(row, 0) is None:
+            self.disc_detail.clear()
+            return
+        val = [table.item(row, c).text() if table.item(row, c) else "" for c in range(len(DISC_COLUMNS))]
+        esc = [html.escape(v) for v in val]
+        self.disc_detail.setHtml(
+            f"<b>{esc[0]}</b> · {esc[1]} · <b>{esc[2]}</b> · {esc[3]}<br><b>Pinler:</b> {esc[4]}"
+            f"<p><b>Datasheet diyor:</b><br>{esc[5]}</p><p><b>Netlist'te:</b><br>{esc[6]}</p>")
+
     def show_discrepancies(self, found: list) -> None:
         self.disc_table.setSortingEnabled(False)
         self.disc_table.setRowCount(len(found))
@@ -458,7 +492,8 @@ class BlocksPage(QWidget):
                 item = QTableWidgetItem(value)
                 item.setToolTip(value)
                 self.disc_table.setItem(row, col, item)
-        self.disc_table.resizeRowsToContents()
+        self._fit_disc_rows()
+        self.disc_detail.clear()
         self.disc_table.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)  # D001'den başlasın
         self.disc_table.setSortingEnabled(True)
         self.tabs.setTabText(1, f"Uyumsuzluklar ({len(found)})")

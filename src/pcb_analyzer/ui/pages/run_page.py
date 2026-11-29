@@ -130,7 +130,7 @@ class RunPage(QWidget):
         self.schedule_mode.addItem("saatinde", "at")
         self.schedule_time = QTimeEdit()
         self.schedule_time.setDisplayFormat("HH:mm")
-        self.schedule_time.setTime(QTime(3, 0))
+        self.schedule_time.setTime(QTime(0, 0))      # kullanıcı isteği (2026-11-29): varsayılan "süre sonra" 00:00
         self.schedule_mode.currentIndexChanged.connect(self._schedule_mode_changed)
         self.schedule_button = QPushButton("Zamanla")
         self.schedule_button.setToolTip("'Başlat / devam et' seçilen süre sonra ya da saatte kendiliğinden çalışır. "

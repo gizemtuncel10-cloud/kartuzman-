@@ -43,6 +43,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{APP_TITLE} {__version__}")
         self.resize(1280, 820)
         theme.apply_theme()
+        from PySide6.QtWidgets import QApplication
+        from . import wheel_guard
+        wheel_guard.install(QApplication.instance())   # tekerlek kutuları değiştirmesin (2026-11-29)
         self.setWindowIcon(theme.app_icon())
 
         self.settings_page = SettingsPage(config)
