@@ -113,6 +113,9 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
     rail_map = {r["net"]: r for r in rails}
     analysis = code_analysis(board, [r for r in nl.components if nl.components[r].populated], rail_map)
     dc = analysis_for(board, rail_map)
+    from ..pin_text_check import direct_parts, pin_neighbourhood, warning_text, wrong_mentions
+    rail_nets = set(rail_map)
+    board_refdes = set(nl.components)
     components = []
     for refdes in sorted(nl.components, key=natural_key):
         comp = nl.components[refdes]
@@ -149,6 +152,16 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
                 "check_status": chk["status"] if chk else None,
                 "check_note": chk.get("note") if chk else None,
             })
+            texts = [t for t in ((mp or {}).get("effective_function"), (chk or {}).get("expected"),
+                                 (chk or {}).get("note")) if t]
+            if texts and comp.populated:
+                # Kod kontrolü (2026-11-29): modelin pin metninde andığı parça bu pinin bağlantısında mı?
+                near = pin_neighbourhood(board, refdes, p.pin, rail_nets)
+                bad = []
+                for t in texts:
+                    bad += [r for r in wrong_mentions(t, near, board_refdes) if r not in bad]
+                if bad:
+                    pins[-1]["code_warning"] = warning_text(bad, near[0], direct_parts(board, near[0], refdes))
         components.append({
             "refdes": refdes, "block_id": block_of.get(refdes),
             "category": board.category(refdes), "category_source": "user" if comp.category_user else "code",
@@ -297,6 +310,9 @@ def build_uncertainties(board: LoadedBoard, blocks: list[dict], components: list
             add("value_from_mpn", [c["refdes"]], f"{c['refdes']} değeri ({c['value']}) parça numarasından çıkarıldı, doğrulanmadı.")
         if c["confidence"] == "low":
             add("low_confidence_component", [c["refdes"]], f"{c['refdes']} yorumu düşük güvenli.")
+        for p in c["pins"]:
+            if p.get("code_warning"):
+                add("pin_text_refdes", [f"{c['refdes']}.{p['pin']}"], f"{c['refdes']}.{p['pin']}: {p['code_warning']}")
     for b in blocks:
         if b.get("repaired"):
             add("repaired_block", [b["block_id"]],

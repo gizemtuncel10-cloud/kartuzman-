@@ -405,7 +405,23 @@ class ProductionRun:
             board_refdes=self._board_refdes,
             board_nets=self._board_nets,
             datasheet_ics={r for r in block.components if self._pin_checks_possible(r)},
+            pin_near=self._pin_near(block),
         )
+
+    def _pin_near(self, block) -> dict:
+        """Pin açıklamalarındaki refdes kontrolü için: bloktaki entegre/ayrık/konnektörlerin ray dışı pinleri."""
+        from ..netlist.classify import PASSIVE
+        from ..pin_text_check import direct_parts, pin_neighbourhood
+        out = {}
+        comps = self.board.netlist.components
+        for r in block.components:
+            if self.board.category(r) == PASSIVE:
+                continue
+            for p in comps[r].pins:
+                near = pin_neighbourhood(self.board, r, p.pin, self.rail_nets)
+                if near:
+                    out[f"{r}.{p.pin}"] = (near[0], near[1], direct_parts(self.board, near[0], r))
+        return out
 
     def restrict_models(self, model_ids: list[str]) -> None:
         """Bitenlerle bitir: skorlama ve birleştirme yalnız bu modellerle yapılır (kayıt klasörü aynı kalır)."""

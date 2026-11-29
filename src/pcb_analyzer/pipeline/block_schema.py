@@ -204,6 +204,8 @@ class BlockContext:
     board_refdes: set[str] = field(default_factory=set)
     datasheet_ics: set[str] = field(default_factory=set)   # pin değerlendirmesi beklenen entegreler
     board_nets: set[str] = field(default_factory=set)
+    # "REF.PIN" -> (net, izin verilen refdes'ler, net'teki diğer parçalar); raydaki pinler yok (pin_text_check)
+    pin_near: dict[str, tuple[str, set[str], list[str]]] = field(default_factory=dict)
 
 
 def _known_ref(ref: str, ctx: BlockContext) -> bool:
@@ -215,6 +217,24 @@ def _known_ref(ref: str, ctx: BlockContext) -> bool:
 def _pin_ref_ok(p: str, ref: str, pins: set[str], ctx: BlockContext) -> bool:
     split = split_pin_ref(p, ctx.board_refdes)
     return bool(split) and (split[0] != ref or split[1] in pins)
+
+
+def _pin_text_errors(where: str, ref: str, pin: str, texts, ctx: BlockContext) -> list[str]:
+    """Pin açıklamasında geçen refdes o pinin bağlantısında olmalı (kullanıcı bildirimi, 2026-11-29: U4102 çekme
+    direnci açıklamada "R4102" yazıldı, kartta başka bir R4102 vardı)."""
+    from ..pin_text_check import mentioned_refdes
+    near = ctx.pin_near.get(f"{ref}.{pin}")
+    if near is None:
+        return []
+    bad = []
+    for t in texts:
+        bad += [r for r in mentioned_refdes(t, ctx.board_refdes) if r not in near[1] and r not in bad]
+    if not bad:
+        return []
+    parts = ", ".join(near[2][:8]) or "no other parts"
+    return [f"{where}: {ref}.{pin} text mentions {', '.join(bad)}, which is not connected to this pin "
+            f"(net {near[0]}: {parts}). Copy refdes exactly as given in the board connection; never change a "
+            f"prefix (e.g. a resistor named U4102 stays U4102)."]
 
 
 def check_block_response(resp: dict, ctx: BlockContext) -> list[str]:
@@ -254,6 +274,7 @@ def check_block_response(resp: dict, ctx: BlockContext) -> list[str]:
         did = p.get("discrepancy_id")
         if did and did not in ids:
             errors.append(f"pin_functions: unknown discrepancy_id '{did}'")
+        errors += _pin_text_errors("pin_functions", ref, pin, [p["effective_function"]], ctx)
         covered.add(f"{ref}.{pin}")
     needed = sorted({pin for pins in ctx.discrepancies.values() for pin in pins} - covered)
     if needed:
@@ -283,6 +304,9 @@ def _component_detail_errors(c: dict, ctx: BlockContext) -> list[str]:
     for chk in c.get("pin_checks", []):
         if str(chk["pin"]) not in pins:
             errors.append(f"components/{ref}/pin_checks: {ref} has no pin '{chk['pin']}'")
+        else:
+            errors += _pin_text_errors(f"components/{ref}/pin_checks", ref, str(chk["pin"]),
+                                       [chk.get("expected"), chk.get("note")], ctx)
     for lim in c.get("operating_limits", []):
         for p in lim.get("pins", []):
             if not _pin_ref_ok(p, ref, pins, ctx):

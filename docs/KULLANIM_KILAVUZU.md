@@ -397,3 +397,6 @@ Sahte sunucunun model adına göre davranışları:
 | Bir blok sürekli başarısız | Skor logundaki üretim hatalarına bakın. Maksimum çıktı token'ını artırın veya blok sınırlarını küçültün, sonra **Başlat / devam et** |
 | Her şey tek blokta toplanıyor | Ground/besleme net'leri onaylanmamış olabilir. Ray onayına dönün |
 | Çok sayıda "Datasheet'i olmayan entegre" | Dosya adının ve MPN alanının netlist'teki `manufacturer_pn` ile eşleştiğini kontrol edin |
+
+### Pin açıklamalarında `code_warning`
+Model bir pinin açıklamasında (`effective_function`, `check_note`, `expected_connection`) o pine bağlı olmayan bir parçayı anarsa (ör. çekme direnci U4102 iken "R4102" yazması), kod bunu yakalar: üretimde model düzeltmeye çağrılır; yine de kalırsa pinde `code_warning` alanı ve `uncertainties` listesinde `pin_text_refdes` kaydı çıkar. Doğru bağlantı her zaman `board_connection` alanındadır (koddan gelir). Önceki analizleri güncellemek için aynı çıktı klasörüyle "Başlat / devam et" demek yeterlidir; bloklar kayıttan alınır, JSON yeniden yazılırken uyarılar eklenir.
