@@ -86,7 +86,7 @@ def test_review_summary_and_parse():
     assert valid[0].edit["source"] == "model" and valid[1].edit == {"op": "move", "refdes": "R7", "to": None,
                                                                      "new_name": "Giriş", "source": "model"}
     notes = [s.note for s in review.suggestions if not s.valid]
-    assert "U999 kartta/blokta yok" in notes and "geçersiz blok: B99" in notes and "bilinmeyen işlem: split" in notes
+    assert "kartta/blokta yok: U999" in notes and "geçersiz blok: B99" in notes and "bilinmeyen işlem: split" in notes
 
 
 def test_review_runs_against_model():
@@ -172,3 +172,30 @@ def test_review_reasoning_models_and_alternate_keys():
         calls.clear()
         review = run_block_review(board, result, client("alt"))
         assert review.suggestions[0].valid and len(calls) == 2
+
+
+def test_move_suggestion_with_several_parts():
+    """Kullanıcı bildirimi (2026-11-30): model bir taşıma önerisinde birden çok parça yazdı ("TR180, TR181, …");
+    metin tek refdes sanılıp bütün öneriler "kartta/blokta yok" diye geçersiz sayılıyordu."""
+    board, rails, result = small()
+    ids = [b.block_id for b in result.blocks]
+    target = bid_of(result, "U3")
+    others = [r for r in sorted(result.block_of) if result.block_of[r] != target][:3]
+    assert len(others) == 3
+    response = {"suggestions": [
+        {"op": "move", "refdes": ", ".join(others + ["X999"]), "to": target, "confidence": "high"},
+        {"op": "move", "refdes": others, "to": "new", "new_name": "Yeni grup"},
+        {"op": "move", "refdes": "X1, X2", "to": target}]}
+    review = parse_review(response, board, result)
+    s1, s2, s3 = review.suggestions
+    assert s1.valid and s1.edit["refdes"] == others and "X999" in s1.note
+    assert s2.valid and s2.edit["to"] is None and s2.edit["refdes"] == others
+    assert not s3.valid and "X1, X2" in s3.note
+    new, applied, rejected = apply_block_edits(board, rails, result, [s1.edit])
+    assert applied and not rejected
+    assert_partition(board, new)
+    blk = {r: b for b in new.blocks for r in b.components}
+    assert all(blk[r] is blk["U3"] for r in others)
+    new2, applied2, _ = apply_block_edits(board, rails, result, [s2.edit])
+    blk2 = {r: b for b in new2.blocks for r in b.components}
+    assert applied2 and blk2[others[0]].name == "Yeni grup" and set(others) <= set(blk2[others[0]].components)

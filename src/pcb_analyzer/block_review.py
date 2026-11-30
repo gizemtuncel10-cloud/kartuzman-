@@ -41,7 +41,8 @@ RESPONSE_TEMPLATE = {
     "broken_context": [{"blocks": ["B03", "B04"], "nets": ["<net>"], "note": "<what is split and why it matters>"}],
     "suggestions": [
         {"op": "merge", "blocks": ["B03", "B04"], "reason": "<why>", "confidence": "low|medium|high"},
-        {"op": "move", "refdes": "<refdes>", "to": "<block id or 'new'>", "new_name": "<only for 'new'>",
+        {"op": "move", "refdes": ["<refdes>", "<refdes>"], "to": "<block id or 'new'>",
+         "new_name": "<only for 'new'>",
          "reason": "<why>", "confidence": "low|medium|high"},
         {"op": "rename", "block": "B02", "name": "<short Turkish functional name>", "reason": "<why>",
          "confidence": "low|medium|high"},
@@ -134,20 +135,35 @@ def parse_review(response: dict, board: LoadedBoard, result: BlockResult) -> Blo
             else:
                 edit = {"op": "merge", "anchors": [anchor_of(result, x) for x in dict.fromkeys(bl)]}
         elif op == "move":
-            r, to = s.get("refdes"), s.get("to")
-            text = f"Taşı: {r} → {to}"
-            if r not in block_of:
-                note = f"{r} kartta/blokta yok"
-            elif to == "new":
-                name = s.get("new_name") if isinstance(s.get("new_name"), str) else None
-                text = f"Taşı: {r} → yeni blok" + (f" ({name})" if name else "")
-                edit = {"op": "move", "refdes": r, "to": None, "new_name": name}
-            elif to not in ids:
+            # Model bir öneride birden çok parça yazabilir (kullanıcı bildirimi, 2026-11-30: "TR180, TR181, …"
+            # tek refdes sanılıp bütün taşıma önerileri "kartta/blokta yok" diye geçersiz sayılıyordu).
+            refs = _refdes_list(s.get("refdes") if s.get("refdes") is not None else s.get("refs"))
+            to = s.get("to")
+            shown = ", ".join(refs) or str(s.get("refdes"))
+            text = f"Taşı: {shown} → {to}"
+            unknown = [r for r in refs if r not in block_of]
+            if to not in ids and to != "new":
                 note = f"geçersiz hedef blok: {to}"
-            elif block_of[r] == to:
-                note = f"{r} zaten {to} bloğunda"
             else:
-                edit = {"op": "move", "refdes": r, "to": anchor_of(result, to)}
+                movable = [r for r in refs if r in block_of and (to == "new" or block_of[r] != to)]
+                already = [r for r in refs if r in block_of and to != "new" and block_of[r] == to]
+                if not movable:
+                    note = ("parça yok" if not refs else
+                            "; ".join(x for x in (f"kartta/blokta yok: {', '.join(unknown)}" if unknown else "",
+                                                  f"zaten {to} bloğunda: {', '.join(already)}" if already else "")
+                                      if x))
+                else:
+                    payload = movable[0] if len(movable) == 1 else movable
+                    if to == "new":
+                        name = s.get("new_name") if isinstance(s.get("new_name"), str) else None
+                        text = f"Taşı: {', '.join(movable)} → yeni blok" + (f" ({name})" if name else "")
+                        edit = {"op": "move", "refdes": payload, "to": None, "new_name": name}
+                    else:
+                        text = f"Taşı: {', '.join(movable)} → {to}"
+                        edit = {"op": "move", "refdes": payload, "to": anchor_of(result, to)}
+                    skipped = [x for x in (f"kartta/blokta yok, atlandı: {', '.join(unknown)}" if unknown else "",
+                                           f"zaten {to} bloğunda: {', '.join(already)}" if already else "") if x]
+                    note = "; ".join(skipped) or None
         elif op == "rename":
             bid, name = s.get("block"), s.get("name")
             text = f"Ad: {bid} → \"{name}\""
@@ -164,6 +180,18 @@ def parse_review(response: dict, board: LoadedBoard, result: BlockResult) -> Blo
             if reason:
                 edit["reason"] = reason
         out.suggestions.append(BlockSuggestion(text, edit, reason, conf, edit is not None, note))
+    return out
+
+
+def _refdes_list(value) -> list[str]:
+    """'R1', ['R1', 'C2'] ya da 'R1, C2 C3' -> ['R1', 'C2', 'C3'] (tekrarsız, sırayla)."""
+    import re
+    items = value if isinstance(value, list) else [value] if isinstance(value, str) else []
+    out = []
+    for item in items:
+        for tok in re.split(r"[,;\s]+", str(item).strip()):
+            if tok and tok not in out:
+                out.append(tok)
     return out
 
 

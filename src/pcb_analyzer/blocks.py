@@ -716,7 +716,8 @@ def describe_edit(edit: dict) -> str:
         return "Birleştir: " + " + ".join(f"{a} bloğu" for a in edit.get("anchors", []))
     if op == "move":
         dest = f"{edit['to']} bloğuna" if edit.get("to") else f"yeni bloğa ({edit.get('new_name') or 'adsız'})"
-        return f"Taşı: {edit.get('refdes')} → {dest}"
+        refs = edit.get("refdes")
+        return f"Taşı: {', '.join(refs) if isinstance(refs, list) else refs} → {dest}"
     if op == "rename":
         return f"Ad: {edit.get('anchor')} bloğu → \"{edit.get('name')}\""
     return str(edit)
@@ -768,28 +769,34 @@ def apply_block_edits(board: LoadedBoard, verified_rails: list[dict], result: Bl
                     groups.remove(g)
                 touched = [dest]
         elif op == "move":
-            r = edit.get("refdes")
-            src = find(r)
-            if src is None:
-                reason = f"{r} hiçbir blokta yok"
+            # "refdes" tek parça ya da parça listesi olabilir; liste birlikte taşınır (2026-11-30).
+            refs = edit.get("refdes")
+            refs = [refs] if isinstance(refs, str) else list(refs or [])
+            missing = [r for r in refs if find(r) is None]
+            dest = None
+            if not refs:
+                reason = "taşınacak parça yok"
+            elif missing:
+                reason = f"{', '.join(missing)} hiçbir blokta yok"
             elif edit.get("to"):
                 dest = find(edit["to"])
                 if dest is None:
                     reason = f"hedef {edit['to']} hiçbir blokta yok"
-                elif dest is src:
-                    reason = f"{r} zaten o blokta"
-                else:
-                    src["refs"].remove(r)
-                    dest["refs"].append(r)
-                    touched = [dest]
+                elif all(find(r) is dest for r in refs):
+                    reason = f"{', '.join(refs)} zaten o blokta"
+                    dest = None
             else:
-                name = (edit.get("new_name") or "").strip() or f"Yeni blok ({r})"
+                name = (edit.get("new_name") or "").strip() or f"Yeni blok ({refs[0]})"
                 dest = next((g for g in groups if g.get("new") and g["name"] == name), None)
                 if dest is None:
                     dest = {"kind": FUNCTIONAL, "refs": [], "name": name, "new": True}
                     groups.append(dest)
-                src["refs"].remove(r)
-                dest["refs"].append(r)
+            if reason is None and dest is not None:
+                for r in refs:
+                    src = find(r)
+                    if src is not dest:
+                        src["refs"].remove(r)
+                        dest["refs"].append(r)
                 touched = [dest]
             groups[:] = [g for g in groups if g["refs"]]
         elif op == "rename":
