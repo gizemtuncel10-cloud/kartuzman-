@@ -95,6 +95,8 @@ Diğer sekmeler:
 
 ## 3. Girdi (2. ekran)
 
+> **Net adını kopyalamak:** satırı (ya da birkaç satırı) seçip **Ctrl+C**'ye basın veya satıra sağ tıklayıp **Net adını kopyala** deyin. Birden çok satır seçiliyse her net adı ayrı satıra kopyalanır; "(olası)" eki kopyalanmaz.
+
 ![Girdi](screenshots/2_girdi.png)
 
 1. Netlist dosyasını, datasheet klasörünü ve çıktı klasörünü `Seç…` ile seçin. Çıktı klasörü boş bırakılırsa `~/pcb_analyzer_cikti/<kart adı>` kullanılır. Seçilen klasöre yazılıp yazılamadığı hemen denenir; yazılamıyorsa (ör. Windows 'Denetimli klasör erişimi' Masaüstü/Belgeler'i koruyorsa) durum satırında nedeni yazar ve analiz başlamaz. Çözüm: Windows Güvenliği → Virüs ve tehdit koruması → Fidye yazılımı koruması → 'Denetimli klasör erişimi aracılığıyla bir uygulamaya izin ver' bölümünden programı ekleyin ya da başka bir klasör seçin.

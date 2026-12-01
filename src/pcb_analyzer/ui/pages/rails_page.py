@@ -74,6 +74,44 @@ class RailTable(QTableWidget):
         self._loading = False
         self._link_info: dict = {}
         self.itemChanged.connect(self._on_item_changed)
+        # Net adları kopyalanabilir (kullanıcı isteği, 2026-12-01): Ctrl+C seçili satırların net adlarını,
+        # sağ tık menüsü tıklanan ya da seçili satırların net adlarını panoya yazar ("(olası)" eki olmadan).
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._context_menu)
+
+    def selected_nets(self) -> list[str]:
+        rows = sorted({i.row() for i in self.selectedIndexes()})
+        return [self._rows[r].net for r in rows if 0 <= r < len(self._rows)]
+
+    def copy_nets(self, nets: list[str]) -> str:
+        from PySide6.QtWidgets import QApplication, QToolTip
+        from PySide6.QtGui import QCursor
+        text = "\n".join(nets)
+        if text:
+            QApplication.clipboard().setText(text)
+            QToolTip.showText(QCursor.pos(), f"Kopyalandı: {nets[0]}" if len(nets) == 1
+                              else f"{len(nets)} net adı kopyalandı", self)
+        return text
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt adı
+        from PySide6.QtGui import QKeySequence
+        if event.matches(QKeySequence.Copy):
+            self.copy_nets(self.selected_nets())
+            return
+        super().keyPressEvent(event)
+
+    def _context_menu(self, pos) -> None:
+        from PySide6.QtWidgets import QMenu
+        row = self.rowAt(pos.y())
+        menu = QMenu(self)
+        if 0 <= row < len(self._rows):
+            net = self._rows[row].net
+            menu.addAction(f"Net adını kopyala: {net}", lambda: self.copy_nets([net]))
+        selected = self.selected_nets()
+        if len(selected) > 1:
+            menu.addAction(f"Seçili {len(selected)} net adını kopyala", lambda: self.copy_nets(selected))
+        if not menu.isEmpty():
+            menu.exec(self.viewport().mapToGlobal(pos))
 
     def set_candidates(self, candidates: list[RailCandidate]) -> None:
         self._loading = True
@@ -117,7 +155,7 @@ class RailTable(QTableWidget):
         self.setItem(row, COL_CHECK, check)
 
         net_text = cand.net + ("  (olası)" if cand.possible else "")
-        self.setItem(row, COL_NET, _ro_item(net_text))
+        self.setItem(row, COL_NET, _ro_item(net_text, f"{cand.net}\nKopyalamak için satırı seçip Ctrl+C ya da sağ tık."))
         self.setItem(row, COL_ICS, _ro_item(str(cand.ic_count)))
         pins = ", ".join(cand.ic_pins)
         evidence = "\n".join(f"{KIND_LABELS[k]}: {', '.join(v)}" for k, v in cand.pin_evidence.items())

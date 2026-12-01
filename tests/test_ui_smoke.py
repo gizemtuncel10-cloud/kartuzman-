@@ -771,3 +771,23 @@ def test_wheel_does_not_change_combos_or_spins(window, app):
     assert combo.currentText() == "c"
     assert window.run_page.schedule_time.time().toString("HH:mm") == "00:00"
     assert window.run_page.schedule_mode.currentData() == "after"
+
+
+def test_rail_net_names_can_be_copied(window, app):
+    """Kullanıcı isteği (2026-12-01): ray onayında net adları kopyalanabilir (Ctrl+C ve sağ tık)."""
+    from PySide6.QtCore import QItemSelectionModel, Qt
+    from PySide6.QtGui import QKeyEvent, QKeySequence
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+    _load_small(window, app)
+    table = window.rails_page.table
+    nets = [c.net for c in table.candidates()]
+    assert len(nets) >= 2
+    table.clearSelection()
+    sm = table.selectionModel()
+    for r in (0, 1):
+        sm.select(table.model().index(r, 1), QItemSelectionModel.Select | QItemSelectionModel.Rows)
+    app.sendEvent(table, QKeyEvent(QEvent.KeyPress, Qt.Key_C, Qt.ControlModifier))
+    assert QApplication.clipboard().text() == "\n".join(nets[:2])
+    assert table.copy_nets([nets[0]]) == nets[0] and QApplication.clipboard().text() == nets[0]
+    assert "(olası)" not in QApplication.clipboard().text()
