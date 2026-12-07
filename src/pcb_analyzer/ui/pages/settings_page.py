@@ -6,8 +6,8 @@ from dataclasses import fields
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
-    QTabWidget, QVBoxLayout, QWidget,
+    QAbstractItemView, QHeaderView, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
+    QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from ... import keystore
@@ -294,6 +294,7 @@ class SettingsPage(QWidget):
             tabs.addTab(_scroll(form), m.model_id)
         tabs.addTab(_scroll(self._build_thresholds()), "Eşikler ve skor")
         tabs.addTab(_scroll(self._build_patterns()), "Desenler")
+        tabs.addTab(_scroll(self._build_review()), "Tasarım kontrolü")
         layout.addWidget(tabs, 1)
 
         bottom = QHBoxLayout()
@@ -410,6 +411,110 @@ class SettingsPage(QWidget):
         outer.addStretch(1)
         return w
 
+    def _build_review(self) -> QWidget:
+        """Tasarım kontrolü (7. ekran) ayarları ve soru listesi (kullanıcı kararları 2026-12-07)."""
+        from ...design_review import QUESTIONS
+        w = QWidget()
+        outer = QVBoxLayout(w)
+        box = QGroupBox("Kurallar")
+        form = QFormLayout(box)
+        self.review_prefixes = QLineEdit()
+        self.review_prefixes.setToolTip("Ek-A refdes önekleri, virgülle ayrılmış (R, C, L, U, J, TP …).")
+        self.review_digits = _spin(1, 6)
+        self.review_digits.setToolTip("Refdes numarasının ilk N hanesi blok kodudur: TR450 → R450, R451; U48 → R487, R488.")
+        self.review_derating = _dspin(1.0, 100.0, 5.0, 0, " %")
+        self.review_ambient = _dspin(-55.0, 200.0, 5.0, 0, " °C")
+        self.review_tp_ohm = _dspin(0.0, 1e7, 1000.0, 0, " Ω")
+        self.review_tp_pn = QLineEdit()
+        self.review_critical = QPlainTextEdit()
+        self.review_critical.setFixedHeight(90)
+        self.review_critical.setToolTip("Her satıra bir desen (regex). Net adında sözcük başında aranır.")
+        form.addRow("Ek-A refdes önekleri", self.review_prefixes)
+        form.addRow("Blok kodu: numaranın ilk … hanesi", self.review_digits)
+        form.addRow("Derating (anma değerinin en fazla)", self.review_derating)
+        form.addRow("En yüksek ortam sıcaklığı", self.review_ambient)
+        form.addRow("Test noktası seri direnci", self.review_tp_ohm)
+        form.addRow("Seri direnç parça numarası", self.review_tp_pn)
+        form.addRow("Kritik sinyal desenleri", self.review_critical)
+        qbox = QGroupBox("Sorular (işareti kaldırılan soru sorulmaz; metin çift tıklanıp değiştirilebilir)")
+        qlay = QVBoxLayout(qbox)
+        self.review_table = QTableWidget(len(QUESTIONS), 3)
+        self.review_table.setHorizontalHeaderLabels(["Kullan", "No", "Soru"])
+        self.review_table.verticalHeader().setVisible(False)
+        self.review_table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.review_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.review_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.review_table.horizontalHeader().setStretchLastSection(True)
+        self.review_table.setMinimumHeight(320)
+        for row, q in enumerate(QUESTIONS):
+            use = QTableWidgetItem()
+            use.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
+            self.review_table.setItem(row, 0, use)
+            qid = QTableWidgetItem(q.qid)
+            qid.setFlags(Qt.ItemIsEnabled)
+            self.review_table.setItem(row, 1, qid)
+            self.review_table.setItem(row, 2, QTableWidgetItem(q.text))
+        qlay.addWidget(self.review_table)
+        reset = QPushButton("Soru metinlerini varsayılana döndür")
+        reset.clicked.connect(lambda: self._reset_review_texts())
+        qlay.addWidget(reset, 0, Qt.AlignLeft)
+        cbox = QGroupBox("Ek sorular (her satıra bir soru; seçili modelle kart özeti ve bloklar üzerinden cevaplanır)")
+        clay = QVBoxLayout(cbox)
+        self.review_custom = QPlainTextEdit()
+        self.review_custom.setFixedHeight(90)
+        clay.addWidget(self.review_custom)
+        outer.addWidget(box)
+        outer.addWidget(qbox)
+        outer.addWidget(cbox)
+        outer.addStretch(1)
+        return w
+
+    def _reset_review_texts(self) -> None:
+        from ...design_review import QUESTIONS
+        for row, q in enumerate(QUESTIONS):
+            self.review_table.item(row, 2).setText(q.text)
+
+    def _load_review(self) -> None:
+        from ...design_review import QUESTIONS
+        r = self.config.design_review
+        self.review_prefixes.setText(", ".join(r.refdes_prefixes))
+        self.review_digits.setValue(r.block_number_digits)
+        self.review_derating.setValue(r.derating_percent)
+        self.review_ambient.setValue(r.max_ambient_c)
+        self.review_tp_ohm.setValue(r.tp_series_ohm)
+        self.review_tp_pn.setText(r.tp_series_part_number)
+        self.review_critical.setPlainText("\n".join(r.critical_signals))
+        disabled = {x.upper() for x in r.disabled_questions}
+        texts = {}
+        for line in r.question_texts:
+            key, sep, text = line.partition("=")
+            if sep:
+                texts[key.strip().upper()] = text.strip()
+        for row, q in enumerate(QUESTIONS):
+            self.review_table.item(row, 0).setCheckState(Qt.Unchecked if q.qid in disabled else Qt.Checked)
+            self.review_table.item(row, 2).setText(texts.get(q.qid, q.text))
+        self.review_custom.setPlainText("\n".join(r.custom_questions))
+
+    def _store_review(self, cfg: AppConfig) -> None:
+        import re
+        from ...design_review import QUESTIONS
+        r = cfg.design_review
+        r.refdes_prefixes = [x.strip().upper() for x in re.split(r"[,;\s]+", self.review_prefixes.text()) if x.strip()]
+        r.block_number_digits = self.review_digits.value()
+        r.derating_percent = self.review_derating.value()
+        r.max_ambient_c = self.review_ambient.value()
+        r.tp_series_ohm = self.review_tp_ohm.value()
+        r.tp_series_part_number = self.review_tp_pn.text().strip()
+        r.critical_signals = [ln.strip() for ln in self.review_critical.toPlainText().splitlines() if ln.strip()]
+        r.disabled_questions, r.question_texts = [], []
+        for row, q in enumerate(QUESTIONS):
+            if self.review_table.item(row, 0).checkState() != Qt.Checked:
+                r.disabled_questions.append(q.qid)
+            text = " ".join(self.review_table.item(row, 2).text().split())
+            if text and text != q.text:
+                r.question_texts.append(f"{q.qid}={text}")
+        r.custom_questions = [ln.strip() for ln in self.review_custom.toPlainText().splitlines() if ln.strip()]
+
     def _update_weight_sum(self) -> None:
         total = sum(box.value() for box in self.weight_boxes.values())
         self.weight_sum.setText(f"{total:g} (skorlar bu toplama göre normalize edilir)")
@@ -443,6 +548,7 @@ class SettingsPage(QWidget):
         self.rail_suffix.setText(cfg.patterns.rail_suffix)
         for name, edit in self.pattern_edits.items():
             edit.setPlainText("\n".join(getattr(cfg.patterns, name)))
+        self._load_review()
         self.status.clear()
 
     def collect(self) -> AppConfig:
@@ -475,11 +581,18 @@ class SettingsPage(QWidget):
         for name, edit in self.pattern_edits.items():
             lines = [ln.strip() for ln in edit.toPlainText().splitlines() if ln.strip()]
             setattr(cfg.patterns, name, lines)
+        self._store_review(cfg)
         return cfg
 
     def save(self) -> bool:
         new_cfg = self.collect()
         errors = validate_patterns(new_cfg.patterns)
+        import re
+        for frag in new_cfg.design_review.critical_signals:
+            try:
+                re.compile(frag)
+            except re.error as exc:
+                errors.append(f"Kritik sinyal deseni geçersiz: {frag!r} ({exc})")
         if sum(box.value() for box in self.weight_boxes.values()) <= 0:
             errors.append("Skor ağırlıklarının toplamı sıfırdan büyük olmalı.")
         if errors:

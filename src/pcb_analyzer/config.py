@@ -134,6 +134,29 @@ class Patterns:
 
 
 @dataclass
+class DesignReviewSettings:
+    """Tasarım kontrolü (7. ekran) ayarları (kullanıcı kararları 2026-12-07)."""
+    # Ek-A önek listesi (kullanıcı, 2026-12-07). Karşılaştırma büyük/küçük harf duyarsız.
+    refdes_prefixes: list[str] = field(default_factory=lambda: [
+        "R", "C", "L", "U", "J", "TP", "T", "D", "Q", "Y", "F", "FB", "TVS", "K", "SW", "ZD", "REL", "KN", "CN", "P",
+    ])
+    # Refdes numarasının ilk N hanesi blok kodu: TR450 → R450, R451 ("45"); U48 → R487, R488 ("48").
+    block_number_digits: int = 2
+    derating_percent: float = 50.0          # gerilim/güç en fazla anma değerinin bu yüzdesi
+    max_ambient_c: float = 85.0             # en yüksek ortam sıcaklığı
+    tp_series_ohm: float = 10_000.0         # test noktası hattındaki seri direnç (değerden okunur)
+    tp_series_part_number: str = "10023677-457"
+    # Kritik sinyal adları (regex parçası; net adında sözcük başında aranır, büyük/küçük harf duyarsız).
+    critical_signals: list[str] = field(default_factory=lambda: [
+        r"CLK|CLOCK", r"RST|RESET", r"PG|PGOOD|POWER_?GOOD", r"SDA|SCL", r"TX|RX", r"CS", r"MOSI|MISO|SCK",
+        r"CAN", r"422|485",
+    ])
+    disabled_questions: list[str] = field(default_factory=list)   # kapatılan soru kimlikleri (Q05…)
+    question_texts: list[str] = field(default_factory=list)       # "Q05=yeni metin" (değiştirilmiş soru metni)
+    custom_questions: list[str] = field(default_factory=list)     # kullanıcının eklediği sorular (modele gider)
+
+
+@dataclass
 class AppConfig:
     models: list[ModelConfig] = field(default_factory=lambda: [
         ModelConfig(model_id=mid, display_name=mid, role_summarizer=(mid == "model1"))
@@ -142,6 +165,7 @@ class AppConfig:
     thresholds: Thresholds = field(default_factory=Thresholds)
     weights: ScoreWeights = field(default_factory=ScoreWeights)
     patterns: Patterns = field(default_factory=Patterns)
+    design_review: DesignReviewSettings = field(default_factory=DesignReviewSettings)
     last_netlist_path: str = ""
     last_datasheet_dir: str = ""
     output_dir: str = ""
@@ -172,6 +196,7 @@ class AppConfig:
         cfg.weights = _dataclass_from(ScoreWeights, data.get("weights", {}), ScoreWeights())
         cfg.patterns = _dataclass_from(Patterns, data.get("patterns", {}), Patterns())
         _upgrade_default_patterns(cfg.patterns)
+        cfg.design_review = _dataclass_from(DesignReviewSettings, data.get("design_review", {}), DesignReviewSettings())
         for name in ("last_netlist_path", "last_datasheet_dir", "output_dir"):
             if isinstance(data.get(name), str):
                 setattr(cfg, name, data[name])

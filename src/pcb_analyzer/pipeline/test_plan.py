@@ -25,6 +25,7 @@ COLUMNS = [
     ("unit", "Birim"), ("min", "Min"), ("max", "Maks"), ("tolerance", "Tolerans"), ("condition", "Koşul"),
     ("source", "Kaynak"), ("refs", "İlgili parçalar"), ("note", "Not"),
 ]
+_PLAN_COLUMNS = COLUMNS
 CATEGORY_LABELS = {"besleme": "Besleme", "kontrol": "Kontrol pini", "dc_nokta": "DC çalışma noktası",
                    "model": "Model önerisi"}
 ACCESS_LABELS = {"direct": "doğrudan", "via_short": "ferrit/0 Ω üzerinden", "via_resistor": "seri direnç üzerinden",
@@ -183,10 +184,12 @@ def _col(i: int) -> str:
     return s
 
 
-def write_xlsx(rows: list[dict], path: Path, sheet_name: str = "Test planı") -> Path:
-    """Ek kütüphane olmadan en küçük geçerli .xlsx (tek sayfa, kalın ve sabit başlık, sayılar sayı)."""
+def write_xlsx(rows: list[dict], path: Path, sheet_name: str = "Test planı", columns=None, widths=None) -> Path:
+    """Ek kütüphane olmadan en küçük geçerli .xlsx (tek sayfa, kalın ve sabit başlık, sayılar sayı).
+    ``columns``/``widths`` verilmezse test planı sütunları kullanılır (tasarım kontrolü kendi sütunlarını verir)."""
     path = Path(path)
-    widths = [7, 16, 7, 18, 26, 18, 11, 10, 34, 6, 8, 8, 24, 40, 14, 22, 50]
+    COLUMNS = columns or _PLAN_COLUMNS   # noqa: N806 - aşağıdaki kod bu adı kullanır
+    widths = widths or [7, 16, 7, 18, 26, 18, 11, 10, 34, 6, 8, 8, 24, 40, 14, 22, 50]
 
     def cell(ref, value, style=0):
         if isinstance(value, (int, float)) and not isinstance(value, bool):

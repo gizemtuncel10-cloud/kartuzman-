@@ -81,8 +81,25 @@ def judge_answer(task: dict, model: str) -> dict:
     return {"evaluations": evals}
 
 
+def review_answer(task: dict) -> dict:
+    """Tasarım kontrolü: her soruya cevap; kanıttaki ilk refdes'i bulguya yazar."""
+    out = []
+    for q in task["questions"]:
+        refs = []
+        for item in q["evidence"]:
+            for key in ("ic", "regulator", "converter", "opamp", "device", "connector"):
+                if isinstance(item.get(key), dict) and item[key].get("refdes"):
+                    refs.append(item[key]["refdes"])
+        out.append({"id": q["id"], "status": "kismen" if refs else "degerlendirilemedi",
+                    "reasoning": f"{task['scope'].get('block_id', 'kart')} için sentetik değerlendirme",
+                    "findings": [{"text": "datasheet önerisiyle karşılaştırıldı", "refs": refs[:2]}] if refs else []})
+    return {"answers": out}
+
+
 def answer(messages, model="good"):
     task = _user(messages)
+    if "questions" in task and "scope" in task:
+        return review_answer(task)
     if "candidates" in task:
         return judge_answer(task, model)
     if "components_to_describe" in task:

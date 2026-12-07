@@ -11,7 +11,8 @@ import shutil
 from pathlib import Path
 
 OUTPUT_FILES = ["model1.json", "model2.json", "model3.json", "merged_best.json",
-                "scoring_log.md", "scoring_log.json", "test_plan.xlsx", "test_plan.csv"]
+                "scoring_log.md", "scoring_log.json", "test_plan.xlsx", "test_plan.csv",
+                "tasarim_kontrolu.json", "tasarim_kontrolu.md", "tasarim_kontrolu.xlsx"]   # 7. ekran
 OUTPUT_DIRS = ["bloklar"]          # blok başına Markdown
 
 

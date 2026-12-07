@@ -1,0 +1,2341 @@
+"""Tasarım kontrolü (7. ekran; kullanıcı isteği ve kararları 2026-12-07).
+
+Kullanıcının tasarım gözden geçirme listesindeki her soru kart bilgi JSON'u (``merged_best.json`` /
+``modelN.json``) üzerinden cevaplanır. JSON bağlantıları (pin-net), rayları, blokları, datasheet özelliklerini,
+kod çözümlemelerini ve test erişimini taşır; aynı kartın netlist'i yüklüyse netlist sorunları ve ``part_number``
+da kullanılır.
+
+Soru türleri:
+- ``code``: kod kesin olarak cevaplar (model yok).
+- ``hybrid``: kod bulguları ve kanıtı toplar, sonucu ve gerekçeyi model yazar.
+- ``model``: kod yalnız kanıtı toplar, model değerlendirir.
+- ``none``: netlist'ten cevaplanamaz (Değerlendirilemedi, elle kontrol).
+
+Model çağrıları blok bazındadır (karar 3a): her blok için o bloğa ait kanıtı olan sorular ve kanıt gider; kart
+geneli sorular "KART" çağrısında sorulur. Çağrı bütçeyi aşarsa sorular / kanıtlar parçalara bölünür. Bilinmeyen
+bilgi uydurulmaz: veri yoksa sonuç "degerlendirilemedi" olur ve nedeni yazılır.
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections import defaultdict
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from .circuit import parse_capacitance, parse_resistance
+from .text import fold, natural_key, norm_token, refdes_prefix
+
+OK, BAD, PARTIAL, UNKNOWN, PENDING = "uygun", "uygun_degil", "kismen", "degerlendirilemedi", "model_bekliyor"
+STATUSES = (OK, BAD, PARTIAL, UNKNOWN)
+STATUS_LABELS = {OK: "Uygun", BAD: "Uygun değil", PARTIAL: "Kısmen", UNKNOWN: "Değerlendirilemedi",
+                 PENDING: "Model bekliyor"}
+SOURCE_LABELS = {"code": "Kod", "hybrid": "Kod + model", "model": "Model", "none": "Veri yok"}
+CARD = "KART"
+MAX_FINDINGS = 80
+MAX_EVIDENCE = 120
+
+GROUPS = ["İsimlendirme", "ERC ve kütüphane", "Konnektörler", "Güç", "Sinyal ve lojik", "FPGA / MCU / analog",
+          "Test erişimi", "Ek sorular"]
+
+
+@dataclass(frozen=True)
+class Question:
+    qid: str
+    group: str
+    text: str
+    method: str          # code | hybrid | model | none
+
+
+QUESTIONS: list[Question] = [
+    Question("Q01", "İsimlendirme", "Sinyal isimleri işlevsel özelliği tanımlıyor, kısa ve doküman genelinde aynı dilde mi?", "model"),
+    Question("Q02", "İsimlendirme", "RS-422, UART, I2C, SPI gibi hatlar doküman genelinde tutarlı isimlendirilmiş mi?", "hybrid"),
+    Question("Q03", "İsimlendirme", "Güç hatları doküman genelinde tutarlı isimlendirilmiş mi?", "code"),
+    Question("Q04", "İsimlendirme", "Diferansiyel çiftler _P/_N veya _H/_L son ekleriyle isimlendirilmiş mi?", "code"),
+    Question("Q05", "İsimlendirme", "Bileşen isimleri Ek-A'daki ön eklerle (R, C, L, U, J, TP vb.) ve doküman genelinde tutarlı mı?", "code"),
+    Question("Q06", "İsimlendirme", "Referanslar devre bloklarına göre mantıksal sırayla mı verilmiş (U01, R0101, C0101; IC olmayan bloklarda TVS0301 gibi)?", "code"),
+    Question("Q07", "ERC ve kütüphane", "ERC/netlist raporu temiz mi? Referans tanımlayıcılar tekil mi, bağlantısız pin veya tek pinli net var mı?", "code"),
+    Question("Q08", "ERC ve kütüphane", "Tasarımda kullanılan tüm bileşenler merkezi kütüphanede tanımlı mı ve her bileşen için kendi modeli mi kullanılmış?", "code"),
+    Question("Q09", "ERC ve kütüphane", "Bağlantı yapılmamış pinler \"NC\" olarak işaretlenmiş mi?", "code"),
+    Question("Q10", "ERC ve kütüphane", "Özellikle yeni/değiştirilmiş kütüphane parçalarında sembol pin numaraları ve kutuplu parçaların yönü datasheet ile aynı mı?", "code"),
+    Question("Q11", "Konnektörler", "Güç pinleri dönüşlerinin yanında, diferansiyel çiftler yan yana, hızlı sinyaller toprak yanında mı?", "code"),
+    Question("Q12", "Konnektörler", "Programlanabilir her eleman (FPGA, MCU, CPLD) için programlama/debug konnektörü var mı?", "code"),
+    Question("Q13", "Konnektörler", "Kart dışına çıkan pinlerde ESD/aşırı gerilim koruması var mı?", "code"),
+    Question("Q14", "Konnektörler", "Güç ve dönüş pinleri yük akımını konnektörün izin verdiği değerle taşıyor mu?", "model"),
+    Question("Q15", "Konnektörler", "Konnektör gövdesi (shell) ve kablo shield'i şasiye nasıl bağlanıyor?", "code"),
+    Question("Q16", "Konnektörler", "Konnektörün hız kapasitesi ve kontak empedansı, konektöre çıkan yüksek hızlı hatlar için uygun mu?", "hybrid"),
+    Question("Q17", "Güç", "Elektriksel yalıtım varsa yalıtılmış bölümlerin toprakları ayrı ve uygun isimlendirilmiş mi?", "code"),
+    Question("Q18", "Güç", "Güç girişinde ters polarite, sigorta veya akım sınırlama var mı?", "code"),
+    Question("Q19", "Güç", "Kart dışına çıkarılan güç hatlarına kısa devre koruması konmuş mu?", "code"),
+    Question("Q20", "Güç", "Regülatör kapasiteleri toplam yük + derating payını karşılıyor mu?", "model"),
+    Question("Q21", "Güç", "FPGA/işlemci için gereken açılış sırası ve rampa süreleri sağlanıyor mu?", "model"),
+    Question("Q22", "Güç", "Her entegrenin güç pininde datasheet'e uygun dekuplaj kondansatörü var mı?", "hybrid"),
+    Question("Q23", "Güç", "Ayarlanabilir regülatörlerde geri besleme dirençleriyle hesaplanan çıkış, yükün gerilim aralığında mı?", "code"),
+    Question("Q24", "Güç", "Regülatörlerin güç kaybı, en yüksek ortam sıcaklığında paket sınırı içinde mi?", "model"),
+    Question("Q25", "Güç", "Entegrelere uygulanan besleme gerilimleri, datasheet'te önerilen çalışma aralığında mı?", "code"),
+    Question("Q26", "Güç", "Regülatörlere uygulanan giriş gerilimi; sıcaklık, çıkış akımı ve transient dahil tüm çalışma koşullarında datasheet aralığında mı?", "hybrid"),
+    Question("Q27", "Güç", "Tüm anahtarlamalı güç çeviricilerinin girişine yeterli giriş filtresi (EMI, ripple, transient) eklenmiş mi?", "hybrid"),
+    Question("Q28", "Sinyal ve lojik", "Tüm işaretler için VOH_MIN yeterince yüksek, VIH_MIN yeterince düşük mü?", "model"),
+    Question("Q29", "Sinyal ve lojik", "Çıkışların akım sürme ve soğurma yetenekleri yeterli mi?", "model"),
+    Question("Q30", "Sinyal ve lojik", "Yüksek hızlı, haberleşme ve video hatlarının (RS-422, SDI, LVDS, CAN) terminasyon gereksinimleri karşılanmış mı?", "code"),
+    Question("Q31", "Sinyal ve lojik", "Hızlı sinyallerde buffer, cable driver, seri direnç kullanımı değerlendirilmiş mi?", "model"),
+    Question("Q32", "Sinyal ve lojik", "Açık kollektör/açık drenaj hatlarında (I2C, reset, interrupt) pull-up var ve değeri uygun mu?", "code"),
+    Question("Q33", "Sinyal ve lojik", "Kullanılmayan CMOS giriş pinlerine pull-up/pull-down direnci takılmış mı?", "code"),
+    Question("Q34", "Sinyal ve lojik", "Konfigürasyon/kontrol pinleri güç veya toprak hatlarına direnç üzerinden bağlanmış mı?", "code"),
+    Question("Q35", "Sinyal ve lojik", "I2C cihaz adresleri çakışmasız ve BRS'de listelenmiş mi?", "hybrid"),
+    Question("Q36", "FPGA / MCU / analog", "FPGA/MCU I/O bank gerilimleri, o bankta kullanılan arayüz standartlarıyla uyumlu mu?", "model"),
+    Question("Q37", "FPGA / MCU / analog", "FPGA/MCU pinleri reset ve konfigürasyon sırasında dış devreleri tehlikeli duruma sokmuyor mu?", "model"),
+    Question("Q38", "FPGA / MCU / analog", "Diferansiyel veya çok noktalı hatlarda hat boşta ya da kopukken alıcı çıkışı tanımlı mı?", "code"),
+    Question("Q39", "FPGA / MCU / analog", "FPGA pin ataması; bank, I/O standardı, clock, transceiver ve güç pinleri açısından uygun mu?", "model"),
+    Question("Q40", "FPGA / MCU / analog", "Op-amp'lerin common-mode aralığı, slew rate, offset, bias current ve gürültü değerleri tasarım kriterlerine uygun mu?", "model"),
+    Question("Q41", "FPGA / MCU / analog", "Çoklu paketli bileşenlerde kullanılmayan kapı/kanal/pinler uygun şekilde termine edilmiş mi?", "code"),
+    Question("Q42", "FPGA / MCU / analog", "Bileşenlerin gerilim, akım ve güç değerleri derating kuralına göre pay bırakıyor mu?", "code"),
+    Question("Q43", "Test erişimi", "Her güç rayı ve dönüşü için test noktası var mı?", "code"),
+    Question("Q44", "Test erişimi", "Kritik sinyaller (saat, reset, PG, haberleşme) için test noktası var mı?", "code"),
+    Question("Q45", "Test erişimi", "Test noktaları anlamlı isim ve referansla etiketlenmiş mi?", "code"),
+    Question("Q46", "Test erişimi", "JTAG zinciri sırası, TDI/TDO yönü, TMS/TRST pull'ları ve seviye uyumu doğru mu; BSDL dosyaları mevcut mu?", "code"),
+    Question("Q47", "Test erişimi", "Güç raylarının akımı ölçülebiliyor veya ray ayrılabiliyor mu (0 Ω link, düşük değerli şönt, jumper)?", "code"),
+    Question("Q48", "Test erişimi", "Test point kullanılan hatlarda, ölçüm sırasında yanlış kısa devre riskini azaltmak için 10 kΩ seri direnç ({pn}) kullanılmış mı?", "code"),
+]
+
+
+def active_questions(settings) -> list[Question]:
+    """Ayarlara göre soru listesi: kapatılanlar çıkar, değiştirilen metinler uygulanır, ek sorular eklenir."""
+    disabled = {q.strip().upper() for q in getattr(settings, "disabled_questions", []) or []}
+    texts = {}
+    for line in getattr(settings, "question_texts", []) or []:
+        key, sep, text = str(line).partition("=")
+        if sep and text.strip():
+            texts[key.strip().upper()] = text.strip()
+    out = []
+    pn = getattr(settings, "tp_series_part_number", "") or "parça numarası ayarlarda"
+    for q in QUESTIONS:
+        if q.qid in disabled:
+            continue
+        text = texts.get(q.qid, q.text).replace("{pn}", pn)
+        out.append(Question(q.qid, q.group, text, q.method))
+    for i, text in enumerate(getattr(settings, "custom_questions", []) or [], start=1):
+        qid = f"E{i:02d}"
+        if text.strip() and qid not in disabled:
+            out.append(Question(qid, "Ek sorular", text.strip(), "model"))
+    return out
+
+
+@dataclass
+class Finding:
+    text: str
+    refs: list[str] = field(default_factory=list)
+    block_id: str | None = None
+    source: str = "code"     # code | model
+
+
+@dataclass
+class Answer:
+    qid: str
+    group: str
+    question: str
+    method: str
+    status: str = UNKNOWN
+    summary: str = ""
+    findings: list[Finding] = field(default_factory=list)
+    source: str = "code"
+    model_notes: list[str] = field(default_factory=list)
+    evidence: list[dict] = field(default_factory=list)       # modele giden kanıt (dosyaya sayısı yazılır)
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["status_label"] = STATUS_LABELS.get(self.status, self.status)
+        d["evidence_count"] = len(self.evidence)
+        d.pop("evidence")
+        return d
+
+
+@dataclass
+class ReviewResult:
+    answers: list[Answer]
+    board_name: str = ""
+    source: str = ""
+    model: str | None = None
+    notes: list[str] = field(default_factory=list)
+    calls: int = 0
+
+    def counts(self) -> dict[str, int]:
+        c = defaultdict(int)
+        for a in self.answers:
+            c[a.status] += 1
+        return dict(c)
+
+    def to_dict(self) -> dict:
+        return {"board": self.board_name, "source": self.source, "model": self.model, "model_calls": self.calls,
+                "counts": self.counts(), "notes": self.notes, "answers": [a.to_dict() for a in self.answers]}
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Kart görünümü
+# --------------------------------------------------------------------------------------------------------------
+
+_SUPPLY_PIN = re.compile(r"^(V(CC|DD|EE|SS|IN|S|BAT|IO|CCO|CCIO|DDIO|CCINT|CCAUX|DDA|DDQ|CC_?\w*|DD_?\w*)\d*|"
+                         r"[AD]?V(CC|DD)\w*|V[+-]|PVIN|AVIN|GND\w*|[AD]GND|PGND|VSS\w*|EP)$", re.IGNORECASE)
+_NC_NAMES = {"NC", "N.C.", "N/C", "DNC", "NIC"}
+_AUTO_NET = re.compile(r"^(N\$\d+|NET-?\(|NET\d+|N\d{3,}|UNNAMED|\$)", re.IGNORECASE)
+_PROGRAMMABLE = ("fpga", "cpld", "mcu", "microcontroller", "mikrodenetleyici", "mikroislemci", "microprocessor",
+                 "islemci", "processor", "dsp", "soc", "pld", "arm cortex", "stm32", "pic1", "pic3", "atmega")
+_JTAG = {"TCK", "TMS", "TDI", "TDO", "TRST", "NTRST", "TRST_N", "TRSTN"}
+_DEBUG = _JTAG | {"SWDIO", "SWCLK", "SWO", "PGC", "PGD", "PGEC", "PGED", "MCLR", "NRST", "RESET_N", "ICSPCLK",
+                  "ICSPDAT", "PROGRAM_B", "PROG_B", "DONE", "INIT_B", "CCLK", "SPI_CLK", "TCLK", "UPDI", "PDI"}
+_SWITCHER_PINS = {"SW", "LX", "PH", "SW1", "SW2", "LX1", "LX2", "BOOT", "BST", "CB"}
+_REG_WORDS = ("regulator", "regulat", "ldo", "dc/dc", "dc-dc", "dcdc", "buck", "boost", "converter", "donusturucu",
+              "regulatoru", "inverter", "charge pump")
+_ISOLATION_WORDS = ("isolat", "izole", "yalitim", "optocoupler", "opto", "galvanic", "iso77", "adum", "isow",
+                    "isolated")
+_OPEN_DRAIN_WORDS = ("open drain", "open-drain", "acik drenaj", "acik kollektor", "open collector", "open-collector",
+                     "od cikis")
+_FAILSAFE_WORDS = ("fail-safe", "failsafe", "fail safe", "hata korumali", "acik devre korumali")
+_TRANSCEIVER_WORDS = ("rs-485", "rs485", "rs-422", "rs422", "can transceiver", "can bus", "lvds", "transceiver",
+                      "line driver", "line receiver", "alici", "surucu")
+_CONTROL_PIN = re.compile(r"^(N?EN\w*|ENABLE|SEL\d*|S\d|A\d|ADDR\d*|AD\d|CFG\d*|CONFIG\d*|MODE\d*|M\d|BOOT\d*|WP|"
+                          r"N?SHDN|N?SD|N?OE|PS\d|SYNC|FREQ|RT|LE|N?CE|PGM)$", re.IGNORECASE)
+_INPUT_TEXT = ("giris", "input", "lojik", "logic", "kontrol", "control", "enable", "secim", "select")
+_OUTPUT_TEXT = ("cikis", "output")
+_HS_NET = re.compile(r"(LVDS|USB|ETH|MDI|SGMII|PCIE|SATA|HDMI|SDI|MGT|GT[XHYP]|SERDES|DDR|CLK|MIPI|_?D[PM]\d*$)",
+                     re.IGNORECASE)
+_DIFF_SUFFIX = re.compile(r"^(?P<base>.+?)(?P<sep>[_\-]?)(?P<pol>P|N|H|L|\+|-|POS|NEG|DP|DM|DN)(?P<idx>\d*)$",
+                          re.IGNORECASE)
+_PAIR = {"P": "N", "N": "P", "H": "L", "L": "H", "+": "-", "-": "+", "POS": "NEG", "NEG": "POS", "DP": "DM",
+         "DM": "DP", "DN": "DP"}
+_V_RATING = re.compile(r"(?<![\d.])(\d+(?:[.,]\d+)?)\s*V(?:DC)?\b", re.IGNORECASE)
+_W_RATING = re.compile(r"(?<![\d.])(\d+/\d+|\d+(?:[.,]\d+)?)\s*(m?)W\b", re.IGNORECASE)
+
+
+def _net_short(net: str) -> str:
+    return net.rstrip("/").rsplit("/", 1)[-1] if net else net
+
+
+def _clean_pin_name(name) -> str:
+    return str(name or "").strip().upper().replace(" ", "")
+
+
+class BoardView:
+    """Kart bilgi JSON'u üzerinden sorgular (dizili parçalar)."""
+
+    def __init__(self, doc: dict, board=None, settings=None) -> None:
+        self.doc = doc
+        self.settings = settings
+        self.comps: dict[str, dict] = {c["refdes"]: c for c in doc.get("components", [])
+                                       if isinstance(c, dict) and c.get("refdes")}
+        self.refdes = set(self.comps)
+        self.pop = {r for r, c in self.comps.items() if c.get("populated", True) is not False}
+        self.rails = {r["net"]: r for r in doc.get("verified_rails", []) if isinstance(r, dict) and r.get("net")}
+        self.grounds = {n for n, r in self.rails.items() if r.get("type") == "ground"}
+        self.members: dict[str, list[tuple[str, str]]] = defaultdict(list)
+        self.all_members: dict[str, list[tuple[str, str]]] = defaultdict(list)
+        self.unconnected: list[tuple[str, str]] = []
+        for r, c in sorted(self.comps.items(), key=lambda kv: natural_key(kv[0])):
+            for p in c.get("pins") or []:
+                n, pin = p.get("net"), str(p.get("pin"))
+                if not n:
+                    if r in self.pop:
+                        self.unconnected.append((r, pin))
+                    continue
+                self.all_members[n].append((r, pin))
+                if r in self.pop:
+                    self.members[n].append((r, pin))
+        self.blocks = {b.get("block_id"): b for b in doc.get("blocks", []) if isinstance(b, dict)}
+        self.block_of = {r: c.get("block_id") for r, c in self.comps.items()}
+        self.tk = doc.get("test_knowledge") or {}
+        same = False
+        if board is not None:
+            h = (doc.get("meta") or {}).get("netlist_hash")
+            same = bool(h) and h == getattr(board.netlist, "sha256", None)
+        self.board = board if same else None
+
+    # --- parça bilgisi --------------------------------------------------------------------------------------
+    def cat(self, r: str) -> str:
+        return (self.comps.get(r) or {}).get("category") or ""
+
+    def tok(self, r: str) -> str:
+        return norm_token((self.comps.get(r) or {}).get("type") or "")
+
+    def text(self, r: str) -> str:
+        c = self.comps.get(r) or {}
+        return fold(" ".join(str(c.get(k) or "") for k in ("type", "description", "mpn", "datasheet_purpose")))
+
+    def kind(self, r: str) -> str:
+        t, pre, cat = self.tok(r), refdes_prefix(r), self.cat(r)
+        if cat == "ic":
+            return "ic"
+        if cat == "connector":
+            return "connector"
+        if cat == "test_point":
+            return "tp"
+        if "array" in t or "network" in t:
+            return "rarray"
+        rules = (("tvs", "tvs"), ("zener", "zener"), ("schottky", "diode"), ("diode", "diode"), ("led", "led"),
+                 ("ferrite", "ferrite"), ("bead", "ferrite"), ("inductor", "inductor"), ("choke", "inductor"),
+                 ("fuse", "fuse"), ("ptc", "fuse"), ("mosfet", "mosfet"), ("transistor", "transistor"),
+                 ("bjt", "transistor"), ("jumper", "jumper"), ("capacitor", "capacitor"), ("resistor", "resistor"),
+                 ("crystal", "crystal"), ("relay", "relay"), ("varistor", "tvs"))
+        for word, k in rules:
+            if word in t:
+                return k
+        by_prefix = {"R": "resistor", "C": "capacitor", "L": "inductor", "IND": "inductor", "FB": "ferrite",
+                     "F": "fuse", "TVS": "tvs", "ZD": "zener", "D": "diode", "LED": "led", "Q": "transistor",
+                     "TR": "transistor", "JP": "jumper", "Y": "crystal", "K": "connector", "REL": "relay",
+                     "RLY": "relay", "RV": "tvs"}
+        return by_prefix.get(pre, cat or "other")
+
+    def is_resistor(self, r: str) -> bool:
+        return self.kind(r) == "resistor"
+
+    def ohm(self, r: str) -> float | None:
+        c = self.comps.get(r) or {}
+        return parse_resistance(c.get("value")) if c.get("value") else parse_resistance(c.get("description"))
+
+    def farad(self, r: str) -> float | None:
+        c = self.comps.get(r) or {}
+        return parse_capacitance(c.get("value")) if c.get("value") else parse_capacitance(c.get("description"))
+
+    def value_text(self, r: str) -> str:
+        c = self.comps.get(r) or {}
+        return str(c.get("value") or c.get("description") or "değer yok")
+
+    def pin(self, r: str, pin: str) -> dict:
+        for p in (self.comps.get(r) or {}).get("pins") or []:
+            if str(p.get("pin")) == str(pin):
+                return p
+        return {}
+
+    def ds_name(self, r: str, pin: str) -> str:
+        return _clean_pin_name(self.pin(r, pin).get("datasheet_name"))
+
+    def pin_text(self, r: str, pin: str) -> str:
+        p = self.pin(r, pin)
+        return fold(" ".join(str(p.get(k) or "") for k in ("datasheet_function", "datasheet_electrical",
+                                                           "datasheet_connection", "datasheet_details")))
+
+    def label(self, r: str, pin: str) -> str:
+        name = self.ds_name(r, pin)
+        return f"{r}.{pin}" + (f" ({name})" if name and name != str(pin) else "")
+
+    def pins_of(self, r: str) -> list[tuple[str, str | None]]:
+        return [(str(p.get("pin")), p.get("net")) for p in (self.comps.get(r) or {}).get("pins") or []]
+
+    def nets_of(self, r: str) -> list[str]:
+        return [n for _p, n in self.pins_of(r) if n]
+
+    def ics(self) -> list[str]:
+        return [r for r in self.sorted(self.pop) if self.cat(r) == "ic"]
+
+    def connectors(self) -> list[str]:
+        return [r for r in self.sorted(self.pop) if self.cat(r) == "connector"]
+
+    def test_points(self) -> list[str]:
+        return [r for r in self.sorted(self.pop) if self.cat(r) == "test_point"]
+
+    @staticmethod
+    def sorted(refs) -> list[str]:
+        return sorted(refs, key=natural_key)
+
+    # --- ray / net ------------------------------------------------------------------------------------------
+    def rail_type(self, net: str | None) -> str | None:
+        return (self.rails.get(net) or {}).get("type") if net else None
+
+    def rail_v(self, net: str | None) -> float | None:
+        v = (self.rails.get(net) or {}).get("nominal_voltage") if net else None
+        return v if isinstance(v, (int, float)) else None
+
+    def is_rail(self, net: str | None) -> bool:
+        return bool(net) and net in self.rails and self.rails[net].get("type") in (
+            "positive_supply", "negative_supply", "ground")
+
+    def others(self, net: str, skip: str | None = None) -> list[tuple[str, str]]:
+        return [(r, p) for r, p in self.members.get(net, []) if r != skip]
+
+    def two_pin_other(self, r: str, net: str) -> str | None:
+        """İki bağlı pinli parçanın öbür ucundaki net (parça dizili değilse None)."""
+        if r not in self.pop:
+            return None
+        nets = [n for _p, n in self.pins_of(r) if n]
+        if len(nets) != 2 or net not in nets:
+            return None
+        return nets[1] if nets[0] == net else nets[0]
+
+    def ic_supply_voltage(self, r: str) -> float | None:
+        vs = [self.rail_v(n) for n in self.nets_of(r) if self.rail_type(n) == "positive_supply"]
+        vs = [v for v in vs if v is not None]
+        return max(vs) if vs else None
+
+    def is_programmable(self, r: str) -> bool:
+        if self.cat(r) != "ic":
+            return False
+        t = self.text(r)
+        if any(w in t for w in _PROGRAMMABLE):
+            return True
+        names = {self.ds_name(r, p) for p, _n in self.pins_of(r)}
+        return len(names & {"TCK", "TMS", "TDI", "TDO", "SWDIO", "SWCLK"}) >= 2
+
+    def is_regulator(self, r: str) -> bool:
+        c = self.comps.get(r) or {}
+        return self.cat(r) == "ic" and (bool(c.get("regulator_analysis")) or any(w in self.text(r) for w in _REG_WORDS))
+
+    def is_switcher(self, r: str) -> bool:
+        if not self.is_regulator(r):
+            return False
+        names = {self.ds_name(r, p) for p, _n in self.pins_of(r)}
+        t = self.text(r)
+        return bool(names & _SWITCHER_PINS) or any(w in t for w in ("buck", "boost", "switching", "anahtarlamali",
+                                                                    "dc/dc", "dc-dc", "dcdc", "step-down", "step-up"))
+
+    def series_reach(self, net: str, kinds: set[str], max_hops: int = 3) -> list[tuple[str, list[str]]]:
+        """Net'ten iki pinli ``kinds`` türü parçalar üzerinden ulaşılan net'ler: [(net, yol parçaları)]."""
+        out, seen, frontier = [], {net}, [(net, [])]
+        for _ in range(max_hops):
+            nxt = []
+            for cur, path in frontier:
+                for r, _p in self.members.get(cur, []):
+                    if r in path or self.kind(r) not in kinds:
+                        continue
+                    other = self.two_pin_other(r, cur)
+                    if other and other not in seen:
+                        seen.add(other)
+                        out.append((other, path + [r]))
+                        if not self.is_rail(other):
+                            nxt.append((other, path + [r]))
+            frontier = nxt
+        return out
+
+    def pull_resistors(self, net: str) -> list[tuple[str, str, float | None]]:
+        """Net'i doğrudan bir raya bağlayan dirençler: [(refdes, ray, ohm)]."""
+        out = []
+        for r, _p in self.members.get(net, []):
+            if self.is_resistor(r):
+                other = self.two_pin_other(r, net)
+                if other and self.is_rail(other):
+                    out.append((r, other, self.ohm(r)))
+        return out
+
+    def critical_patterns(self) -> list[re.Pattern]:
+        pats = []
+        for frag in getattr(self.settings, "critical_signals", []) or []:
+            try:
+                pats.append(re.compile(rf"(^|[^A-Z0-9])({frag})", re.IGNORECASE))
+            except re.error:
+                continue
+        return pats
+
+    def is_critical(self, net: str) -> bool:
+        name = _net_short(net).upper()
+        return any(p.search(name) for p in self.critical_patterns())
+
+    def signal_nets(self) -> list[str]:
+        return sorted((n for n in self.members if not self.is_rail(n)), key=natural_key)
+
+    def block_for_net(self, net: str) -> str | None:
+        blocks = [self.block_of.get(r) for r, _p in self.members.get(net, []) if self.block_of.get(r)]
+        if not blocks:
+            return None
+        return min(set(blocks), key=lambda b: (-blocks.count(b), natural_key(b)))   # eşitlikte ilk blok
+
+    def brief(self, r: str) -> dict:
+        c = self.comps.get(r) or {}
+        out = {"refdes": r, "category": c.get("category"), "type": c.get("type"), "mpn": c.get("mpn"),
+               "value": c.get("value"), "description": c.get("description")}
+        return {k: v for k, v in out.items() if v not in (None, "")}
+
+    def datasheet_brief(self, r: str) -> dict | None:
+        c = self.comps.get(r) or {}
+        if c.get("datasheet_status") != "found":
+            return None
+        out = {"refdes": r, "mpn": c.get("mpn"), "type": c.get("type"), "purpose": c.get("datasheet_purpose"),
+               "specs": c.get("datasheet_specs")}
+        if c.get("operating_limits"):
+            out["operating_limits"] = c["operating_limits"]
+        notes = c.get("datasheet_notes")
+        if isinstance(notes, dict):
+            keep = {k: v for k, v in notes.items() if re.search(r"test|mutlak|absolute|abs|thermal|isil", fold(k))}
+            if keep:
+                out["notes"] = keep
+        return {k: v for k, v in out.items() if v not in (None, "", {}, [])}
+
+    def pins_brief(self, r: str, only: set[str] | None = None) -> list[str]:
+        out = []
+        for p, n in self.pins_of(r):
+            if only is not None and p not in only:
+                continue
+            name = self.ds_name(r, p)
+            if n and self.is_rail(n):
+                v = self.rail_v(n)
+                conn = f"ray {n}" + (f" ({v:g} V)" if v is not None else "")
+            elif n:
+                parts = [f"{x}.{q}" for x, q in self.others(n, r)][:8]
+                conn = f"{n}: {', '.join(parts) or 'başka parça yok'}"
+            else:
+                conn = "bağlantısız"
+            out.append(f"{r}.{p}" + (f" ({name})" if name and name != p else "") + f" -> {conn}")
+        return out
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Kod kontrolleri
+# --------------------------------------------------------------------------------------------------------------
+
+def _cap(items: list, n: int = MAX_FINDINGS) -> tuple[list, int]:
+    return items[:n], max(0, len(items) - n)
+
+
+class _Checks:
+    def __init__(self, view: BoardView, settings) -> None:
+        self.v = view
+        self.s = settings
+
+    # yardımcı: sonucu kur
+    def done(self, a: Answer, status: str, summary: str, findings: list[Finding] | None = None) -> Answer:
+        a.status = status
+        a.summary = summary
+        items, extra = _cap(findings or [])
+        a.findings = items
+        if extra:
+            a.findings.append(Finding(f"… ve {extra} bulgu daha (dosyada ilk {MAX_FINDINGS} gösterildi)."))
+        return a
+
+    def f(self, text: str, refs=(), block: str | None = None) -> Finding:
+        refs = list(refs)
+        if block is None and refs:
+            block = self.v.block_of.get(refs[0].split(".")[0])
+        return Finding(text, refs, block)
+
+    # ---- İsimlendirme ----
+    def Q01(self, a: Answer) -> Answer:
+        v = self.v
+        nets = v.signal_nets()
+        auto = [n for n in nets if _AUTO_NET.match(_net_short(n))]
+        named = [n for n in nets if n not in auto]
+        a.evidence = [{"block_id": CARD, "total_signal_nets": len(nets), "auto_named_nets": len(auto),
+                       "named_signal_nets": [_net_short(n) for n in named][:300]}]
+        if auto:
+            a.findings = [self.f(f"{len(auto)} sinyal net'i otomatik adlı (ör. {', '.join(_net_short(n) for n in auto[:6])}); "
+                                 "işlevi adından anlaşılmıyor.")]
+        a.summary = f"{len(named)} adlı, {len(auto)} otomatik adlı sinyal net'i."
+        return a
+
+    _PROTOCOLS = {
+        "I2C": re.compile(r"(^|[^A-Z])(I2C|IIC|SDA|SCL|SMB)($|[^A-Z])", re.IGNORECASE),
+        "SPI": re.compile(r"(^|[^A-Z])(SPI|MOSI|MISO|SCLK|SCK|SDI|SDO|N?CS\d*($|_)|SS\d*($|_))", re.IGNORECASE),
+        "UART": re.compile(r"(^|[^A-Z])(UART|TXD?|RXD?|RTS|CTS)($|[^A-Z])", re.IGNORECASE),
+        "RS-422/485": re.compile(r"(422|485)", re.IGNORECASE),
+        "CAN": re.compile(r"(^|[^A-Z])CAN", re.IGNORECASE),
+    }
+
+    def Q02(self, a: Answer) -> Answer:
+        v = self.v
+        groups: dict[str, list[str]] = defaultdict(list)
+        for n in v.signal_nets():
+            for proto, pat in self._PROTOCOLS.items():
+                if pat.search(_net_short(n)):
+                    groups[proto].append(_net_short(n))
+        if not groups:
+            return self.done(a, UNKNOWN, "Ad deseninden haberleşme hattı (I2C, SPI, UART, RS-422/485, CAN) bulunamadı.")
+        findings = []
+        for proto, names in groups.items():
+            styles = defaultdict(list)
+            for nm in names:
+                styles["küçük harf" if nm != nm.upper() else "büyük harf"].append(nm)
+                styles["'-' ayırıcı" if "-" in nm else "'_' ayırıcı" if "_" in nm else "ayırıcısız"].append(nm)
+            if len(styles.get("küçük harf", [])) and len(styles.get("büyük harf", [])):
+                findings.append(self.f(f"{proto}: büyük/küçük harf karışık ({', '.join(styles['küçük harf'][:4])})."))
+            if styles.get("'-' ayırıcı") and styles.get("'_' ayırıcı"):
+                findings.append(self.f(f"{proto}: '-' ve '_' ayırıcı birlikte ({', '.join(styles[chr(39) + '-' + chr(39) + ' ayırıcı'][:4])})."))
+        a.evidence = [{"block_id": CARD, "protocol_nets": {p: sorted(set(n))[:120] for p, n in groups.items()}}]
+        a.findings = findings
+        a.summary = "; ".join(f"{p}: {len(set(n))} net" for p, n in groups.items())
+        return a
+
+    def Q03(self, a: Answer) -> Answer:
+        v = self.v
+        supplies = [n for n, r in v.rails.items() if r.get("type") in ("positive_supply", "negative_supply")]
+        if not supplies:
+            return self.done(a, UNKNOWN, "Onaylı besleme rayı yok.")
+        def style(name: str) -> str | None:
+            s = _net_short(name).upper()
+            if re.search(r"\d+[.,]\d+V", s):
+                return "3.3V biçimi"
+            if re.search(r"^[PN]\d+V\d*", s):
+                return "P3V3 biçimi"
+            if re.search(r"\d+V\d+", s):
+                return "3V3 biçimi"
+            if re.search(r"\d+V", s):
+                return "5V biçimi"
+            return None
+        styles = defaultdict(list)
+        for n in supplies:
+            st = style(n)
+            if st:
+                styles[st].append(_net_short(n))
+        findings = []
+        auto = [_net_short(n) for n in v.rails if _AUTO_NET.match(_net_short(n))]
+        if auto:
+            findings.append(self.f(f"Otomatik adlı ray: {', '.join(auto[:8])} (adı gerilimi ve işlevi belirtmiyor)."))
+        supplies = [n for n in supplies if not _AUTO_NET.match(_net_short(n))]
+        main = {k: x for k, x in styles.items() if k != "5V biçimi"}
+        if len(main) > 1:
+            findings.append(self.f("Gerilim yazımı karışık: " + "; ".join(f"{k}: {', '.join(x[:5])}" for k, x in main.items())))
+        by_v = defaultdict(list)
+        for n in supplies:
+            if v.rail_v(n) is not None:
+                by_v[v.rail_v(n)].append(_net_short(n))
+        for volt, names in sorted(by_v.items()):
+            plain = [x for x in names if not re.search(r"(_A|_D|A$|D$|_ISO|ISO|_IO|IO|_PLL|_FILT|_F$|ANA|DIG|AUX|CORE|INT)", x.upper())]
+            if len(plain) > 1:
+                findings.append(self.f(f"{volt:g} V için birden çok ad: {', '.join(names[:8])} (aynı ray mı, farklı bölüm mü? ad işlevi belirtmeli)."))
+        mixed_plus = [n for n in supplies if _net_short(n).startswith("+")]
+        if mixed_plus and len(mixed_plus) != len([n for n in supplies if v.rail_type(n) == "positive_supply" and style(n)]):
+            findings.append(self.f(f"'+' öneki bazı raylarda var bazılarında yok (ör. {', '.join(_net_short(n) for n in mixed_plus[:4])})."))
+        summary = f"{len(supplies)} besleme rayı; biçimler: " + (", ".join(f"{k} ({len(x)})" for k, x in styles.items()) or "gerilimsiz adlar")
+        return self.done(a, PARTIAL if findings else OK, summary, findings)
+
+    def Q04(self, a: Answer) -> Answer:
+        v = self.v
+        names = {_net_short(n).upper(): n for n in v.signal_nets()}
+        findings, pairs, std = [], 0, 0
+        seen = set()
+        for up, net in names.items():
+            m = _DIFF_SUFFIX.match(up)
+            if not m or up in seen:
+                continue
+            base, sep, pol, idx = m.group("base"), m.group("sep"), m.group("pol").upper(), m.group("idx")
+            partner_pols = [_PAIR[pol]] + (["DN"] if pol == "DP" else [])
+            partner = next((f"{base}{sep}{pp}{idx}" for pp in partner_pols if f"{base}{sep}{pp}{idx}" in names), None)
+            if not partner:
+                continue
+            seen |= {up, partner}
+            pairs += 1
+            if sep == "_" and pol in ("P", "N", "H", "L"):
+                std += 1
+            else:
+                findings.append(self.f(f"Çift {names[up]} / {names[partner]}: standart _P/_N veya _H/_L soneki değil.",
+                                       [r for r, _p in v.members.get(net, [])][:2]))
+        # Diferansiyel pin çiftine (datasheet adı ±, P/N, H/L) bağlı ama adı çift olmayan net'ler
+        for r in v.ics():
+            pins = {v.ds_name(r, p): (p, n) for p, n in v.pins_of(r) if n and not v.is_rail(n)}
+            for name, (p, n) in pins.items():
+                m = re.match(r"^(.*?)(P|\+|H)(\d*)$", name)
+                if not m or not m.group(1) or re.search(r"(CAP|FLY|^C\d|^[+-]?IN|BOOT|^V|REF|SENSE|SNS|FB)", m.group(1)):
+                    continue
+                other = None
+                for alt in ({"P": "N", "+": "-", "H": "L"}[m.group(2)],) + (("M",) if m.group(2) == "P" else ()):
+                    other = pins.get(f"{m.group(1)}{alt}{m.group(3)}")
+                    if other:
+                        break
+                if not other or re.match(r"^[+-]?IN", m.group(1)):
+                    continue
+                for net in (n, other[1]):
+                    up = _net_short(net).upper()
+                    if up not in seen and not re.search(r"_(P|N|H|L)\d*$", up):
+                        seen.add(up)
+                        findings.append(self.f(f"{net} diferansiyel pine ({r}.{p if net == n else other[0]}) bağlı, "
+                                               "adı _P/_N veya _H/_L soneki ile bitmiyor.", [f"{r}.{p if net == n else other[0]}"]))
+        if not pairs and not findings:
+            return self.done(a, UNKNOWN, "Ad deseni ve datasheet pin adlarından diferansiyel çift bulunamadı.")
+        summary = (f"Net adlarında {pairs} çift bulundu, {std} tanesi _P/_N veya _H/_L sonekli; diferansiyel pinlere "
+                   "(datasheet adı ±, P/N, H/L) bağlı net'ler de kontrol edildi.")
+        return self.done(a, PARTIAL if findings else OK, summary, findings)
+
+    def Q05(self, a: Answer) -> Answer:
+        v = self.v
+        allowed = {p.strip().upper() for p in getattr(self.s, "refdes_prefixes", []) if p.strip()}
+        if not allowed:
+            return self.done(a, UNKNOWN, "Ayarlarda Ek-A önek listesi boş.")
+        bad = defaultdict(list)
+        by_kind = defaultdict(lambda: defaultdict(list))
+        for r in v.sorted(v.comps):
+            pre = refdes_prefix(r)
+            if pre not in allowed:
+                bad[pre].append(r)
+            k = v.kind(r)
+            if k not in ("other", "ic"):
+                by_kind[k][pre].append(r)
+        findings = [self.f(f"Ek-A listesinde olmayan önek '{pre}': {', '.join(refs[:10])}" + (f" (+{len(refs) - 10})" if len(refs) > 10 else ""),
+                           refs[:5]) for pre, refs in sorted(bad.items())]
+        for k, pres in by_kind.items():
+            if len(pres) > 1:
+                desc = "; ".join(f"{p}: {', '.join(x[:4])}" for p, x in pres.items())
+                findings.append(self.f(f"Aynı tür ({k}) farklı öneklerle: {desc}", [x for xs in pres.values() for x in xs[:1]]))
+        status = BAD if bad else PARTIAL if findings else OK
+        return self.done(a, status, f"{len(v.comps)} parça, {len(bad)} uyumsuz önek.", findings)
+
+    def Q06(self, a: Answer) -> Answer:
+        v = self.v
+        digits = max(1, int(getattr(self.s, "block_number_digits", 2) or 2))
+        def key(r: str) -> str | None:
+            m = re.search(r"(\d+)$", r)
+            return m.group(1)[:digits] if m else None
+        findings, checked, good = [], 0, 0
+        for bid in sorted(v.blocks, key=natural_key):
+            refs = [r for r in v.blocks[bid].get("components") or [] if r in v.comps and v.cat(r) not in ("test_point",)]
+            keys = [key(r) for r in refs if key(r)]
+            if len(keys) < 3:
+                continue
+            ics = [r for r in refs if v.cat(r) == "ic"]
+            anchor_keys = [key(r) for r in ics if key(r)] or keys
+            major = min(set(anchor_keys), key=lambda k: (-keys.count(k), k))
+            outliers = [r for r in refs if key(r) and key(r) != major]
+            checked += len(refs)
+            good += len(refs) - len(outliers)
+            share = 1 - len(outliers) / max(len(refs), 1)
+            if share < 0.5:
+                findings.append(self.f(f"{bid} ({v.blocks[bid].get('name') or ''}): ortak numara grubu yok "
+                                       f"(en sık '{major}…', parçaların %{share * 100:.0f}'i).", refs[:3], bid))
+            elif outliers:
+                findings.append(self.f(f"{bid}: blok numarası '{major}…' iken farklı numaralı parçalar: "
+                                       f"{', '.join(v.sorted(outliers)[:12])}" + (f" (+{len(outliers) - 12})" if len(outliers) > 12 else ""),
+                                       v.sorted(outliers)[:5], bid))
+        if not checked:
+            return self.done(a, UNKNOWN, "Numara sırası değerlendirilecek blok yok.")
+        summary = (f"Kod bloklarına göre: {checked} parçanın {good} tanesi bloğunun numara grubunda "
+                   f"(numaranın ilk {digits} hanesi; ör. U48 → R487, R488).")
+        status = OK if not findings else PARTIAL if good / checked >= 0.5 else BAD
+        return self.done(a, status, summary, findings)
+
+    # ---- ERC / kütüphane ----
+    def Q07(self, a: Answer) -> Answer:
+        v = self.v
+        findings = []
+        if v.board is not None:
+            for issue in v.board.netlist.issues:
+                if issue.kind in ("dnp_no_part_number",):
+                    continue
+                findings.append(self.f(f"Netlist: {issue.message}", list(issue.refs)[:5]))
+        single = [n for n, mem in v.members.items() if len(mem) == 1 and not v.is_rail(n)]
+        for n in sorted(single, key=natural_key):
+            r, p = v.members[n][0]
+            if v.cat(r) == "test_point":
+                continue
+            findings.append(self.f(f"Tek pinli net {n}: yalnız {v.label(r, p)}.", [f"{r}.{p}"]))
+        for r, p in v.unconnected:
+            name = v.ds_name(r, p)
+            if name in _NC_NAMES or v.cat(r) in ("connector", "test_point"):
+                continue
+            findings.append(self.f(f"Bağlantısız pin {v.label(r, p)}.", [f"{r}.{p}"]))
+        dup = [r for r in v.comps if r.upper() in {x.upper() for x in v.comps if x != r}]
+        for r in dup:
+            findings.append(self.f(f"Refdes büyük/küçük harf farkıyla tekrar ediyor: {r}", [r]))
+        note = "" if v.board is not None else " (netlist yüklü değil: dönüştürücü uyarıları kontrol edilmedi)"
+        summary = (f"{len(single)} tek pinli sinyal net'i, {len(v.unconnected)} bağlantısız pin. ERC raporunun kendisi "
+                   f"netlist'te yok; netlist tutarlılığı kontrol edildi{note}.")
+        return self.done(a, BAD if findings else OK, summary, findings)
+
+    def Q08(self, a: Answer) -> Answer:
+        v = self.v
+        missing = [r for r in v.sorted(v.pop) if v.cat(r) != "test_point" and not (v.comps[r].get("mpn"))]
+        if v.board is not None:
+            missing = [r for r in v.sorted(v.pop) if v.cat(r) != "test_point"
+                       and not (v.board.netlist.components.get(r) and v.board.netlist.components[r].part_number)]
+        findings = [self.f(f"Parça numarası yok: {', '.join(missing[:20])}" + (f" (+{len(missing) - 20})" if len(missing) > 20 else ""),
+                           missing[:5])] if missing else []
+        summary = ("Merkezi kütüphane ve parça modeli bilgisi netlist'te yok; yalnız parça numarası olmayan parçalar "
+                   "listelendi (kütüphanede tanımsız olabilir).")
+        return self.done(a, PARTIAL if missing else UNKNOWN, summary, findings)
+
+    def Q09(self, a: Answer) -> Answer:
+        v = self.v
+        findings = []
+        for r, p in v.unconnected:
+            if v.cat(r) != "ic":
+                continue
+            name = v.ds_name(r, p)
+            if name and name not in _NC_NAMES and "nc" not in fold(name).split():
+                findings.append(self.f(f"{v.label(r, p)} bağlantısız ama datasheet'te NC değil.", [f"{r}.{p}"]))
+        for d in v.doc.get("discrepancies") or []:
+            if d.get("kind") == "nc_pin_connected":
+                findings.append(self.f(f"{d.get('id')}: NC pinine bağlantı — {d.get('netlist_evidence') or ''}",
+                                       d.get("pins") or [d.get("refdes")], d.get("block_id")))
+        summary = ("Netlist'te NC işareti alanı yok; bağlantısız pinler datasheet pin adıyla karşılaştırıldı. "
+                   f"{len(v.unconnected)} bağlantısız pin.")
+        return self.done(a, PARTIAL if findings else OK, summary, findings)
+
+    def Q10(self, a: Answer) -> Answer:
+        v = self.v
+        kinds = {"supply_polarity", "supply_pin_not_on_rail", "pin_count_mismatch", "unknown_pin", "type_mismatch",
+                 "nc_pin_connected"}
+        findings = []
+        for d in v.doc.get("discrepancies") or []:
+            if d.get("kind") in kinds:
+                decision = d.get("model_decision") or "karar yok"
+                findings.append(self.f(f"{d.get('id')} {d.get('kind')}: {d.get('datasheet_claim') or ''} / "
+                                       f"{d.get('netlist_evidence') or ''} (model kararı: {decision})",
+                                       d.get("pins") or [d.get("refdes")], d.get("block_id")))
+        mism = 0
+        for r in v.ics():
+            for p in v.comps[r].get("pins") or []:
+                if p.get("check_status") == "mismatch":
+                    mism += 1
+                    findings.append(self.f(f"{r}.{p.get('pin')}: pin kontrolü uyumsuz — {p.get('check_note') or p.get('expected_connection') or ''}",
+                                           [f"{r}.{p.get('pin')}"]))
+        polar = [r for r in v.sorted(v.pop) if v.kind(r) in ("diode", "zener", "tvs", "led")
+                 or (v.kind(r) == "capacitor" and re.search(r"(elec|tantal|polar|alumin)", v.text(r)))]
+        no_ds = [r for r in polar if v.comps[r].get("datasheet_status") != "found"]
+        summary = (f"{len(findings)} pin/sembol uyumsuzluğu (kod uyumsuzlukları ve modelin pin kontrolleri). "
+                   f"{len(polar)} kutuplu parçanın {len(no_ds)} tanesinde datasheet yok; yönleri netlist'ten doğrulanamadı.")
+        status = BAD if findings else (PARTIAL if no_ds else OK)
+        if no_ds:
+            findings.append(self.f(f"Yönü doğrulanamayan kutuplu parçalar (datasheet yok): {', '.join(no_ds[:15])}"
+                                   + (f" (+{len(no_ds) - 15})" if len(no_ds) > 15 else ""), no_ds[:5]))
+        return self.done(a, status, summary, findings)
+
+    # ---- Konnektörler ----
+    def Q11(self, a: Answer) -> Answer:
+        v = self.v
+        findings, checked = [], 0
+        for j in v.connectors():
+            pins = [(p, n) for p, n in v.pins_of(j) if n and p.isdigit()]
+            if len(pins) < 3:
+                continue
+            checked += 1
+            num = {int(p): n for p, n in pins}
+            gnd = {k for k, n in num.items() if n in v.grounds}
+            def near_gnd(k):
+                return any(k + d in gnd for d in (-2, -1, 1, 2))
+            far_power = [f"{j}.{k}" for k, n in sorted(num.items())
+                         if v.rail_type(n) in ("positive_supply", "negative_supply") and not near_gnd(k)]
+            if far_power and gnd:
+                findings.append(self.f(f"{j}: güç pinlerinin yanında dönüş (GND) pini yok: {', '.join(far_power[:8])}", far_power[:4]))
+            elif far_power and not gnd:
+                findings.append(self.f(f"{j}: güç pini var ama konnektörde GND pini yok.", far_power[:4]))
+            byname = {_net_short(n).upper(): k for k, n in num.items()}
+            for nm, k in byname.items():
+                m = _DIFF_SUFFIX.match(nm)
+                if not m or m.group("pol").upper() not in ("P", "H", "+", "DP", "POS"):
+                    continue
+                partner = f"{m.group('base')}{m.group('sep')}{_PAIR[m.group('pol').upper()]}{m.group('idx')}"
+                if partner in byname and abs(byname[partner] - k) > 2:
+                    findings.append(self.f(f"{j}: diferansiyel çift {nm}/{partner} yan yana değil (pin {k} ve {byname[partner]}).",
+                                           [f"{j}.{k}", f"{j}.{byname[partner]}"]))
+                if partner in byname and v.is_critical(nm) and not (near_gnd(k) or near_gnd(byname[partner])):
+                    findings.append(self.f(f"{j}: hızlı çift {nm}/{partner} yanında GND pini yok.", [f"{j}.{k}"]))
+            for k, n in sorted(num.items()):
+                nm = _net_short(n).upper()
+                if not v.is_rail(n) and _HS_NET.search(nm) and not near_gnd(k) and not _DIFF_SUFFIX.match(nm):
+                    findings.append(self.f(f"{j}.{k} hızlı sinyal {nm} yanında GND pini yok.", [f"{j}.{k}"]))
+        if not checked:
+            return self.done(a, UNKNOWN, "Pin numarası sayısal olan çok pinli konnektör yok.")
+        summary = (f"{checked} konnektörde pin numarası komşuluğuna göre (iki sıralı konnektörde ±2) kontrol edildi; "
+                   "şematik sembol yerleşimi netlist'te yok.")
+        return self.done(a, PARTIAL if findings else OK, summary, findings)
+
+    def Q12(self, a: Answer) -> Answer:
+        v = self.v
+        progs = [r for r in v.ics() if v.is_programmable(r)]
+        if not progs:
+            return self.done(a, OK, "Programlanabilir eleman (FPGA, MCU, CPLD, işlemci) tanınmadı.")
+        conn_nets = {n for j in v.connectors() for n in v.nets_of(j)}
+        findings, ok = [], 0
+        for r in progs:
+            dbg = [(p, n, v.ds_name(r, p)) for p, n in v.pins_of(r) if v.ds_name(r, p) in _DEBUG]
+            if not dbg:
+                findings.append(self.f(f"{r}: programlama/debug pini (TCK/TMS/SWDIO…) datasheet pin adlarında bulunamadı; "
+                                       "elle kontrol edin.", [r]))
+                continue
+            reached = set()
+            for p, n, name in dbg:
+                if not n:
+                    continue
+                nets = {n} | {x for x, _path in v.series_reach(n, {"resistor", "ferrite", "inductor", "jumper"}, 2)}
+                hit = nets & conn_nets
+                if hit:
+                    js = {jr for x in hit for jr, _q in v.members.get(x, []) if v.cat(jr) == "connector"}
+                    reached |= js
+            key = [name for _p, _n, name in dbg if name in ("TCK", "SWCLK", "PGC", "ICSPCLK", "UPDI", "CCLK")]
+            if reached:
+                ok += 1
+                findings_text = f"{r}: debug/programlama pinleri {', '.join(v.sorted(reached))} konnektörüne gidiyor."
+                a.findings.append(self.f(findings_text, [r] + v.sorted(reached)[:2]))
+            else:
+                findings.append(self.f(f"{r}: {', '.join(name for _p, _n, name in dbg[:6])} pinleri hiçbir konnektöre "
+                                       "ulaşmıyor (doğrudan ya da seri direnç üzerinden)." + ("" if key else " Saat pini tanınmadı."),
+                                       [f"{r}.{p}" for p, _n, _name in dbg[:3]]))
+        info = a.findings
+        status = OK if not findings else (PARTIAL if ok else BAD)
+        return self.done(a, status, f"{len(progs)} programlanabilir eleman, {ok} tanesinin programlama konnektörü var.",
+                         findings + info)
+
+    _PROTECT_KINDS = {"tvs", "zener", "diode"}
+
+    def _protected(self, net: str) -> list[str]:
+        v = self.v
+        prot = []
+        nets = [net] + [x for x, path in v.series_reach(net, {"resistor", "ferrite", "inductor"}, 1)]
+        for n in nets:
+            for r, _p in v.members.get(n, []):
+                k = v.kind(r)
+                if k in self._PROTECT_KINDS or (k == "ic" and re.search(r"(esd|tvs|protect|koruma|surge)", v.text(r))):
+                    prot.append(r)
+        return prot
+
+    def Q13(self, a: Answer) -> Answer:
+        v = self.v
+        findings, total, unprot_total = [], 0, 0
+        for j in v.connectors():
+            unprot = []
+            for p, n in v.pins_of(j):
+                if not n or n in v.grounds:
+                    continue
+                total += 1
+                if not self._protected(n):
+                    unprot.append(f"{j}.{p} ({_net_short(n)})")
+            if unprot:
+                unprot_total += len(unprot)
+                findings.append(self.f(f"{j}: {len(unprot)} pin korumasız: {', '.join(unprot[:10])}" +
+                                       (f" (+{len(unprot) - 10})" if len(unprot) > 10 else ""),
+                                       [x.split(" ")[0] for x in unprot[:4]]))
+        if not total:
+            return self.done(a, UNKNOWN, "Kart dışına çıkan (konnektör) sinyal/besleme pini yok.")
+        summary = (f"Konnektörlerde {total} ground dışı pin, {unprot_total} tanesinde TVS/zener/diyot ya da ESD "
+                   "entegresi yok (net'te veya bir seri parça ötesinde). Konnektörün kart içi olup olmadığı netlist'te yok.")
+        status = OK if not unprot_total else (BAD if unprot_total == total else PARTIAL)
+        return self.done(a, status, summary, findings)
+
+    def Q14(self, a: Answer) -> Answer:
+        v = self.v
+        ev = []
+        for j in v.connectors():
+            power = defaultdict(list)
+            for p, n in v.pins_of(j):
+                if n and v.is_rail(n):
+                    power[_net_short(n)].append(p)
+            if not power:
+                continue
+            item = {"block_id": v.block_of.get(j) or CARD, "connector": v.brief(j),
+                    "power_pins": {k: x for k, x in power.items()}, "datasheet": v.datasheet_brief(j)}
+            ev.append(item)
+        if not ev:
+            return self.done(a, UNKNOWN, "Güç/dönüş pini olan konnektör yok.")
+        with_ds = [e for e in ev if e.get("datasheet")]
+        if not with_ds:
+            names = ", ".join(e["connector"]["refdes"] for e in ev[:12])
+            return self.done(a, UNKNOWN, "Konnektörlerin datasheet'i (kontak akımı) ve yük akımları yok; "
+                             f"güç pinli konnektörler: {names}. Elle kontrol edin.")
+        a.evidence = ev
+        a.summary = f"{len(ev)} güç pinli konnektör, {len(with_ds)} tanesinin datasheet'i var."
+        return a
+
+    _SHELL = re.compile(r"(SHELL|SHIELD|SHLD|MOUNT|MH\d*|CASE|CHASSIS|GOVDE|EKRAN|^S\d+$|^SH\d*$|^G\d+$)", re.IGNORECASE)
+
+    def Q15(self, a: Answer) -> Answer:
+        v = self.v
+        findings, found = [], 0
+        chassis = {n for n in v.rails if re.search(r"(CHASSIS|SHIELD|SHLD|EARTH|^PE$|SASE|GOVDE)", _net_short(n), re.IGNORECASE)}
+        for j in v.connectors():
+            shells = [(p, n) for p, n in v.pins_of(j) if self._SHELL.search(v.ds_name(j, p) or "") or self._SHELL.search(p)]
+            for p, n in shells:
+                found += 1
+                if not n:
+                    findings.append(self.f(f"{j}.{p} (gövde/shield) bağlantısız.", [f"{j}.{p}"]))
+                elif n in chassis:
+                    a.findings.append(self.f(f"{j}.{p} doğrudan şasiye ({n}) bağlı.", [f"{j}.{p}"]))
+                elif n in v.grounds:
+                    findings.append(self.f(f"{j}.{p} doğrudan sinyal toprağına ({n}) bağlı; şasiye değil.", [f"{j}.{p}"]))
+                else:
+                    via = [f"{r} ({v.kind(r)} {v.value_text(r)})" for r, _q in v.others(n, j)]
+                    to_chassis = [x for x, path in v.series_reach(n, {"resistor", "capacitor", "ferrite"}, 1) if x in chassis]
+                    text = f"{j}.{p} {n} üzerinden: {', '.join(via[:6]) or 'başka parça yok'}"
+                    (a.findings if to_chassis else findings).append(
+                        self.f(text + (" → şasi" if to_chassis else " (şasiye ulaşmıyor)"), [f"{j}.{p}"]))
+        if not found:
+            return self.done(a, UNKNOWN, "Konnektörlerde gövde/shield pini tanınmadı (pin adı SHELL/SHIELD/MH… yok); "
+                             "kablo shield bağlantısı netlist'ten belirlenemiyor.")
+        status = OK if not findings else PARTIAL
+        return self.done(a, status, f"{found} gövde/shield pini incelendi; şasi net'leri: {', '.join(sorted(chassis)) or 'yok'}.",
+                         findings + a.findings)
+
+    def Q16(self, a: Answer) -> Answer:
+        v = self.v
+        ev = []
+        for j in v.connectors():
+            hs = [f"{j}.{p} {_net_short(n)}" for p, n in v.pins_of(j)
+                  if n and not v.is_rail(n) and (_HS_NET.search(_net_short(n)) or _DIFF_SUFFIX.match(_net_short(n).upper()))]
+            if hs:
+                ev.append({"block_id": v.block_of.get(j) or CARD, "connector": v.brief(j), "high_speed_pins": hs[:40],
+                           "datasheet": v.datasheet_brief(j)})
+        if not ev:
+            return self.done(a, UNKNOWN, "Konnektörlere çıkan yüksek hızlı hat ad deseninden tanınmadı "
+                             "(LVDS, USB, ETH, CLK, _P/_N…).")
+        a.findings = [self.f(f"{e['connector']['refdes']}: {len(e['high_speed_pins'])} hızlı hat pini" +
+                             ("" if e.get("datasheet") else " (konnektör datasheet'i yok)"), [e["connector"]["refdes"]]) for e in ev]
+        if not any(e.get("datasheet") for e in ev):
+            return self.done(a, UNKNOWN, "Hızlı hat çıkan konnektörlerin datasheet'i (hız, empedans) yok; elle kontrol edin.",
+                             a.findings)
+        a.evidence = ev
+        a.summary = f"{len(ev)} konnektörde hızlı hat var."
+        return a
+
+    # ---- Güç ----
+    def Q17(self, a: Answer) -> Answer:
+        v = self.v
+        iso = [r for r in v.sorted(v.pop) if v.cat(r) in ("ic", "discrete") and any(w in v.text(r) for w in _ISOLATION_WORDS)]
+        grounds = sorted(v.grounds, key=natural_key)
+        findings = []
+        if not iso:
+            if len(grounds) <= 1:
+                return self.done(a, OK, "Yalıtım elemanı (izolatör, optokuplör, izoleli DC/DC) tanınmadı; tek toprak: "
+                                 + (", ".join(grounds) or "yok") + ".")
+        domains = {}
+        for r in iso:
+            gs = sorted({n for n in v.nets_of(r) if n in v.grounds}, key=natural_key)
+            domains[r] = gs
+            if len(gs) < 2:
+                findings.append(self.f(f"{r} yalıtım elemanı ama iki ayrı toprağa bağlı değil (topraklar: {', '.join(gs) or 'yok'}).", [r]))
+        bridges = []
+        for r in v.sorted(v.pop):
+            gs = {n for n in v.nets_of(r) if n in v.grounds}
+            if len(gs) >= 2 and r not in iso:
+                k = v.kind(r)
+                if k in ("resistor", "ferrite", "jumper", "inductor") and (v.ohm(r) in (None, 0.0) or k != "resistor"):
+                    bridges.append(f"{r} ({v.kind(r)} {v.value_text(r)}: {' ↔ '.join(sorted(gs))})")
+        if bridges and iso:
+            findings.append(self.f(f"Topraklar arasında doğrudan köprü: {', '.join(bridges[:8])}; yalıtımı kısa devre edebilir.",
+                                   [b.split(" ")[0] for b in bridges[:4]]))
+        unnamed = [g for g in grounds if not re.search(r"(ISO|_[A-Z0-9]+$|[A-Z]GND|GND[A-Z0-9_]+|CHASSIS|EARTH|PE)",
+                                                       _net_short(g).upper()) and len(grounds) > 1]
+        if len(unnamed) > 1:
+            findings.append(self.f(f"Birden çok toprak var ama adları bölümü belirtmiyor: {', '.join(unnamed)}"))
+        info = [self.f(f"{r}: topraklar {', '.join(gs) or 'yok'}", [r]) for r, gs in domains.items()]
+        summary = f"Topraklar: {', '.join(grounds) or 'yok'}; yalıtım elemanları: {', '.join(iso) or 'yok'}."
+        return self.done(a, PARTIAL if findings else OK, summary, findings + info)
+
+    def _input_rails(self) -> list[tuple[str, str]]:
+        """(ray, konnektör pini) — güç ağacında kaynağı giriş konnektörü olan raylar."""
+        out = []
+        for row in self.v.tk.get("power_tree_code") or []:
+            src = str(row.get("source") or "")
+            if "konnekt" in fold(str(row.get("source_kind") or "")) or re.match(r"^[A-Z]+\d+\.\w+$", src) and \
+                    self.v.cat(src.split(".")[0]) == "connector":
+                out.append((row.get("rail"), src))
+        return out
+
+    def _path_parts(self, start_nets: set[str], max_hops: int = 4) -> tuple[set[str], set[str]]:
+        """Giriş yolunda seri (2 pinli) parçalar ve geçilen net'ler (kondansatör hariç)."""
+        v = self.v
+        nets, parts, frontier = set(start_nets), set(), list(start_nets)
+        for _ in range(max_hops):
+            nxt = []
+            for cur in frontier:
+                for r, _p in v.members.get(cur, []):
+                    k = v.kind(r)
+                    if k in ("capacitor", "connector", "tp", "ic") or r in parts:
+                        continue
+                    if k in ("mosfet", "transistor"):
+                        others = [n for n in v.nets_of(r) if n not in nets]
+                        if any(n not in v.grounds for n in others):
+                            parts.add(r)
+                            for n in others:
+                                if n not in v.grounds and not (v.is_rail(n) and n in nets):
+                                    nets.add(n)
+                                    nxt.append(n)
+                        continue
+                    other = v.two_pin_other(r, cur)
+                    if other and other not in v.grounds:
+                        parts.add(r)
+                        if other not in nets:
+                            nets.add(other)
+                            nxt.append(other)
+            frontier = nxt
+        return parts, nets
+
+    def Q18(self, a: Answer) -> Answer:
+        v = self.v
+        inputs = self._input_rails()
+        if not inputs:
+            # güç ağacı yoksa: konnektöre giden pozitif raylar
+            for j in v.connectors():
+                for p, n in v.pins_of(j):
+                    if v.rail_type(n) == "positive_supply":
+                        inputs.append((n, f"{j}.{p}"))
+        if not inputs:
+            return self.done(a, UNKNOWN, "Güç girişi (konnektörden gelen besleme rayı) bulunamadı.")
+        findings, all_ok, seen = [], 0, set()
+        for rail, src in inputs:
+            if rail in seen:
+                continue
+            seen.add(rail)
+            j_net = v.pin(*src.split(".", 1)).get("net") if "." in src else rail
+            start = {x for x in (j_net, rail) if x}
+            parts, nets = self._path_parts(start)
+            fuse = [r for r in parts if v.kind(r) == "fuse"]
+            rev = [r for r in parts if v.kind(r) in ("diode", "mosfet", "transistor")]
+            ics = {r for n in nets for r, _p in v.members.get(n, []) if v.cat(r) == "ic"
+                   and re.search(r"(efuse|e-fuse|hot.?swap|ideal diode|reverse|current limit|akim sinir|surge|load switch|protect)", v.text(r))}
+            tvs = {r for n in nets for r, _p in v.members.get(n, []) if v.kind(r) == "tvs"}
+            have = []
+            have.append(f"sigorta: {', '.join(v.sorted(fuse)) or 'yok'}")
+            have.append(f"ters polarite: {', '.join(v.sorted(rev)) or 'yok'}")
+            have.append(f"akım sınırlama/koruma entegresi: {', '.join(v.sorted(ics)) or 'yok'}")
+            have.append(f"TVS: {', '.join(v.sorted(tvs)) or 'yok'}")
+            text = f"Giriş {rail} ({src}): " + "; ".join(have)
+            refs = [src] + v.sorted(set(fuse) | set(rev) | ics)[:4]
+            if (fuse or ics) and (rev or ics):
+                all_ok += 1
+                a.findings.append(self.f(text, refs))
+            else:
+                findings.append(self.f(text, refs))
+        status = OK if not findings else (PARTIAL if all_ok else BAD)
+        summary = (f"{len(seen)} güç girişi; {all_ok} tanesinde hem sigorta/akım sınırlama hem ters polarite koruması var "
+                   "(giriş yolundaki seri parçalar ve net'teki koruma entegreleri).")
+        return self.done(a, status, summary, findings + a.findings)
+
+    def Q19(self, a: Answer) -> Answer:
+        v = self.v
+        input_rails = {r for r, _s in self._input_rails()}
+        findings, checked = [], 0
+        for j in v.connectors():
+            for p, n in v.pins_of(j):
+                if not n:
+                    continue
+                rail = n if v.rail_type(n) in ("positive_supply", "negative_supply") else None
+                via = []
+                if not rail:
+                    for x, path in v.series_reach(n, {"fuse", "resistor", "ferrite", "inductor"}, 2):
+                        if any(v.is_resistor(r) and (v.ohm(r) is None or v.ohm(r) > 10) for r in path):
+                            continue          # yüksek değerli direnç: güç hattı değil (bölücü, çekme)
+                        if v.rail_type(x) in ("positive_supply", "negative_supply"):
+                            rail, via = x, path
+                            break
+                if not rail or rail in input_rails:
+                    continue
+                checked += 1
+                prot = [r for r in via if v.kind(r) == "fuse" or (v.kind(r) == "resistor" and (v.ohm(r) or 0) > 0)]
+                switch_ic = [r for r, _q in v.members.get(n, []) if v.cat(r) == "ic"
+                             and re.search(r"(load switch|efuse|current limit|power switch|akim sinir|high.?side)", v.text(r))]
+                if prot or switch_ic:
+                    a.findings.append(self.f(f"{j}.{p} → {rail}: koruma {', '.join(prot + switch_ic)}", [f"{j}.{p}"] + (prot + switch_ic)[:2]))
+                else:
+                    findings.append(self.f(f"{j}.{p}: kart üzerinde üretilen {rail} kart dışına korumasız çıkıyor"
+                                           + (f" (yol: {', '.join(via)})" if via else " (doğrudan)") + ".", [f"{j}.{p}"]))
+        if not checked:
+            return self.done(a, OK, "Kartta üretilip konnektörle dışarı çıkan güç hattı bulunamadı.")
+        status = OK if not findings else (PARTIAL if a.findings else BAD)
+        return self.done(a, status, f"Dışarı çıkan {checked} güç pini; {len(findings)} tanesinde seri sigorta/direnç ya da "
+                         "yük anahtarı yok. Regülatörün kendi akım sınırı datasheet'te olabilir (elle kontrol).",
+                         findings + a.findings)
+
+    def _regulators(self) -> list[str]:
+        return [r for r in self.v.ics() if self.v.is_regulator(r)]
+
+    def _rail_loads(self, rail: str) -> list[str]:
+        v = self.v
+        return v.sorted({r for r, _p in v.members.get(rail, []) if v.cat(r) in ("ic", "discrete", "connector")})
+
+    def _reg_item(self, r: str) -> dict:
+        v = self.v
+        c = v.comps[r]
+        ra = c.get("regulator_analysis") or {}
+        out_rail = ra.get("output_net")
+        loads = self._rail_loads(out_rail) if out_rail else []
+        loads = [x for x in loads if x != r]
+        return {"block_id": v.block_of.get(r) or CARD, "regulator": v.brief(r), "regulator_analysis": ra or None,
+                "pins": v.pins_brief(r)[:24], "datasheet": v.datasheet_brief(r),
+                "loads_on_output_rail": [{**v.brief(x), "supply_specs": _supply_specs(v, x)} for x in loads[:30]]}
+
+    def Q20(self, a: Answer) -> Answer:
+        regs = self._regulators()
+        if not regs:
+            return self.done(a, UNKNOWN, "Regülatör tanınmadı.")
+        a.evidence = [dict(self._reg_item(r), block_id=CARD) for r in regs]
+        a.summary = f"{len(regs)} regülatör; yük akımları entegre datasheet'lerinden (varsa) model tarafından toplanır."
+        return a
+
+    def Q21(self, a: Answer) -> Answer:
+        v = self.v
+        progs = [r for r in v.ics() if v.is_programmable(r)]
+        if not progs:
+            return self.done(a, OK, "FPGA/işlemci tanınmadı; açılış sırası gereksinimi yok.")
+        regs = self._regulators()
+        ctrl = []
+        for r in regs:
+            for cp in v.comps[r].get("control_pins") or []:
+                ctrl.append({"regulator": r, **{k: cp.get(k) for k in ("pin", "name", "net", "state", "drivers", "via")}})
+            pg = [f"{r}.{p} -> {n}: " + ", ".join(f"{x}.{q}" for x, q in v.others(n, r)[:6])
+                  for p, n in v.pins_of(r) if n and v.ds_name(r, p) in ("PG", "PGOOD", "POK", "PWRGD", "PGD")]
+            if pg:
+                ctrl.append({"regulator": r, "power_good": pg})
+        a.evidence = [{"block_id": CARD,
+                       "processors": [{**v.brief(r), "supply_pins": [x for x in v.pins_brief(r) if " ray " in f" {x.split('->')[-1]} "
+                                                                     or "-> ray" in x][:40],
+                                       "datasheet": v.datasheet_brief(r)} for r in progs],
+                       "power_tree_code": v.tk.get("power_tree_code"), "regulator_controls": ctrl}]
+        a.summary = f"{len(progs)} FPGA/işlemci, {len(regs)} regülatör."
+        return a
+
+    def Q22(self, a: Answer) -> Answer:
+        v = self.v
+        findings, ev = [], []
+        rail_caps = defaultdict(list)
+        for n in v.members:
+            for r, _p in v.members[n]:
+                if v.kind(r) == "capacitor":
+                    o = v.two_pin_other(r, n)
+                    if o and (o in v.grounds or v.rail_type(o) in ("positive_supply", "negative_supply")) and o != n:
+                        rail_caps[n].append(r)
+        rail_pin_count = defaultdict(int)
+        for r in v.ics():
+            for p, n in v.pins_of(r):
+                if n and v.rail_type(n) in ("positive_supply", "negative_supply"):
+                    rail_pin_count[n] += 1
+        for r in v.ics():
+            sup = [(p, n) for p, n in v.pins_of(r) if n and n not in v.grounds and
+                   (v.rail_type(n) in ("positive_supply", "negative_supply") or _SUPPLY_PIN.match(v.ds_name(r, p) or ""))]
+            sup = [(p, n) for p, n in sup if not (v.ds_name(r, p) or "").upper().startswith(("GND", "VSS", "AGND", "DGND", "PGND"))
+                   or v.rail_type(n) != "ground"]
+            if not sup:
+                continue
+            missing, detail = [], []
+            for p, n in sup:
+                caps = rail_caps.get(n, [])
+                vals = [f"{c} {v.value_text(c)}" for c in caps[:6]]
+                detail.append(f"{v.label(r, p)} -> {n}: " + (", ".join(vals) if vals else "kondansatör yok")
+                              + (f" (rayda {rail_pin_count[n]} entegre besleme pini, {len(caps)} kondansatör)" if v.is_rail(n) else ""))
+                if not caps:
+                    missing.append(f"{r}.{p}")
+            if missing:
+                findings.append(self.f(f"{r}: besleme pininde dekuplaj kondansatörü yok: {', '.join(missing)}", missing[:3]))
+            supply_recs = [f"{v.label(r, p)}: {v.pin(r, p).get('datasheet_connection')}" for p, _n in sup
+                           if v.pin(r, p).get("datasheet_connection")]
+            ev.append({"block_id": v.block_of.get(r) or CARD, "ic": v.brief(r), "supply_pins": detail[:16],
+                       "datasheet_supply_pin_recommendations": supply_recs[:12],
+                       "datasheet_specs": (v.comps[r].get("datasheet_specs") if v.comps[r].get("datasheet_status") == "found" else None)})
+        if not ev:
+            return self.done(a, UNKNOWN, "Besleme pini tanınan entegre yok.")
+        a.evidence = ev
+        a.findings = findings
+        a.summary = (f"{len(ev)} entegrenin besleme pinleri incelendi, {len(findings)} tanesinde kondansatör yok. "
+                     "Paylaşılan raylarda kondansatörün entegreye yakınlığı netlist'ten bilinmez.")
+        return a
+
+    def Q23(self, a: Answer) -> Answer:
+        v = self.v
+        findings, n_adj = [], 0
+        for r in self._regulators():
+            ra = v.comps[r].get("regulator_analysis") or {}
+            if ra.get("basis") != "feedback" and not ra.get("feedback_pin"):
+                continue
+            n_adj += 1
+            exp, rail = ra.get("expected_output"), ra.get("output_net")
+            text = f"{r}: {ra.get('expression') or 'hesap yok'} → {exp if exp is not None else '?'} V, ray {rail} {ra.get('rail_voltage')} V"
+            if ra.get("match") is False:
+                findings.append(self.f(text + f" (%{ra.get('deviation_percent')} sapma).", [r]))
+                continue
+            if exp is None:
+                findings.append(self.f(text + " (çıkış hesaplanamadı).", [r]))
+                continue
+            for d in v.doc.get("discrepancies") or []:
+                if d.get("kind") == "supply_out_of_range" and any(str(x).split(".")[0] in self._rail_loads(rail) for x in d.get("pins") or [d.get("refdes")]):
+                    findings.append(self.f(f"{rail} rayındaki {d.get('refdes')} için besleme aralık dışı: {d.get('datasheet_claim')}",
+                                           [d.get("refdes")]))
+            a.findings.append(self.f(text + " — uygun.", [r]))
+        for d in v.doc.get("discrepancies") or []:
+            if d.get("kind") == "regulator_output_mismatch" and not any(d.get("refdes") in f.refs for f in findings):
+                findings.append(self.f(f"{d.get('id')}: {d.get('netlist_evidence')}", [d.get("refdes")], d.get("block_id")))
+        if not n_adj and not findings:
+            return self.done(a, UNKNOWN, "Geri besleme bölücülü (ayarlanabilir) regülatör bulunamadı ya da FB pini tanınmadı.")
+        status = BAD if findings else OK
+        return self.done(a, status, f"{n_adj} ayarlanabilir regülatör; çıkış = Vfb·(1+Rüst/Ralt) kodla hesaplandı.",
+                         findings + a.findings)
+
+    def Q24(self, a: Answer) -> Answer:
+        regs = self._regulators()
+        if not regs:
+            return self.done(a, UNKNOWN, "Regülatör tanınmadı.")
+        a.evidence = [dict(self._reg_item(r), block_id=CARD,
+                           max_ambient_c=getattr(self.s, "max_ambient_c", 85.0)) for r in regs]
+        a.summary = f"{len(regs)} regülatör; en yüksek ortam {getattr(self.s, 'max_ambient_c', 85.0):g} °C."
+        return a
+
+    def Q25(self, a: Answer) -> Answer:
+        v = self.v
+        findings = []
+        for d in v.doc.get("discrepancies") or []:
+            if d.get("kind") in ("supply_out_of_range", "supply_polarity", "ic_without_supply"):
+                findings.append(self.f(f"{d.get('id')} {d.get('kind')}: {d.get('datasheet_claim') or ''} / {d.get('netlist_evidence') or ''}",
+                                       d.get("pins") or [d.get("refdes")], d.get("block_id")))
+        for r in v.ics():
+            for lim in v.comps[r].get("operating_limits") or []:
+                if not isinstance(lim, dict):
+                    continue
+                if "besleme" in fold(str(lim.get("parameter") or "")) or "supply" in fold(str(lim.get("parameter") or "")):
+                    if lim.get("within_limits") is False or lim.get("code_within_limits") is False:
+                        findings.append(self.f(f"{r}: {lim.get('parameter')} {lim.get('min')}–{lim.get('max')} {lim.get('unit') or ''}, "
+                                               f"kartta {lim.get('board_value') or lim.get('code_board_value')}", [r]))
+        with_ds = [r for r in v.ics() if v.comps[r].get("datasheet_status") == "found"]
+        no_ds = [r for r in v.ics() if r not in with_ds]
+        summary = (f"{len(with_ds)} datasheet'li entegrenin besleme gerilimi datasheet aralığıyla karşılaştırıldı; "
+                   f"{len(no_ds)} entegrenin datasheet'i yok.")
+        if no_ds:
+            findings_extra = [self.f(f"Datasheet'siz entegreler (kontrol edilemedi): {', '.join(no_ds[:15])}", no_ds[:4])]
+        else:
+            findings_extra = []
+        status = BAD if findings else (PARTIAL if no_ds else OK)
+        return self.done(a, status, summary, findings + findings_extra)
+
+    def Q26(self, a: Answer) -> Answer:
+        v = self.v
+        regs = self._regulators()
+        if not regs:
+            return self.done(a, UNKNOWN, "Regülatör tanınmadı.")
+        findings = []
+        for d in v.doc.get("discrepancies") or []:
+            if d.get("kind") == "supply_out_of_range" and d.get("refdes") in regs:
+                findings.append(self.f(f"{d.get('id')}: {d.get('datasheet_claim')} / {d.get('netlist_evidence')}",
+                                       [d.get("refdes")], d.get("block_id")))
+        ev = []
+        for r in regs:
+            item = self._reg_item(r)
+            ra = v.comps[r].get("regulator_analysis") or {}
+            inp = ra.get("input_net")
+            if inp:
+                item["input_rail"] = {"net": inp, "voltage": v.rail_v(inp),
+                                      "protection_on_input": v.sorted(self._protected(inp))[:6],
+                                      "input_caps": [f"{c} {v.value_text(c)}" for c, _p in v.members.get(inp, [])
+                                                     if v.kind(c) == "capacitor"][:8]}
+            item.pop("loads_on_output_rail", None)
+            ev.append(item)
+        a.evidence = ev
+        a.findings = findings
+        a.summary = f"{len(regs)} regülatörün giriş gerilimi; kod aralık dışı {len(findings)} kayıt buldu."
+        return a
+
+    def Q27(self, a: Answer) -> Answer:
+        v = self.v
+        sw = [r for r in self._regulators() if v.is_switcher(r)]
+        if not sw:
+            return self.done(a, OK, "Anahtarlamalı güç çevirici tanınmadı.")
+        ev, findings = [], []
+        for r in sw:
+            ra = v.comps[r].get("regulator_analysis") or {}
+            inp = ra.get("input_net") or next((n for p, n in v.pins_of(r) if v.ds_name(r, p) in ("VIN", "IN", "PVIN")), None)
+            if not inp:
+                findings.append(self.f(f"{r}: giriş pini tanınmadı.", [r]))
+                continue
+            caps = [f"{c} {v.value_text(c)}" for c, _p in v.members.get(inp, []) if v.kind(c) == "capacitor"]
+            series = [f"{x} ({v.kind(x)} {v.value_text(x)})" for x, _p in v.members.get(inp, [])
+                      if v.kind(x) in ("ferrite", "inductor", "fuse", "resistor") and v.two_pin_other(x, inp)]
+            tvs = v.sorted(self._protected(inp))
+            if not caps:
+                findings.append(self.f(f"{r}: giriş ({inp}) üzerinde kondansatör yok.", [r]))
+            ev.append({"block_id": v.block_of.get(r) or CARD, "converter": v.brief(r), "input_net": inp,
+                       "input_caps": caps[:12], "series_filter_parts": series[:6], "transient_protection": tvs[:6],
+                       "datasheet": v.datasheet_brief(r)})
+        a.evidence = ev
+        a.findings = findings
+        a.summary = f"{len(sw)} anahtarlamalı çevirici."
+        return a
+
+    # ---- Sinyal ----
+    def Q28(self, a: Answer) -> Answer:
+        v = self.v
+        ev = []
+        for n in v.signal_nets():
+            ics = [(r, p) for r, p in v.members[n] if v.cat(r) == "ic"]
+            volts = {r: v.ic_supply_voltage(r) for r, _p in ics}
+            known = {x for x in volts.values() if x is not None}
+            if len(ics) >= 2 and len(known) >= 2:
+                ev.append({"block_id": v.block_for_net(n) or CARD, "net": n,
+                           "ic_pins": [f"{v.label(r, p)} [besleme {volts[r]:g} V]" if volts[r] is not None else v.label(r, p)
+                                       for r, p in ics][:8]})
+        for d in v.doc.get("discrepancies") or []:
+            if d.get("kind") == "logic_level":
+                ev.append({"block_id": d.get("block_id") or CARD, "code_discrepancy": {k: d.get(k) for k in
+                           ("id", "refdes", "pins", "datasheet_claim", "netlist_evidence", "model_decision")}})
+        if not ev:
+            return self.done(a, OK, "Farklı besleme gerilimli entegreler arasında doğrudan lojik hat bulunamadı.")
+        a.evidence = ev
+        a.summary = f"{len(ev)} farklı besleme gerilimli entegre arası hat / lojik seviye kaydı."
+        return a
+
+    def Q29(self, a: Answer) -> Answer:
+        v = self.v
+        ev = []
+        for r in v.ics():
+            for p, n in v.pins_of(r):
+                if not n or v.is_rail(n):
+                    continue
+                loads = []
+                for x, q in v.others(n, r):
+                    k = v.kind(x)
+                    if k in ("led", "relay", "transistor", "mosfet"):
+                        loads.append(f"{x}.{q} ({k})")
+                    elif k == "resistor":
+                        o = v.two_pin_other(x, n)
+                        ohm = v.ohm(x)
+                        if o and v.is_rail(o) and ohm is not None and ohm < 1000:
+                            loads.append(f"{x} {v.value_text(x)} → {o}")
+                        elif o and not v.is_rail(o):
+                            far = [f"{y}.{z} ({v.kind(y)})" for y, z in v.others(o, x) if v.kind(y) in ("led", "relay", "transistor", "mosfet")]
+                            if far:
+                                loads.append(f"{x} {v.value_text(x)} → " + ", ".join(far[:3]))
+                if loads:
+                    ev.append({"block_id": v.block_of.get(r) or CARD, "driver": v.label(r, p), "loads": loads[:8]})
+        if not ev:
+            return self.done(a, OK, "Entegre çıkışından LED/röle/transistör ya da düşük değerli dirençle yüklenen hat bulunamadı.")
+        a.evidence = ev[:MAX_EVIDENCE * 2]
+        a.summary = f"{len(ev)} sürücü pini akım çeken yüke (LED, röle, transistör, <1 kΩ) bağlı."
+        return a
+
+    def _bus_pairs(self) -> list[tuple[str, str, str, list[str]]]:
+        """Diferansiyel/haberleşme çiftleri: (net1, net2, açıklama, transceiver pinleri)."""
+        v = self.v
+        out, seen = [], set()
+        names = {"A": "B", "Y": "Z", "CANH": "CANL", "D+": "D-", "DO+": "DO-", "RO+": "RO-", "DI+": "DI-",
+                 "TX+": "TX-", "RX+": "RX-", "INP": "INN", "OUTP": "OUTN", "DP": "DM"}
+        for r in v.ics():
+            t = v.text(r)
+            if not any(w in t for w in _TRANSCEIVER_WORDS) and not re.search(r"(485|422|can|lvds)", t):
+                continue
+            pins = {v.ds_name(r, p): (p, n) for p, n in v.pins_of(r) if n}
+            for a_name, b_name in names.items():
+                if a_name in pins and b_name in pins:
+                    n1, n2 = pins[a_name][1], pins[b_name][1]
+                    key = tuple(sorted((n1, n2)))
+                    if key not in seen and n1 != n2:
+                        seen.add(key)
+                        out.append((n1, n2, f"{r} {a_name}/{b_name}", [f"{r}.{pins[a_name][0]}", f"{r}.{pins[b_name][0]}"]))
+        names_up = {_net_short(n).upper(): n for n in v.signal_nets()}
+        for up, n in names_up.items():
+            m = _DIFF_SUFFIX.match(up)
+            if not m or m.group("pol").upper() not in ("P", "H", "+"):
+                continue
+            partner = names_up.get(f"{m.group('base')}{m.group('sep')}{_PAIR[m.group('pol').upper()]}{m.group('idx')}")
+            if partner and re.search(r"(422|485|CAN|LVDS|SDI|RS)", up):
+                key = tuple(sorted((n, partner)))
+                if key not in seen:
+                    seen.add(key)
+                    out.append((n, partner, f"ad: {up}", []))
+        return out
+
+    def _termination(self, n1: str, n2: str) -> list[str]:
+        v = self.v
+        terms = []
+        for r, _p in v.members.get(n1, []):
+            if v.is_resistor(r) and v.two_pin_other(r, n1) == n2:
+                terms.append(f"{r} {v.value_text(r)}")
+        # bölünmüş terminasyon: n1-R-x-R-n2 (x'te kondansatör)
+        for r, _p in v.members.get(n1, []):
+            if not v.is_resistor(r):
+                continue
+            mid = v.two_pin_other(r, n1)
+            if not mid or v.is_rail(mid):
+                continue
+            for r2, _q in v.members.get(mid, []):
+                if r2 != r and v.is_resistor(r2) and v.two_pin_other(r2, mid) == n2:
+                    terms.append(f"{r} + {r2} (bölünmüş)")
+        return terms
+
+    def Q30(self, a: Answer) -> Answer:
+        pairs = self._bus_pairs()
+        if not pairs:
+            return self.done(a, UNKNOWN, "RS-422/485, CAN, LVDS, SDI hattı (alıcı-verici entegresi ya da ad deseni) tanınmadı.")
+        findings, ok = [], 0
+        for n1, n2, desc, refs in pairs:
+            terms = self._termination(n1, n2)
+            if terms:
+                ok += 1
+                a.findings.append(self.f(f"{desc}: {n1}/{n2} terminasyon {', '.join(terms)}", refs or [t.split(' ')[0] for t in terms]))
+            else:
+                findings.append(self.f(f"{desc}: {n1}/{n2} arasında terminasyon direnci yok (hattın öbür ucunda olabilir; "
+                                       "kartın hattın ucunda olup olmadığını kontrol edin).", refs))
+        status = OK if not findings else (PARTIAL if ok else BAD)
+        return self.done(a, status, f"{len(pairs)} çift; {ok} tanesinde kartta terminasyon direnci var.", findings + a.findings)
+
+    def Q31(self, a: Answer) -> Answer:
+        v = self.v
+        ev = []
+        for n in v.signal_nets():
+            nm = _net_short(n).upper()
+            if not (_HS_NET.search(nm) or re.search(r"(CLK|CLOCK|SCK)", nm)):
+                continue
+            drivers = [v.label(r, p) for r, p in v.members[n] if v.cat(r) in ("ic", "connector", "discrete")]
+            series = [f"{r} {v.value_text(r)}" for r, _p in v.members[n] if v.is_resistor(r) and v.two_pin_other(r, n)
+                      and not v.is_rail(v.two_pin_other(r, n))]
+            ev.append({"block_id": v.block_for_net(n) or CARD, "net": n, "pins": drivers[:8], "series_resistors": series[:4],
+                       "goes_to_connector": any(v.cat(r) == "connector" for r, _p in v.members[n])})
+        if not ev:
+            return self.done(a, UNKNOWN, "Saat ya da yüksek hızlı sinyal ad deseninden tanınmadı.")
+        a.evidence = ev
+        a.summary = f"{len(ev)} hızlı/saat hattı."
+        return a
+
+    def Q32(self, a: Answer) -> Answer:
+        v = self.v
+        findings, checked = [], 0
+        seen = set()
+        for r in v.ics():
+            for p, n in v.pins_of(r):
+                if not n or v.is_rail(n) or n in seen:
+                    continue
+                name = v.ds_name(r, p)
+                text = v.pin_text(r, p)
+                i2c = name in ("SDA", "SCL", "SMBDAT", "SMBCLK") or bool(
+                    re.search(r"(^|[^A-Z])(SDA|SCL)($|[^A-Z])", _net_short(n).upper()))
+                od = any(w in text for w in _OPEN_DRAIN_WORDS) or name in ("INT", "NINT", "IRQ", "ALERT", "NALERT", "PG", "PGOOD",
+                                                                          "FAULT", "NFAULT", "FLT", "POK", "PWRGD")
+                if not (i2c or od):
+                    continue
+                seen.add(n)
+                checked += 1
+                pulls = [(x, rail, ohm) for x, rail, ohm in v.pull_resistors(n) if v.rail_type(rail) == "positive_supply"]
+                if not pulls:
+                    via = [(x, o) for x, path in v.series_reach(n, {"resistor"}, 1) for o in [x] if v.rail_type(o) == "positive_supply"]
+                    if not via:
+                        findings.append(self.f(f"{n} ({v.label(r, p)}, {'I2C' if i2c else 'açık drenaj'}): pull-up yok.", [f"{r}.{p}"]))
+                    continue
+                for x, rail, ohm in pulls:
+                    lo, hi = (1_000, 10_000) if i2c else (1_000, 100_000)
+                    if ohm is None:
+                        findings.append(self.f(f"{n}: pull-up {x} değeri okunamadı ({v.value_text(x)}).", [x]))
+                    elif not lo <= ohm <= hi:
+                        findings.append(self.f(f"{n}: pull-up {x} {v.value_text(x)} → {rail}, beklenen {lo // 1000}–{hi // 1000} kΩ.", [x]))
+                    else:
+                        a.findings.append(self.f(f"{n}: pull-up {x} {v.value_text(x)} → {rail}.", [x]))
+        if not checked:
+            return self.done(a, UNKNOWN, "I2C ya da açık drenaj/kollektör pini (datasheet adı/elektriksel bilgisi) bulunamadı.")
+        status = OK if not findings else (BAD if any("yok" in f.text for f in findings) else PARTIAL)
+        return self.done(a, status, f"{checked} I2C/açık drenaj hattı; değer aralığı I2C 1–10 kΩ, diğerleri 1–100 kΩ.",
+                         findings + a.findings)
+
+    def _is_input(self, r: str, p: str) -> bool:
+        v = self.v
+        name = v.ds_name(r, p)
+        text = v.pin_text(r, p)
+        if name in _NC_NAMES or _SUPPLY_PIN.match(name or ""):
+            return False
+        if any(w in text for w in _OUTPUT_TEXT) and not any(w in text for w in ("giris/cikis", "input/output", "i/o")):
+            return False
+        return bool(_CONTROL_PIN.match(name or "")) or any(w in text for w in _INPUT_TEXT)
+
+    def Q33(self, a: Answer) -> Answer:
+        v = self.v
+        findings = []
+        for r in v.ics():
+            for p, n in v.pins_of(r):
+                if not self._is_input(r, p):
+                    continue
+                if not n or all(v.cat(x) in ("test_point", "connector") for x, _q in v.others(n, r)):
+                    where = "bağlantısız" if not n else f"{n} yalnız {', '.join(x for x, _q in v.others(n, r)) or 'kendisine'} bağlı"
+                    findings.append(self.f(f"{v.label(r, p)} giriş pini boşta ({where}); pull-up/pull-down yok.", [f"{r}.{p}"]))
+        for d in v.doc.get("discrepancies") or []:
+            if d.get("kind") == "floating_pin" and not any(set(d.get("pins") or []) & set(f.refs) for f in findings):
+                findings.append(self.f(f"{d.get('id')}: {d.get('netlist_evidence')}", d.get("pins") or [d.get("refdes")], d.get("block_id")))
+        summary = "Datasheet'e göre giriş/kontrol olan pinler; boşta olanlar (yalnız konnektör/test noktası dahil) listelendi."
+        return self.done(a, BAD if findings else OK, summary, findings)
+
+    def Q34(self, a: Answer) -> Answer:
+        v = self.v
+        findings, checked = [], 0
+        for r in v.ics():
+            for p, n in v.pins_of(r):
+                name = v.ds_name(r, p)
+                if not name or not _CONTROL_PIN.match(name):
+                    continue
+                checked += 1
+                if n and v.is_rail(n):
+                    findings.append(self.f(f"{v.label(r, p)} doğrudan {n} rayına bağlı (direnç yok).", [f"{r}.{p}"]))
+        if not checked:
+            return self.done(a, UNKNOWN, "Konfigürasyon/kontrol pini (EN, SEL, ADDR, MODE, CFG, BOOT, WP…) bulunamadı.")
+        summary = (f"{checked} konfigürasyon/kontrol pini; {len(findings)} tanesi doğrudan raya bağlı. "
+                   "Datasheet doğrudan bağlantıyı önerebilir (ör. adres pini); bulgular gözden geçirilmeli.")
+        return self.done(a, PARTIAL if findings else OK, summary, findings)
+
+    def Q35(self, a: Answer) -> Answer:
+        v = self.v
+        buses = defaultdict(list)
+        for r in v.ics():
+            for p, n in v.pins_of(r):
+                name = v.ds_name(r, p)
+                if n and (name in ("SDA", "SMBDAT", "SDA/SDI", "SDI/SDA") or
+                          (not name and re.search(r"(^|[^A-Z])SDA", _net_short(n).upper()))):
+                    buses[n].append(r)
+        if not buses:
+            return self.done(a, UNKNOWN, "I2C veri pini (SDA) olan entegre bulunamadı.")
+        findings, ev = [], []
+        for net, devs in buses.items():
+            entries = []
+            states = defaultdict(list)
+            for r in devs:
+                addr = {}
+                for p, n in v.pins_of(r):
+                    name = v.ds_name(r, p)
+                    if re.match(r"^(A\d|ADDR\d*|AD\d|ADR\d*|SA\d)$", name or ""):
+                        if not n:
+                            addr[name] = "boşta"
+                        elif v.is_rail(n):
+                            addr[name] = "LOW" if n in v.grounds else "HIGH"
+                        else:
+                            pulls = v.pull_resistors(n)
+                            addr[name] = ("LOW" if pulls[0][1] in v.grounds else "HIGH") if len(pulls) == 1 else f"net {n}"
+                mpn = v.comps[r].get("mpn") or "?"
+                states[(mpn, tuple(sorted(addr.items())))].append(r)
+                entries.append({"refdes": r, "mpn": mpn, "type": v.comps[r].get("type"), "address_pins": addr,
+                                "datasheet_specs": v.comps[r].get("datasheet_specs") if v.comps[r].get("datasheet_status") == "found" else None})
+            for (mpn, addr), rs in states.items():
+                if len(rs) > 1:
+                    findings.append(self.f(f"{net}: aynı parça ({mpn}) aynı adres pin durumuyla birden çok kez: {', '.join(rs)} → adres çakışması.", rs))
+            ev.append({"block_id": CARD, "bus_sda_net": net, "devices": entries})
+        a.evidence = ev
+        a.findings = findings + [self.f("BRS'de listelenme netlist'ten kontrol edilemez (BRS belgesi yok).")]
+        a.summary = f"{len(buses)} I2C veri yolu, {sum(len(d) for d in buses.values())} cihaz."
+        return a
+
+    def _prog_items(self) -> list[dict]:
+        v = self.v
+        out = []
+        for r in v.ics():
+            if not v.is_programmable(r):
+                continue
+            banks = defaultdict(list)
+            io_nets = []
+            for p, n in v.pins_of(r):
+                name = v.ds_name(r, p)
+                m = re.match(r"^(VCCO|VCCIO|VDDIO|VDDO|VIO)_?(\w*)$", name or "")
+                if m:
+                    banks[m.group(2) or "-"].append(f"{p} -> {n} ({v.rail_v(n) if v.rail_v(n) is not None else '?'} V)")
+                elif n and not v.is_rail(n):
+                    peers = [f"{x}.{q}" + (f" [{v.ic_supply_voltage(x):g} V]" if v.cat(x) == 'ic' and v.ic_supply_voltage(x) is not None else "")
+                             for x, q in v.others(n, r)[:4]]
+                    io_nets.append(f"{r}.{p} {name or ''} -> {n}: {', '.join(peers)}")
+            out.append({"block_id": CARD, "device": v.brief(r), "bank_supplies": dict(banks), "io_pins": io_nets[:200],
+                        "datasheet": v.datasheet_brief(r)})
+        return out
+
+    def Q36(self, a: Answer) -> Answer:
+        items = self._prog_items()
+        if not items:
+            return self.done(a, OK, "FPGA/MCU tanınmadı.")
+        a.evidence = items
+        a.summary = f"{len(items)} FPGA/MCU."
+        return a
+
+    def Q37(self, a: Answer) -> Answer:
+        v = self.v
+        ev = []
+        for r in v.ics():
+            if not v.is_programmable(r):
+                continue
+            for p, n in v.pins_of(r):
+                if not n or v.is_rail(n):
+                    continue
+                targets = []
+                for x, q in v.others(n, r):
+                    name = v.ds_name(x, q) if v.cat(x) == "ic" else ""
+                    if v.kind(x) in ("mosfet", "transistor", "relay") or (name and _CONTROL_PIN.match(name)):
+                        targets.append(v.label(x, q) + f" [{v.kind(x)}]")
+                    elif v.is_resistor(x):
+                        o = v.two_pin_other(x, n)
+                        if o and not v.is_rail(o):
+                            targets += [v.label(y, z) + f" [{v.kind(y)}] via {x}" for y, z in v.others(o, x)
+                                        if v.kind(y) in ("mosfet", "transistor", "relay") or (v.cat(y) == "ic" and _CONTROL_PIN.match(v.ds_name(y, z) or ""))]
+                if targets:
+                    pulls = [f"{x} {v.value_text(x)} → {rail}" for x, rail, _o in v.pull_resistors(n)]
+                    ev.append({"block_id": v.block_of.get(r) or CARD, "pin": v.label(r, p), "net": n,
+                               "controls": targets[:6], "pull_resistors": pulls})
+        if not ev:
+            return self.done(a, OK, "FPGA/MCU pininden doğrudan sürülen güç anahtarı, röle ya da EN/kontrol pini bulunamadı.")
+        a.evidence = ev
+        a.summary = f"FPGA/MCU'nun sürdüğü {len(ev)} kontrol hattı (reset/konfigürasyon sırasında pinler yüksek empedanslıdır)."
+        return a
+
+    def Q38(self, a: Answer) -> Answer:
+        v = self.v
+        pairs = self._bus_pairs()
+        rx_ics = [r for r in v.ics() if any(w in v.text(r) for w in _TRANSCEIVER_WORDS)]
+        if not pairs and not rx_ics:
+            return self.done(a, OK, "Diferansiyel/çok noktalı hat alıcısı tanınmadı.")
+        findings = []
+        for r in rx_ics:
+            specs = fold(json.dumps(v.comps[r].get("datasheet_specs") or {}, ensure_ascii=False) + " " +
+                         str(v.comps[r].get("datasheet_purpose") or "") + " " + str(v.comps[r].get("description") or ""))
+            if any(w in specs for w in _FAILSAFE_WORDS):
+                a.findings.append(self.f(f"{r}: datasheet'te alıcı fail-safe özelliği var.", [r]))
+                continue
+            biased = []
+            for n1, n2, desc, refs in pairs:
+                if not desc.startswith(r + " "):
+                    continue
+                p1 = [rail for _x, rail, _o in v.pull_resistors(n1)]
+                p2 = [rail for _x, rail, _o in v.pull_resistors(n2)]
+                if p1 and p2 and (set(p1) != set(p2)):
+                    biased.append(desc)
+            if biased:
+                a.findings.append(self.f(f"{r}: hat öngerilim (pull-up/pull-down) dirençleri var: {', '.join(biased)}", [r]))
+            elif r in {d.split(" ")[0] for _a, _b, d, _r in pairs}:
+                findings.append(self.f(f"{r}: datasheet'te fail-safe yok ve hatta öngerilim dirençleri bulunamadı; hat boşta "
+                                       "kalınca alıcı çıkışı tanımsız olabilir.", [r]))
+        if not findings and not a.findings:
+            return self.done(a, UNKNOWN, "Alıcı entegresinin hat pinleri tanınmadı.")
+        return self.done(a, BAD if findings else OK, "Alıcı entegreleri ve hat öngerilimi incelendi.", findings + a.findings)
+
+    def Q39(self, a: Answer) -> Answer:
+        items = [i for i in self._prog_items() if "fpga" in fold(json.dumps(i["device"], ensure_ascii=False))
+                 or any("fpga" in fold(str(x)) for x in (i.get("datasheet") or {}).values())]
+        if not items:
+            return self.done(a, OK, "FPGA tanınmadı.")
+        a.evidence = items
+        a.summary = f"{len(items)} FPGA."
+        return a
+
+    def Q40(self, a: Answer) -> Answer:
+        v = self.v
+        ev = []
+        for r in v.ics():
+            ch = v.comps[r].get("circuit_analysis")
+            if not ch:
+                continue
+            ev.append({"block_id": v.block_of.get(r) or CARD, "opamp": v.brief(r), "channels": ch,
+                       "supply_pins": [x for x in v.pins_brief(r) if "-> ray" in x], "datasheet": v.datasheet_brief(r),
+                       "dc_operating_points": [d for d in v.tk.get("dc_operating_points") or []
+                                               if isinstance(d, dict) and d.get("net") in set(v.nets_of(r))][:12]})
+        if not ev:
+            return self.done(a, OK, "Op-amp tanınmadı (datasheet pin adlarından kanal bulunamadı).")
+        a.evidence = ev
+        a.summary = f"{len(ev)} op-amp."
+        return a
+
+    def Q41(self, a: Answer) -> Answer:
+        v = self.v
+        findings, checked = [], 0
+        for r in v.ics():
+            for ch in v.comps[r].get("circuit_analysis") or []:
+                checked += 1
+                nets = ch.get("nets") or {}
+                out_n = nets.get("out")
+                used = out_n and any(x for x, _q in v.others(out_n, r) if v.cat(x) != "test_point"
+                                     and x not in (ch.get("elements") or []))
+                if used:
+                    continue
+                inv, ninv = nets.get("inv"), nets.get("ninv")
+                floating = [k for k, n in (("-IN", inv), ("+IN", ninv)) if not n or (not v.is_rail(n) and len(v.members.get(n, [])) <= 1)]
+                if floating:
+                    findings.append(self.f(f"{r} kanal {ch.get('channel') or ''}: kullanılmıyor ve {', '.join(floating)} boşta.", [r]))
+                else:
+                    a.findings.append(self.f(f"{r} kanal {ch.get('channel') or ''}: kullanılmıyor, girişleri bağlı ({ch.get('configuration')}).", [r]))
+        multi = [r for r in v.ics() if re.search(r"(dual|quad|ikili|dortlu|hex|octal|\d\s*kanal|\d-channel)", v.text(r))]
+        for r in multi:
+            if v.comps[r].get("circuit_analysis"):
+                continue
+            checked += 1
+            floating = [v.label(r, p) for p, n in v.pins_of(r) if self._is_input(r, p)
+                        and (not n or (not v.is_rail(n) and len(v.members.get(n, [])) <= 1))]
+            if floating:
+                findings.append(self.f(f"{r} (çok kanallı): boşta giriş pinleri {', '.join(floating[:8])}.", [r]))
+        if not checked:
+            return self.done(a, OK, "Çok kanallı parça (op-amp kanalı, dual/quad mantık) tanınmadı.")
+        return self.done(a, BAD if findings else OK, f"{checked} kanal/çok kanallı parça incelendi.", findings + a.findings)
+
+    def Q42(self, a: Answer) -> Answer:
+        v = self.v
+        pct = float(getattr(self.s, "derating_percent", 50.0) or 50.0) / 100.0
+        findings, checked, unknown = [], 0, 0
+        dc = {d.get("net"): d.get("voltage") for d in v.tk.get("dc_operating_points") or [] if isinstance(d, dict)}
+        def volt(n):
+            x = v.rail_v(n)
+            return x if x is not None else dc.get(n) if isinstance(dc.get(n), (int, float)) else None
+        for r in v.sorted(v.pop):
+            k = v.kind(r)
+            nets = v.nets_of(r)
+            if k == "capacitor" and len(nets) == 2:
+                va, vb = volt(nets[0]), volt(nets[1])
+                if va is None or vb is None:
+                    continue
+                across = abs(va - vb)
+                m = _V_RATING.search(str(v.comps[r].get("description") or "") + " " + str(v.comps[r].get("value") or ""))
+                if not m:
+                    unknown += 1
+                    continue
+                rating = float(m.group(1).replace(",", "."))
+                checked += 1
+                if rating > 0 and across > rating * pct:
+                    findings.append(self.f(f"{r}: {across:g} V uygulanıyor, anma {rating:g} V (%{across / rating * 100:.0f}; kural %{pct * 100:.0f}).", [r]))
+            elif k == "resistor" and len(nets) == 2:
+                va, vb = volt(nets[0]), volt(nets[1])
+                ohm = v.ohm(r)
+                if va is None or vb is None or not ohm:
+                    continue
+                m = _W_RATING.search(str(v.comps[r].get("description") or ""))
+                if not m:
+                    unknown += 1
+                    continue
+                txt = m.group(1)
+                w = (float(txt.split("/")[0]) / float(txt.split("/")[1])) if "/" in txt else float(txt.replace(",", "."))
+                w = w / 1000 if m.group(2).lower() == "m" else w
+                p = (va - vb) ** 2 / ohm
+                checked += 1
+                if w > 0 and p > w * pct:
+                    findings.append(self.f(f"{r}: {p * 1000:.1f} mW harcıyor, anma {w * 1000:g} mW (kural %{pct * 100:.0f}).", [r]))
+        summary = (f"Uçlarındaki gerilim bilinen {checked} kondansatör/direnç anma değeriyle karşılaştırıldı (kural %{pct * 100:.0f}); "
+                   f"{unknown} parçanın anma değeri açıklamada yok. Entegre ve akım deratingi netlist'ten bilinmez.")
+        if not checked:
+            return self.done(a, UNKNOWN, summary, findings)
+        return self.done(a, BAD if findings else PARTIAL if unknown else OK, summary, findings)
+
+    # ---- Test ----
+    def _tp_access(self, net: str) -> list[str]:
+        v = self.v
+        direct = [r for r, _p in v.members.get(net, []) if v.cat(r) == "test_point"]
+        if direct:
+            return direct
+        via = []
+        for x, path in v.series_reach(net, {"resistor", "ferrite", "inductor", "jumper"}, 1):
+            via += [f"{r} ({path[0]} üzerinden)" for r, _p in v.members.get(x, []) if v.cat(r) == "test_point"]
+        return via
+
+    def Q43(self, a: Answer) -> Answer:
+        v = self.v
+        if not v.rails:
+            return self.done(a, UNKNOWN, "Onaylı ray yok.")
+        findings = []
+        for n in sorted(v.rails, key=natural_key):
+            tps = self._tp_access(n)
+            if tps:
+                a.findings.append(self.f(f"{n}: {', '.join(tps[:4])}", [tps[0].split(' ')[0]]))
+            else:
+                findings.append(self.f(f"{n} ({v.rails[n].get('type')}) için test noktası yok.", []))
+        status = OK if not findings else (PARTIAL if a.findings else BAD)
+        return self.done(a, status, f"{len(v.rails)} ray, {len(findings)} tanesinde test noktası yok.", findings + a.findings)
+
+    def Q44(self, a: Answer) -> Answer:
+        v = self.v
+        nets = [n for n in v.signal_nets() if v.is_critical(n)]
+        if not nets:
+            return self.done(a, UNKNOWN, "Ayarlardaki kritik sinyal desenlerine uyan net yok.")
+        findings = []
+        for n in nets:
+            tps = self._tp_access(n)
+            if not tps:
+                pins = [v.label(r, p) for r, p in v.members[n] if v.cat(r) == "ic"][:3]
+                findings.append(self.f(f"{n}: test noktası yok" + (f" ({', '.join(pins)})" if pins else "") + ".",
+                                       [x.split(" ")[0] for x in pins[:2]], v.block_for_net(n)))
+        status = OK if not findings else (PARTIAL if len(findings) < len(nets) else BAD)
+        return self.done(a, status, f"{len(nets)} kritik sinyal (desen: {', '.join(getattr(self.s, 'critical_signals', [])[:6])}…), "
+                         f"{len(findings)} tanesinde test noktası yok.", findings)
+
+    def Q45(self, a: Answer) -> Answer:
+        v = self.v
+        tps = v.test_points()
+        if not tps:
+            return self.done(a, UNKNOWN, "Test noktası yok.")
+        findings = []
+        for r in tps:
+            nets = v.nets_of(r)
+            if not nets:
+                findings.append(self.f(f"{r} bağlantısız.", [r]))
+                continue
+            n = nets[0]
+            target = n
+            if _AUTO_NET.match(_net_short(n)):
+                others = [x for x, _q in v.others(n, r)]
+                if len(others) == 1 and v.is_resistor(others[0]):
+                    target = v.two_pin_other(others[0], n) or n
+            if _AUTO_NET.match(_net_short(target)):
+                findings.append(self.f(f"{r} otomatik adlı net'te ({target}); ölçülen sinyal adından anlaşılmıyor.", [r]))
+        tp_pre = {p.upper() for p in ("TP", "T")}
+        odd = [r for r in tps if refdes_prefix(r) not in tp_pre]
+        if odd:
+            findings.append(self.f(f"Test noktası öneki standart değil: {', '.join(odd[:10])}", odd[:4]))
+        status = OK if not findings else (PARTIAL if len(findings) < len(tps) else BAD)
+        return self.done(a, status, f"{len(tps)} test noktası; etiket metni (silk) netlist'te yok, net adı ve refdes kontrol edildi.",
+                         findings)
+
+    def Q46(self, a: Answer) -> Answer:
+        v = self.v
+        jt = {}
+        for r in v.ics():
+            pins = {}
+            for p, n in v.pins_of(r):
+                name = v.ds_name(r, p)
+                if name in _JTAG:
+                    pins["TRST" if "TRST" in name else name] = (p, n)
+            if {"TDI", "TDO"} <= set(pins):
+                jt[r] = pins
+        if not jt:
+            return self.done(a, UNKNOWN, "JTAG pinli (TDI/TDO) entegre bulunamadı.")
+        findings = []
+        conn_nets = {n: j for j in v.connectors() for n in v.nets_of(j)}
+        def reach(n):
+            nets = {n} | {x for x, _p in v.series_reach(n, {"resistor", "ferrite"}, 1)} if n else set()
+            return nets
+        tdi_of = {}
+        for r, pins in jt.items():
+            for x in reach(pins["TDI"][1]):
+                tdi_of.setdefault(x, []).append(r)
+        chain_next = {}
+        for r, pins in jt.items():
+            tdo_nets = reach(pins["TDO"][1])
+            nxt = [x for n in tdo_nets for x in tdi_of.get(n, []) if x != r]
+            to_conn = [conn_nets[n] for n in tdo_nets if n in conn_nets]
+            wrong = [x for n in tdo_nets for x, pp in jt.items() if x != r and pp["TDO"][1] == n]
+            if wrong:
+                findings.append(self.f(f"{r}.TDO başka bir TDO'ya ({', '.join(wrong)}) bağlı: yön hatalı.", [f"{r}.{pins['TDO'][0]}"]))
+            if nxt:
+                chain_next[r] = nxt[0]
+            elif to_conn:
+                chain_next[r] = f"konnektör {to_conn[0]}"
+            else:
+                findings.append(self.f(f"{r}.TDO ne başka bir TDI'ya ne konnektöre gidiyor.", [f"{r}.{pins['TDO'][0]}"]))
+        starts = [r for r, pins in jt.items() if any(n in conn_nets for n in reach(pins["TDI"][1]))]
+        chain = []
+        for s in starts[:1]:
+            cur, guard = s, 0
+            while cur in jt and guard < 50:
+                chain.append(cur)
+                cur = chain_next.get(cur)
+                guard += 1
+            if cur:
+                chain.append(str(cur))
+        if not starts:
+            findings.append(self.f("Zincirin ilk TDI'si konnektöre ulaşmıyor.", []))
+        for r, pins in jt.items():
+            if "TMS" in pins and pins["TMS"][1]:
+                if not [x for x, rail, _o in v.pull_resistors(pins["TMS"][1]) if v.rail_type(rail) == "positive_supply"]:
+                    findings.append(self.f(f"{r}.TMS ({pins['TMS'][1]}) pull-up yok.", [f"{r}.{pins['TMS'][0]}"]))
+            if "TRST" in pins and pins["TRST"][1]:
+                if not [x for x, rail, _o in v.pull_resistors(pins["TRST"][1]) if rail in v.grounds]:
+                    findings.append(self.f(f"{r}.TRST ({pins['TRST'][1]}) pull-down yok.", [f"{r}.{pins['TRST'][0]}"]))
+        volts = {r: v.ic_supply_voltage(r) for r in jt}
+        if len({x for x in volts.values() if x is not None}) > 1:
+            findings.append(self.f("Zincirdeki entegrelerin beslemeleri farklı: " + ", ".join(
+                f"{r} {x:g} V" for r, x in volts.items() if x is not None) + "; seviye uyumunu kontrol edin.", list(jt)[:4]))
+        findings.append(self.f("BSDL dosyalarının varlığı netlist'ten kontrol edilemez.", []))
+        summary = f"JTAG zinciri: {' → '.join(chain) if chain else 'kurulamadı'}."
+        real = [f for f in findings if not f.text.startswith("BSDL")]
+        return self.done(a, BAD if real else PARTIAL, summary, findings)
+
+    def Q47(self, a: Answer) -> Answer:
+        v = self.v
+        supplies = [n for n, r in v.rails.items() if r.get("type") in ("positive_supply", "negative_supply")]
+        if not supplies:
+            return self.done(a, UNKNOWN, "Onaylı besleme rayı yok.")
+        findings = []
+        for n in sorted(supplies, key=natural_key):
+            links = []
+            for r, _p in v.members.get(n, []):
+                k = v.kind(r)
+                o = v.two_pin_other(r, n)
+                if not o or o in v.grounds:
+                    continue
+                ohm = v.ohm(r) if k == "resistor" else None
+                if k == "jumper" or (k == "resistor" and ohm is not None and ohm <= 1.0):
+                    links.append(f"{r} ({v.value_text(r)})")
+            sense = [r for r, _p in v.members.get(n, []) if v.cat(r) == "ic" and re.search(r"(current sense|akim olc|shunt|ina\d)", v.text(r))]
+            if links or sense:
+                a.findings.append(self.f(f"{n}: {', '.join(links + sense)}", [(links + sense)[0].split(' ')[0]]))
+            else:
+                findings.append(self.f(f"{n}: 0 Ω link, şönt, jumper ya da akım ölçme entegresi yok.", []))
+        status = OK if not findings else (PARTIAL if a.findings else BAD)
+        return self.done(a, status, f"{len(supplies)} besleme rayı, {len(findings)} tanesinin akımı ölçülemiyor/ayrılamıyor.",
+                         findings + a.findings)
+
+    def Q48(self, a: Answer) -> Answer:
+        v = self.v
+        tps = v.test_points()
+        if not tps:
+            return self.done(a, UNKNOWN, "Test noktası yok.")
+        target = float(getattr(self.s, "tp_series_ohm", 10_000.0) or 10_000.0)
+        pn = (getattr(self.s, "tp_series_part_number", "") or "").strip().upper()
+        findings, ok = [], 0
+        for r in tps:
+            nets = v.nets_of(r)
+            if not nets or nets[0] in v.grounds:
+                continue
+            n = nets[0]
+            others = [x for x, _q in v.others(n, r)]
+            if len(others) == 1 and v.is_resistor(others[0]):
+                res = others[0]
+                ohm = v.ohm(res)
+                part = None
+                if v.board is not None and v.board.netlist.components.get(res):
+                    part = v.board.netlist.components[res].part_number
+                part = (part or v.comps[res].get("mpn") or "").strip().upper()
+                if ohm is not None and abs(ohm - target) <= target * 0.01:
+                    if pn and part and part != pn:
+                        findings.append(self.f(f"{r}: seri {res} {v.value_text(res)} doğru değerde, parça numarası {part} (beklenen {pn}).", [r, res]))
+                    else:
+                        ok += 1
+                else:
+                    findings.append(self.f(f"{r}: seri direnç {res} {v.value_text(res)} (beklenen {target / 1000:g} kΩ).", [r, res]))
+            else:
+                where = "rayda" if v.is_rail(n) else "sinyal net'inde"
+                findings.append(self.f(f"{r}: doğrudan {where} ({n}); seri {target / 1000:g} kΩ direnç yok.", [r]))
+        checked = ok + len(findings)
+        if not checked:
+            return self.done(a, UNKNOWN, "Ground dışı test noktası yok.")
+        status = OK if not findings else (PARTIAL if ok else BAD)
+        return self.done(a, status, f"Ground dışı {checked} test noktası; {ok} tanesinde {target / 1000:g} kΩ seri direnç var "
+                         "(değer netlist'teki değer/açıklamadan okundu).", findings)
+
+    def custom(self, a: Answer) -> Answer:
+        v = self.v
+        a.evidence = [{"block_id": CARD, "board_summary": {k: (v.doc.get("board_summary") or {}).get(k) for k in
+                                                           ("executive", "power_architecture", "signal_chain", "interfaces")},
+                       "blocks": [{"block_id": b, "name": x.get("name"), "function": x.get("function"),
+                                   "summary": x.get("summary")} for b, x in v.blocks.items()],
+                       "verified_rails": [{"net": n, "type": r.get("type"), "voltage": r.get("nominal_voltage")}
+                                          for n, r in v.rails.items()]}]
+        a.summary = "Kullanıcının eklediği soru; kart özeti ve bloklarla model değerlendirir."
+        return a
+
+
+def _supply_specs(v: BoardView, r: str) -> dict | None:
+    specs = (v.comps.get(r) or {}).get("datasheet_specs")
+    if not isinstance(specs, dict):
+        return None
+    keep = {k: x for k, x in specs.items() if re.search(r"(akim|current|tuketim|consumption|icc|idd|iq|guc|power)", fold(k))}
+    return keep or None
+
+
+def run_code_checks(doc: dict, settings, board=None, questions: list[Question] | None = None) -> list[Answer]:
+    view = BoardView(doc, board, settings)
+    checks = _Checks(view, settings)
+    out = []
+    for q in questions or active_questions(settings):
+        a = Answer(q.qid, q.group, q.text, q.method, source=q.method)
+        fn = getattr(checks, q.qid, None) if q.qid.startswith("Q") else checks.custom
+        try:
+            a = fn(a) if fn else checks.done(a, UNKNOWN, "Netlist'ten cevaplanamaz; elle kontrol edin.")
+        except Exception as exc:     # tek bir kontrolün hatası diğerlerini durdurmasın
+            a = checks.done(a, UNKNOWN, f"Kod kontrolü yapılamadı ({type(exc).__name__}: {exc}).")
+        if q.method in ("model", "hybrid") and a.evidence:
+            a.status = PENDING
+        elif q.method in ("model", "hybrid") and not a.summary:
+            a.status = UNKNOWN
+        if a.status == PENDING or a.evidence:
+            a.evidence = a.evidence[:MAX_EVIDENCE * 4]
+        out.append(a)
+    return out
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Model
+# --------------------------------------------------------------------------------------------------------------
+
+SYSTEM_REVIEW = """You are an experienced electrical/electronic board DESIGN REVIEW and TEST DESIGN engineer. You \
+answer design-review checklist questions for ONE part of a board (a functional block, or the whole board). \
+Connectivity in the evidence comes from the netlist and is exact; datasheet data may contain errors. Use only the \
+given evidence and datasheets; never invent part numbers, values, currents or limits. If the evidence is not enough \
+to decide, use status "degerlendirilemedi" and say exactly what is missing. All text values in Turkish; JSON keys \
+in English. Answer ONLY with the JSON object of the response template."""
+
+
+def review_messages(payload: dict) -> list[dict]:
+    return [{"role": "system", "content": SYSTEM_REVIEW},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+
+
+RESPONSE_TEMPLATE = {"answers": [{"id": "Q22", "status": "uygun | uygun_degil | kismen | degerlendirilemedi",
+                                  "reasoning": "Türkçe gerekçe (hangi parça, hangi değer, neden)",
+                                  "findings": [{"text": "Türkçe bulgu", "refs": ["U3", "U3.4"]}]}]}
+
+
+def _group_key(item: dict) -> str:
+    return str(item.get("block_id") or CARD)
+
+
+def build_requests(view: BoardView, answers: list[Answer], settings, budget_tokens: int,
+                   chars_per_token: float = 3.0) -> list[dict]:
+    """Blok başına (ve KART) istek yükleri. Bütçeyi aşan yük, soru ve kanıt parçalarına bölünür."""
+    from .tokens import estimate_tokens
+    pending = [a for a in answers if a.status == PENDING]
+    by_group: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+    for a in pending:
+        for item in a.evidence:
+            by_group[_group_key(item)][a.qid].append({k: x for k, x in item.items() if k != "block_id"})
+    qtext = {a.qid: a for a in answers}
+    out = []
+
+    def base(group: str) -> dict:
+        if group == CARD:
+            block = {"scope": "kart", "board": (view.doc.get("meta") or {}).get("board_name"),
+                     "blocks": [{"block_id": b, "name": x.get("name")} for b, x in view.blocks.items()]}
+        else:
+            b = view.blocks.get(group) or {}
+            block = {"scope": "blok", "block_id": group, "name": b.get("name"), "function": b.get("function"),
+                     "summary": b.get("summary"), "signal_flow": b.get("signal_flow"),
+                     "components": [view.brief(r) for r in b.get("components") or [] if view.cat(r) in ("ic", "connector", "discrete")][:60]}
+        return {"task": "Answer each design review question for this scope using the evidence.",
+                "scope": block,
+                "rules": {"derating_percent": getattr(settings, "derating_percent", 50.0),
+                          "max_ambient_c": getattr(settings, "max_ambient_c", 85.0),
+                          "status_values": list(STATUSES)},
+                "verified_rails": [{"net": n, "type": r.get("type"), "voltage": r.get("nominal_voltage")}
+                                   for n, r in view.rails.items()],
+                "questions": [], "response_template": RESPONSE_TEMPLATE}
+
+    def size(p):
+        return estimate_tokens(p, chars_per_token)
+
+    for group in sorted(by_group, key=lambda g: (g == CARD, natural_key(g))):
+        cur = base(group)
+        for qid, items in by_group[group].items():
+            a = qtext[qid]
+            entry = {"id": qid, "question": a.question,
+                     "code_findings": [f.text for f in a.findings if f.block_id in (None, group) or group == CARD][:30],
+                     "evidence": []}
+            for item in items:
+                entry["evidence"].append(item)
+                if size(cur) + size(entry) > budget_tokens and (cur["questions"] or len(entry["evidence"]) > 1):
+                    entry["evidence"].pop()
+                    if entry["evidence"]:
+                        cur["questions"].append(entry)
+                        entry = dict(entry, evidence=[])
+                    if cur["questions"]:
+                        out.append({"group": group, "payload": cur})
+                    cur = base(group)
+                    entry["evidence"].append(item)
+                    if size(cur) + size(entry) > budget_tokens:     # tek kanıt bile sığmıyor: kısalt
+                        entry["evidence"][-1] = _shrink(item, budget_tokens, chars_per_token)
+            if entry["evidence"]:
+                cur["questions"].append(entry)
+        if cur["questions"]:
+            out.append({"group": group, "payload": cur})
+    return out
+
+
+def _shrink(item: dict, budget_tokens: int, chars_per_token: float) -> dict:
+    """Bütçeye sığmayan tek kanıtın uzun listelerini ve datasheet'ini kısaltır (veri uydurulmaz, kısaltıldığı yazılır)."""
+    out = {}
+    for k, x in item.items():
+        if k == "datasheet" and isinstance(x, dict):
+            out[k] = {kk: x.get(kk) for kk in ("refdes", "mpn", "type", "purpose") if x.get(kk)}
+            out["note"] = "datasheet bütçe nedeniyle kısaltıldı"
+        elif isinstance(x, list) and len(x) > 40:
+            out[k] = x[:40]
+            out.setdefault("note", f"{k} listesi ilk 40 öğeyle kısaltıldı")
+        else:
+            out[k] = x
+    return out
+
+
+def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, dict], list[str]]:
+    errors = []
+    if isinstance(obj, dict) and "answers" not in obj and len(obj) == 1 and isinstance(next(iter(obj.values())), (dict, list)):
+        inner = next(iter(obj.values()))
+        obj = inner if isinstance(inner, dict) else {"answers": inner}
+    if isinstance(obj, list):
+        obj = {"answers": obj}
+    items = obj.get("answers") if isinstance(obj, dict) else None
+    if not isinstance(items, list):
+        return {}, ['the JSON object must have an "answers" array (see response_template)']
+    got = {}
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        qid = str(it.get("id") or "").strip().upper()
+        if qid not in asked:
+            continue
+        status = fold(str(it.get("status") or "")).replace(" ", "_").replace("ğ", "g")
+        status = {"uygun_degil": BAD, "uygun": OK, "kismen": PARTIAL, "degerlendirilemedi": UNKNOWN,
+                  "not_ok": BAD, "ok": OK, "partial": PARTIAL, "unknown": UNKNOWN}.get(status)
+        if status is None:
+            errors.append(f"{qid}: status must be one of {', '.join(STATUSES)}")
+            continue
+        findings = []
+        for fd in it.get("findings") or []:
+            if isinstance(fd, str):
+                fd = {"text": fd, "refs": []}
+            if not isinstance(fd, dict) or not str(fd.get("text") or "").strip():
+                continue
+            refs = [str(r) for r in (fd.get("refs") or []) if isinstance(r, str)]
+            good = [r for r in refs if r.split(".")[0] in refdes]
+            text = str(fd["text"]).strip()
+            bad = [r for r in refs if r not in good]
+            if bad:
+                text += f" [kod: kartta olmayan refdes atıldı: {', '.join(bad)}]"
+            findings.append({"text": text, "refs": good})
+        got[qid] = {"status": status, "reasoning": str(it.get("reasoning") or "").strip(), "findings": findings}
+    missing = sorted(asked - set(got))
+    if missing:
+        errors.append(f"answers missing for: {', '.join(missing)}")
+    return got, errors
+
+
+def ask_model(payload: dict, client, refdes: set[str], max_rounds: int = 3) -> tuple[dict[str, dict], str | None]:
+    """Bir istek: (soru → cevap, sorun notu). Eksik cevaplar düzeltme turunda istenir; turlar bitince alınanlar kalır."""
+    from .llm.client import JSONParseError, empty_answer_note, parse_json_response
+    from .llm.prompts import correction_message
+    asked = {q["id"] for q in payload["questions"]}
+    convo = review_messages(payload)
+    best: dict[str, dict] = {}
+    problem = None
+    for _ in range(max(1, max_rounds)):
+        res = client.chat(convo, json_mode=True)
+        text = res.content or ""
+        if not text.strip():
+            problem = empty_answer_note(res)
+            if res.reasoning or res.finish_reason == "length":
+                break
+            continue
+        try:
+            got, errors = _parse_answers(parse_json_response(text), asked, refdes)
+        except JSONParseError as exc:
+            got, errors = {}, [f"invalid JSON: {exc}"]
+        best.update(got)
+        if not errors:
+            return best, None
+        problem = "; ".join(errors)
+        convo = convo + [{"role": "assistant", "content": text}, correction_message(errors)]
+    return best, problem
+
+
+def _merge_status(statuses: list[str]) -> str:
+    s = set(statuses)
+    if BAD in s:
+        return BAD
+    if PARTIAL in s or (OK in s and UNKNOWN in s):
+        return PARTIAL
+    if s == {OK}:
+        return OK
+    return UNKNOWN
+
+
+def run_model_checks(view: BoardView, answers: list[Answer], client, settings, budget_tokens: int,
+                     chars_per_token: float = 3.0, max_rounds: int = 3,
+                     progress: Callable[[int, int, str], None] | None = None,
+                     cancelled: Callable[[], bool] | None = None) -> tuple[int, list[str]]:
+    """Bekleyen soruları modele sorar, cevapları ``answers`` üzerine yazar. (çağrı sayısı, notlar)."""
+    requests = build_requests(view, answers, settings, budget_tokens, chars_per_token)
+    report = progress or (lambda *_: None)
+    by_q: dict[str, list[tuple[str, dict]]] = defaultdict(list)
+    notes, calls = [], 0
+    for i, req in enumerate(requests):
+        if cancelled and cancelled():
+            notes.append("Kullanıcı durdurdu; kalan model soruları değerlendirilmedi.")
+            break
+        group = req["group"]
+        qs = ", ".join(q["id"] for q in req["payload"]["questions"])
+        report(i, len(requests), f"{group}: {qs}")
+        try:
+            got, problem = ask_model(req["payload"], client, view.refdes, max_rounds)
+        except Exception as exc:          # noqa: BLE001 - bir isteğin hatası diğerlerini durdurmasın
+            got, problem = {}, f"{type(exc).__name__}: {exc}"
+        calls += 1
+        if problem:
+            notes.append(f"{group} ({qs}): {problem}")
+        for qid, ans in got.items():
+            by_q[qid].append((group, ans))
+    report(len(requests), len(requests), "Tamamlandı")
+    for a in answers:
+        if a.status != PENDING:
+            continue
+        parts = by_q.get(a.qid) or []
+        if not parts:
+            a.status = UNKNOWN
+            a.summary = (a.summary + " " if a.summary else "") + "Model cevabı alınamadı."
+            continue
+        a.status = _merge_status([p[1]["status"] for p in parts])
+        a.source = a.method
+        for group, ans in parts:
+            prefix = "" if len(parts) == 1 or group == CARD else f"{group}: "
+            if ans["reasoning"]:
+                a.model_notes.append(prefix + ans["reasoning"])
+            for fd in ans["findings"]:
+                block = None if group == CARD else group
+                a.findings.append(Finding(fd["text"], fd["refs"], block, "model"))
+    return calls, notes
+
+
+def code_result(doc: dict, settings, board=None, source: str = "") -> ReviewResult:
+    """Kod kontrolleri; model isteyen sorular ``model_bekliyor`` durumunda kalır."""
+    view = BoardView(doc, board, settings)
+    answers = run_code_checks(doc, settings, board)
+    result = ReviewResult(answers, (doc.get("meta") or {}).get("board_name") or "", source)
+    if view.board is None:
+        result.notes.append("Aynı kartın netlist'i yüklü değil: netlist dönüştürücü uyarıları ve part_number kullanılmadı.")
+    return result
+
+
+def mark_unanswered(answers: list[Answer], reason: str) -> None:
+    for a in answers:
+        if a.status == PENDING:
+            a.status = UNKNOWN
+            a.summary = (a.summary + " " if a.summary else "") + reason
+
+
+def run_review(doc: dict, settings, board=None, client=None, budget_tokens: int = 40_000, chars_per_token: float = 3.0,
+               max_rounds: int = 3, progress=None, cancelled=None, source: str = "", model_name: str | None = None) -> ReviewResult:
+    result = code_result(doc, settings, board, source)
+    result.model = model_name
+    if client is None:
+        mark_unanswered(result.answers, "Model seçilmediği için değerlendirilmedi.")
+        return result
+    view = BoardView(doc, board, settings)
+    calls, notes = run_model_checks(view, result.answers, client, settings, budget_tokens, chars_per_token, max_rounds,
+                                    progress, cancelled)
+    result.calls = calls
+    result.notes += notes
+    return result
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Dosyalar
+# --------------------------------------------------------------------------------------------------------------
+
+COLUMNS = [("qid", "No"), ("group", "Grup"), ("question", "Soru"), ("status", "Sonuç"), ("source", "Kaynak"),
+           ("summary", "Özet"), ("findings", "Bulgular"), ("refs", "İlgili parçalar"), ("model_notes", "Model gerekçesi")]
+WIDTHS = [6, 18, 60, 16, 12, 50, 80, 30, 60]
+
+
+def rows(result: ReviewResult) -> list[dict]:
+    out = []
+    for a in result.answers:
+        refs = []
+        for f in a.findings:
+            for r in f.refs:
+                if r not in refs:
+                    refs.append(r)
+        out.append({"qid": a.qid, "group": a.group, "question": a.question,
+                    "status": STATUS_LABELS.get(a.status, a.status), "source": SOURCE_LABELS.get(a.source, a.source),
+                    "summary": a.summary,
+                    "findings": "\n".join(("[model] " if f.source == "model" else "") + (f"{f.block_id}: " if f.block_id else "") + f.text
+                                          for f in a.findings),
+                    "refs": ", ".join(refs[:40]), "model_notes": "\n".join(a.model_notes)})
+    return out
+
+
+def markdown(result: ReviewResult) -> str:
+    c = result.counts()
+    lines = [f"# Tasarım kontrolü: {result.board_name or 'kart'}", "",
+             f"Kaynak: {result.source or '-'} · Model: {result.model or 'yok'} · Model çağrısı: {result.calls}", "",
+             "| Sonuç | Sayı |", "|---|---|"]
+    for s in (BAD, PARTIAL, UNKNOWN, OK):
+        lines.append(f"| {STATUS_LABELS[s]} | {c.get(s, 0)} |")
+    if result.notes:
+        lines += ["", "## Notlar", ""] + [f"- {n}" for n in result.notes]
+    group = None
+    for a in result.answers:
+        if a.group != group:
+            group = a.group
+            lines += ["", f"## {group}"]
+        lines += ["", f"### {a.qid}. {a.question}", "",
+                  f"**Sonuç: {STATUS_LABELS.get(a.status, a.status)}** ({SOURCE_LABELS.get(a.source, a.source)})", ""]
+        if a.summary:
+            lines.append(a.summary)
+        for n in a.model_notes:
+            lines += ["", f"Model: {n}"]
+        if a.findings:
+            lines.append("")
+            for f in a.findings:
+                tag = "[model] " if f.source == "model" else ""
+                where = f"{f.block_id}: " if f.block_id else ""
+                lines.append(f"- {tag}{where}{f.text}")
+    return "\n".join(lines) + "\n"
+
+
+FILE_STEM = "tasarim_kontrolu"
+
+
+def write_outputs(result: ReviewResult, out_dir: Path) -> list[Path]:
+    from .pipeline.test_plan import write_xlsx
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = [out_dir / f"{FILE_STEM}.json", out_dir / f"{FILE_STEM}.md", out_dir / f"{FILE_STEM}.xlsx"]
+    paths[0].write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+    paths[1].write_text(markdown(result), encoding="utf-8")
+    write_xlsx(rows(result), paths[2], sheet_name="Tasarım kontrolü", columns=COLUMNS, widths=WIDTHS)
+    return paths

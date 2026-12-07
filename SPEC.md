@@ -63,6 +63,7 @@ pcb_analyzer/
     pipeline/validate.py # kod ile doğrulama skoru
     pipeline/merge.py    # merged_best.json
     pipeline/summary.py  # kart özeti
+    design_review.py     # tasarım kontrolü (48 soru)
     schema/board_info.schema.json
     ui/                  # PySide6 pencereleri
   tests/
@@ -341,6 +342,15 @@ Uygulama notları (Aşama 9):
 - Cevap düz metindir (JSON modu yok); istem Türkçe ve **ayrıntılı** cevap ister (kullanıcı isteği, 2026-11-13; önce "kısa" isteniyordu). Kod denetimi: cevapta kartta olmayan refdes (sorulan `not_found` hariç) uyarı olarak gösterilir; kesilen cevap ve atlanan bağlam bildirilir.
 - Arayüz: 7. ekran "Soru-cevap" (kaynak, cevaplayan model — varsayılan özet yazarı, sohbeti kaydet/temizle). Geçmiş yalnız bellekte; "Sohbeti kaydet" ile Markdown olarak yazılır. **"Sor" düğmesi (kullanıcı bildirimi, 2026-11-10: .exe'de "'bool' object has no attribute 'strip'"):** Qt düğmesinin `clicked(checked)` değeri soru metni sanılıyordu; düğme ve Enter soruyu her zaman giriş kutusundan alır. **Sonuç ekranı düğmeleri (kullanıcı bildirimi, 2026-11-27: "Dışa aktar…" → "argument should be a str … not 'bool'"):** aynı nedenle `clicked(checked)` değeri dışa aktarmada hedef klasör, "Çalışma kayıtlarını sil"de `confirm=False` sanılıyordu (kayıtlar onay sorulmadan silinebiliyordu). Düğmeler lambda ile bağlanır; parametreli bir metodu `clicked`/`triggered`'a doğrudan bağlayan kod testte yakalanır.
 
+### Adım 10. Tasarım kontrolü (kullanıcı isteği, 2026-12-07)
+Sonuç ile soru-cevap arasındaki ekran. Kullanıcının 48 soruluk tasarım gözden geçirme listesine göre (`design_review.py`, `QUESTIONS`; gruplar: isimlendirme, güç, sinyal ve lojik, FPGA/MCU/analog, konnektörler, test erişimi, ERC ve kütüphane) uygunsuzlukları çıkarır. Kullanıcı kararları:
+- **Kaynak:** yüklü analiz JSON'u (`merged_best.json` veya `modelN.json`; analiz bitince kendiliğinden yüklenir, "Analiz dosyası aç…" ile sonradan da). Netlist sorunları ve `part_number` için kart yalnız `meta.netlist_hash` yüklü netlist'le aynıysa kullanılır.
+- **Yöntem:** 30 soru kodla (numaralandırma, önekler, ray adları, çekme dirençleri, sonlandırma, TP seri direnci, sigorta/ters polarite, derating, test erişimi, ERC…), 6 soru karma (kod kanıt toplar, model değerlendirir), 12 soru yalnız modelle. Durumlar: `uygun`, `uygun_degil`, `kismen`, `degerlendirilemedi` (`model_bekliyor` ara durum).
+- **Model:** tek model seçilir (varsayılan özet yazarı; "Yalnız kod" seçilebilir, o zaman model soruları "Değerlendirilemedi" kalır). Çağrılar blok bazındadır: kanıtlar `block_id`'lerine göre gruplanır (+ `KART` grubu), girdi bütçesi (pencere × girdi oranı − istem payı) aşılırsa bölünür, tek büyük kanıt kısaltılır. Cevap kodla doğrulanır: eksik/geçersiz cevapta düzeltme turu, kartta olmayan refdes atılır ve notlanır. Bir sorunun blok cevapları birleştirilir (biri uygun değilse uygun değil; kısmen ya da uygun+değerlendirilemedi → kısmen).
+- **Çalıştırma:** "Kontrolü başlat": kod soruları hemen, model soruları arka planda; "Durdur" süren çağrıdan sonra kalanları "Değerlendirilemedi" bırakır, alınan cevaplar korunur.
+- **Ayarlar → Tasarım kontrolü:** refdes önekleri (varsayılan R,C,L,U,J,TP,T,D,Q,Y,F,FB,TVS,K,SW,ZD,REL,KN,CN,P), blok kodu basamak sayısı (2: U48 → R48x; TR450 → R450, R451), derating (%50), en yüksek ortam sıcaklığı (85 °C), TP seri direnci (10 kΩ, netlist değerinden okunur) ve parça numarası, kritik sinyal desenleri; soruların her biri kapatılabilir, metni değiştirilebilir; ek sorular (E01…) yazılabilir, bunlar modele gider.
+- **Çıktı:** `tasarim_kontrolu.json`, `.md`, `.xlsx` (analiz klasörüne ya da açılan dosyanın klasörüne kendiliğinden, "Kaydet…" ile başka klasöre); dışa aktarmaya dahildir. Soru-cevap şimdilik bu çıktıyı kullanmaz.
+
 ---
 
 ## 6. Token yönetimi
@@ -459,7 +469,7 @@ Kurallar:
 
 Skor logu şeması (`scoring_log.json`): `mode`, `rounds[]` (block_id, candidate, judge, scores, code_validation_score, comment, evidence, low_confidence), `block_results[]` (block_id, winner, avg_score, disputed), `overall_winner`, `merged_vs_best_single`, `user_rail_edits`, `decision_comment`.
 
-Çıktı dosyaları: `model1.json`, `model2.json`, `model3.json`, `merged_best.json`, `scoring_log.md`, `scoring_log.json`, `test_plan.xlsx`, `test_plan.csv`, `bloklar/` (blok başına `.md`).
+Çıktı dosyaları: `model1.json`, `model2.json`, `model3.json`, `merged_best.json`, `scoring_log.md`, `scoring_log.json`, `test_plan.xlsx`, `test_plan.csv`, `bloklar/` (blok başına `.md`), `tasarim_kontrolu.json/.md/.xlsx` (tasarım kontrolü, bkz. 5 Adım 10).
 
 ---
 
@@ -472,7 +482,8 @@ Adım adım ilerleyen pencereler:
 4. **Blok önizleme:** kodla çıkan bloklar, bileşen sayıları, tahmini token. **Uyumsuzluklar sekmesi (kullanıcı bildirimi, 2026-11-29: uzun açıklamalar düzgün görünmüyordu; dar panelde açıklama sütunları ekran dışına itiliyor, satırlar çok uzuyordu):** her uyumsuzluk tek satırdır, uzun metin "…" ile kısalır (sütun genişliği elle değiştirilebilir); seçilen satırın bütün metni (ID, blok, parça, tür, pinler, datasheet diyor, netlist'te) tablonun altındaki ayrıntı kutusunda gösterilir.
 5. **Çalıştırma:** hangi modeller çalışacak (1/2/3 seçimi), ilerleme (blok/model bazında), tahmini ve gerçek token kullanımı, iptal/devam etme. Uzun işlerde ilerleme diske kaydedilir, uygulama kapanırsa kaldığı yerden devam eder. **Zamanlı başlatma (kullanıcı isteği, 2026-11-17: "3 saat sonra başlatılsın"):** süre ("süre sonra", HH:mm; varsayılan 00:00, kullanıcı isteği 2026-11-29) ya da saat ("saatinde"; geçmişse ertesi gün) seçilip "Zamanla" ile kurulur; saniyelik zamanlayıcı duvar saatine bakar (uyku sonrası geçmişse hemen başlar), zaman gelince `start(restart=False)` çalışır; çalıştırma sürüyorsa yeniden başlatılmaz, hazır değilse günlüğe neden yazılır (zamanlarken de uyarır). Elle başlatma zamanlamayı kaldırır; bekliyorken pencere kapatılırsa onay sorulur. **Çıktı klasörü yazma denemesi (kullanıcı bildirimi, 2026-11-27: Masaüstü seçilince hiçbir dosya, `.pcb_run` bile oluşmadı):** çalıştırma başlamadan önce çıktı klasörü oluşturulup içine deneme dosyası yazılır ve silinir (`outdir.check_writable`); yazılamazsa analiz başlamaz, günlükte klasör yolu ve hata yazar. Erişim engeli (PermissionError, WinError 5) için Windows 'Denetimli klasör erişimi' (fidye yazılımı koruması) ve izin verme yolu önerilir. Aynı deneme Girdi ekranında klasör seçilince yapılır; çalıştırma sırasında çıkan yazma hatasına da aynı öneri eklenir.
 6. **Sonuç:** skor tablosu, tartışmalı bloklar, kazanan, birleştirilmiş JSON ile tek model kazananının karşılaştırması, log görüntüleme, dosyaları dışa aktarma.
-7. **Soru-cevap:** kart hakkında serbest soru (bkz. 5 Adım 9).
+7. **Tasarım kontrolü:** 48 soruluk listeye göre uygunsuzluklar; tablo (No, grup, soru, sonuç, kaynak, bulgu sayısı, özet), sonuç süzgeci, seçilen sorunun bulguları alttaki ayrıntı kutusunda (bkz. 5 Adım 10).
+8. **Soru-cevap:** kart hakkında serbest soru (bkz. 5 Adım 9).
 
 UI iş parçacıklarında çalışır (arayüz donmaz), tüm ağ çağrıları arka planda.
 - **Fare tekerleği (kullanıcı isteği, 2026-11-29: ray türü/malzeme türü kutularının üzerinde sayfa kaydırılırken seçim değişiyordu):** uygulamanın tamamında açılır kutular ve sayı/saat kutuları tekerlekle değişmez; tekerlek olayı kutunun bulunduğu sayfaya/tabloya iletilir, kaydırma sürer (`ui/wheel_guard.py`, uygulama geneli olay süzgeci). Değer tıklayıp seçerek, yazarak ya da oklarla değişir; açık açılır listenin kaydırması etkilenmez.
@@ -528,6 +539,7 @@ Her aşama sonunda testler çalıştırılır, kullanıcıya kısa özet verilir
 9. Birleştirme + tutarlılık kontrolü + kart özeti.
 10. Sonuç ekranı, dışa aktarma, uçtan uca test, paketleme (`pip install`) ve kullanım kılavuzu.
 11. Soru-cevap ekranı (kart hakkında sohbet).
+12. Tasarım kontrolü ekranı (48 soruluk liste).
 
 ---
 

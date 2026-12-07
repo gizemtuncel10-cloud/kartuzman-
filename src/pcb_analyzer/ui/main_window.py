@@ -14,6 +14,7 @@ from .pages.chat_page import ChatPage
 from .pages.input_page import InputPage
 from .pages.rails_page import RailsPage
 from .pages.results_page import ResultsPage
+from .pages.review_page import ReviewPage
 from .pages.run_page import RunPage
 from .pages.settings_page import SettingsPage
 from .state import AppState
@@ -26,7 +27,8 @@ STEP_TITLES = [
     "4. Blok önizleme",
     "5. Çalıştırma",
     "6. Sonuç",
-    "7. Soru-cevap",
+    "7. Tasarım kontrolü",
+    "8. Soru-cevap",
 ]
 
 
@@ -54,10 +56,11 @@ class MainWindow(QMainWindow):
         self.blocks_page = BlocksPage(config, self.state)
         self.run_page = RunPage(config, self.state)
         self.results_page = ResultsPage(config, self.state)
+        self.review_page = ReviewPage(config, self.state)
         self.chat_page = ChatPage(config, self.state)
         self.pages = [
             self.settings_page, self.input_page, self.rails_page,
-            self.blocks_page, self.run_page, self.results_page, self.chat_page,
+            self.blocks_page, self.run_page, self.results_page, self.review_page, self.chat_page,
         ]
 
         self.step_list = QListWidget()
@@ -197,6 +200,7 @@ class MainWindow(QMainWindow):
         self.run_page.refresh_models()
         self.input_page.refresh_models()
         self.chat_page.refresh_models()
+        self.review_page.refresh_models()
         self.rails_page.refresh_models()
         self.blocks_page.refresh_models()
         self.blocks_page.start_split()

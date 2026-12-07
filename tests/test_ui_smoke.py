@@ -429,6 +429,35 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert chat.session.turns == [] and not chat.save_button.isEnabled()
     assert chat.open_file(str(tmp_path / "scoring_log.json")) is False and "Açılamadı" in chat.status.text()
     assert chat.open_file(str(tmp_path / "model2.json")) and "model2.json" in chat.source_label.text()
+    # Tasarım kontrolü (7. ekran): analiz bitince yüklenir; kod soruları hemen, model soruları arka planda.
+    review = window.review_page
+    assert review.doc is not None and "merged_best.json" in review.source_label.text()
+    assert review.start_button.isEnabled() and not review.save_button.isEnabled()
+    with MockLLMServer(responder=responder) as srv4:
+        for m in window.config.models:
+            m.api_url = srv4.url
+        review.refresh_models()
+        assert review.start()
+        assert review.stop_button.isEnabled() and not review.start_button.isEnabled()
+        _wait_for_tasks(app)
+    assert "Tamamlandı" in review.status.text(), review.status.text()
+    assert review.result.calls > 0 and not any(a.status == "model_bekliyor" for a in review.result.answers)
+    assert review.table.rowCount() == len(review.result.answers)
+    for name in ("tasarim_kontrolu.json", "tasarim_kontrolu.md", "tasarim_kontrolu.xlsx"):
+        assert (tmp_path / name).exists()
+    q22 = next(a for a in review.result.answers if a.qid == "Q22")
+    assert q22.status == "kismen" and any(f.source == "model" for f in q22.findings)
+    review.filter_combo.setCurrentIndex(review.filter_combo.findData("uygun_degil"))
+    assert all(a.status == "uygun_degil" for a in review._shown) and review.table.rowCount() == len(review._shown)
+    review.table.setCurrentCell(0, 0)
+    assert review._shown[0].qid in review.detail.toPlainText()
+    assert review.save(str(tmp_path / "kontrol")) and (tmp_path / "kontrol" / "tasarim_kontrolu.xlsx").exists()
+    copied = results.export(target=str(tmp_path / "paylas2"), split=False)
+    assert tmp_path / "paylas2" / "tasarim_kontrolu.md" in copied
+    review.model_combo.setCurrentIndex(review.model_combo.findData("__kod__"))     # yalnız kod
+    assert review.start() and review._task is None
+    assert not any(a.status == "model_bekliyor" for a in review.result.answers)
+    assert "Model seçilmedi" in review.status.text()
 
 
 def test_chat_page_without_analysis(window, app):

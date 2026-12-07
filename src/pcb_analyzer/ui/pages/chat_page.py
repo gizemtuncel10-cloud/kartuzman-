@@ -1,4 +1,4 @@
-"""Ekran 7: Soru-cevap. Analiz sonucuna (kart bilgi JSON'u) dayanarak kart hakkında soru sorulur."""
+"""Ekran 8: Soru-cevap. Analiz sonucuna (kart bilgi JSON'u) dayanarak kart hakkında soru sorulur."""
 from __future__ import annotations
 
 import html
@@ -30,7 +30,7 @@ class ChatPage(QWidget):
 
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
-            "7. Soru-cevap",
+            "8. Soru-cevap",
             "Kart hakkında soru sorun. Cevaplar analiz sonucuna dayanır: bağlantılar netlist'ten (kesin), "
             "görev ve işlev açıklamaları modellerin analizinden gelir (hatalı olabilir).",
         ))

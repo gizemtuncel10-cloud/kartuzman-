@@ -1,0 +1,228 @@
+"""Tasarım kontrolü (7. ekran): kod soruları, model soruları (blok bazlı, bütçeyle bölme), dosyalar, ayarlar."""
+import json
+import zipfile
+
+import pytest
+
+from fake_llm import FakeResult, responder
+from mock_llm_server import MockLLMServer
+from pcb_analyzer import cli
+from pcb_analyzer import design_review as dr
+from pcb_analyzer.config import AppConfig, DesignReviewSettings
+from synthetic import small_board
+from test_end_to_end import config_for, write_board
+
+
+# --- elle kurulan küçük kart ----------------------------------------------------------------------------------
+
+def comp(refdes, category, pins, block="B01", typ=None, value=None, desc=None, mpn=None, ds_names=None, **extra):
+    names = ds_names or {}
+    c = {"refdes": refdes, "category": category, "type": typ, "value": value, "description": desc, "mpn": mpn or f"MPN-{refdes}",
+         "populated": True, "block_id": block, "datasheet_status": "found" if names else "missing",
+         "pins": [{"pin": str(p), "net": n, "datasheet_name": names.get(str(p))} for p, n in pins.items()]}
+    c.update(extra)
+    return c
+
+
+def doc_of(components, rails, blocks=None):
+    blocks = blocks or {}
+    for c in components:
+        blocks.setdefault(c["block_id"], [])
+        blocks[c["block_id"]].append(c["refdes"])
+    return {"meta": {"board_name": "ELLE", "netlist_hash": "sha256:x"}, "components": components,
+            "verified_rails": [{"net": n, "type": t, "nominal_voltage": v} for n, (t, v) in rails.items()],
+            "blocks": [{"block_id": b, "name": f"Blok {b}", "components": refs} for b, refs in blocks.items()],
+            "discrepancies": [], "test_knowledge": {}, "board_summary": {}}
+
+
+RAILS = {"GND": ("ground", 0.0), "+3V3": ("positive_supply", 3.3), "+5V": ("positive_supply", 5.0)}
+
+
+def answers_of(doc, settings=None, only=None):
+    settings = settings or DesignReviewSettings()
+    out = dr.run_code_checks(doc, settings)
+    return {a.qid: a for a in out if only is None or a.qid in only}
+
+
+def test_block_numbering_prefixes_and_tp_series_resistor():
+    parts = [
+        comp("TR450", "discrete", {1: "A", 2: "B", 3: "GND"}, "B01", typ="Transistor"),
+        comp("R450", "passive", {1: "A", 2: "+5V"}, "B01", typ="Resistor", value="10k"),
+        comp("R451", "passive", {1: "B", 2: "GND"}, "B01", typ="Resistor", value="1k"),
+        comp("R999", "passive", {1: "B", 2: "GND"}, "B01", typ="Resistor", value="1k"),
+        comp("U48", "ic", {1: "X", 2: "+3V3", 3: "GND"}, "B02"),
+        comp("R487", "passive", {1: "X", 2: "Y"}, "B02", typ="Resistor", value="10K", mpn="10023677-457"),
+        comp("TP488", "test_point", {1: "Y"}, "B02", typ="TestPoint"),
+        comp("TP489", "test_point", {1: "X"}, "B02", typ="TestPoint"),
+        comp("R488", "passive", {1: "X", 2: "Z"}, "B02", typ="Resistor", value="10k", mpn="BASKA-PN"),
+        comp("TP490", "test_point", {1: "Z"}, "B02", typ="TestPoint"),
+        comp("XY1", "passive", {1: "X", 2: "GND"}, "B02", typ="Capacitor", value="100n"),
+    ]
+    a = answers_of(doc_of(parts, RAILS), only={"Q05", "Q06", "Q48"})
+    assert a["Q06"].status == dr.PARTIAL
+    texts = " ".join(f.text for f in a["Q06"].findings)
+    assert "R999" in texts and "B01" in texts and "XY1" in texts and "R450" not in texts
+    q05 = " ".join(f.text for f in a["Q05"].findings)
+    assert a["Q05"].status == dr.BAD and "'XY'" in q05 and "'TR'" in q05      # TR kullanıcı listesinde yok
+    q48 = {f.refs[0]: f.text for f in a["Q48"].findings}
+    assert "TP488" not in q48                                  # 10K + doğru parça numarası
+    assert "TP489" in q48 and "seri 10 kΩ direnç yok" in q48["TP489"]
+    assert "BASKA-PN" in q48["TP490"] and "10023677-457" in q48["TP490"]
+    assert a["Q48"].status == dr.PARTIAL
+
+
+def test_pullups_termination_jtag_and_diff_pairs():
+    jt = {"1": "TCK", "2": "TMS", "3": "TDI", "4": "TDO", "5": "VCC", "6": "GND"}
+    tr = {"1": "A", "2": "B", "3": "VCC", "4": "GND", "5": "RO"}
+    parts = [
+        comp("U1", "ic", {1: "JTCK", 2: "JTMS", 3: "JTDI", 4: "CHAIN", 5: "+3V3", 6: "GND"}, ds_names=jt, typ="FPGA"),
+        comp("U2", "ic", {1: "JTCK", 2: "JTMS", 3: "CHAIN", 4: "JTDO", 5: "+3V3", 6: "GND"}, ds_names=jt, typ="CPLD"),
+        comp("J1", "connector", {1: "JTCK", 2: "JTMS", 3: "JTDI", 4: "JTDO", 5: "GND"}),
+        comp("R1", "passive", {1: "JTMS", 2: "+3V3"}, typ="Resistor", value="10k"),
+        comp("U3", "ic", {1: "RS485_P", 2: "RS485_N", 3: "+5V", 4: "GND", 5: "RX_OUT"}, ds_names=tr,
+             typ="RS-485 transceiver", desc="RS-485 TRANSCEIVER"),
+        comp("R2", "passive", {1: "RS485_P", 2: "RS485_N"}, typ="Resistor", value="120R"),
+        comp("U4", "ic", {1: "SDA", 2: "SCL", 3: "+3V3", 4: "GND"}, ds_names={"1": "SDA", "2": "SCL", "3": "VCC", "4": "GND"}),
+        comp("R3", "passive", {1: "SDA", 2: "+3V3"}, typ="Resistor", value="4.7k"),
+        comp("R4", "passive", {1: "SCL", 2: "+3V3"}, typ="Resistor", value="47k"),
+        comp("J2", "connector", {1: "LVDS_CLKP", 2: "LVDS_CLK-", 3: "GND"}),
+        comp("U5", "ic", {1: "LVDS_CLKP", 2: "LVDS_CLK-"}, ds_names={"1": "CLK+", "2": "CLK-"}),
+    ]
+    a = answers_of(doc_of(parts, RAILS), only={"Q04", "Q30", "Q32", "Q46", "Q12"})
+    assert a["Q30"].status == dr.OK and "R2" in a["Q30"].findings[0].text
+    q32 = " ".join(f.text for f in a["Q32"].findings)
+    assert "R4 47k" in q32 and "1–10 kΩ" in q32 and a["Q32"].status == dr.PARTIAL
+    assert "U1 → U2 → konnektör J1" in a["Q46"].summary
+    q46 = " ".join(f.text for f in a["Q46"].findings)
+    assert "U1.TMS" not in q46 and "BSDL" in q46 and a["Q46"].status == dr.PARTIAL
+    assert a["Q12"].status == dr.OK
+    q04 = " ".join(f.text for f in a["Q04"].findings)
+    assert "LVDS_CLKP" in q04 and "_P/_N" in q04
+
+
+def test_power_input_protection_and_output_short():
+    parts = [
+        comp("J1", "connector", {1: "VIN_RAW", 2: "GND", 3: "+3V3"}),
+        comp("F1", "discrete", {1: "VIN_RAW", 2: "VIN_F"}, typ="Fuse"),
+        comp("D1", "passive", {1: "VIN_F", 2: "+5V"}, typ="Schottky-Diode"),
+        comp("U1", "ic", {1: "+5V", 2: "GND", 3: "+3V3"}, ds_names={"1": "IN", "2": "GND", "3": "OUT"}, typ="LDO regülatör",
+             regulator_analysis={"input_net": "+5V", "output_net": "+3V3"}),
+        comp("C1", "passive", {1: "+3V3", 2: "GND"}, typ="Capacitor", value="100n", desc="CAP 100nF 6.3V"),
+    ]
+    doc = doc_of(parts, dict(RAILS, VIN_RAW=("positive_supply", 5.0)))
+    doc["test_knowledge"]["power_tree_code"] = [{"rail": "VIN_RAW", "source": "J1.1", "source_kind": "giriş konnektörü"}]
+    a = answers_of(doc, only={"Q18", "Q19", "Q22", "Q42"})
+    assert a["Q18"].status == dr.OK and "F1" in a["Q18"].findings[0].text and "D1" in a["Q18"].findings[0].text
+    assert a["Q19"].status == dr.BAD and "J1.3" in a["Q19"].findings[0].text
+    assert a["Q22"].status == dr.PENDING and a["Q22"].evidence[0]["ic"]["refdes"] == "U1"
+    assert a["Q42"].status == dr.BAD and "C1" in a["Q42"].findings[0].text      # 3.3 V > 6.3 V × %50
+
+
+def test_settings_disable_rename_and_custom_questions():
+    s = DesignReviewSettings(disabled_questions=["Q01", "q02"], question_texts=["Q03=Raylar tutarlı mı?"],
+                             custom_questions=["Kartta watchdog var mı?"])
+    qs = {q.qid: q for q in dr.active_questions(s)}
+    assert "Q01" not in qs and "Q02" not in qs and qs["Q03"].text == "Raylar tutarlı mı?"
+    assert qs["E01"].method == "model" and qs["E01"].group == "Ek sorular"
+    assert "10023677-457" in qs["Q48"].text
+    cfg = AppConfig.from_dict(json.loads(json.dumps(AppConfig(design_review=s).to_dict())))
+    assert cfg.design_review == s
+    assert AppConfig.from_dict({"design_review": {"block_number_digits": "x"}}).design_review.block_number_digits == 2
+
+
+# --- sentetik kart + sahte model ------------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def analysed(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("review")
+    nl, ds = write_board(tmp / "in", small_board)
+    with MockLLMServer(responder=responder) as srv:
+        result = cli.run_all(nl, ds, tmp / "out", config_for(srv.url, ("good", "good", "good")),
+                             ["model1", "model2"], log=lambda *_: None)
+    doc = json.loads((tmp / "out" / "merged_best.json").read_text(encoding="utf-8"))
+    return doc, result["board"], tmp
+
+
+def test_code_checks_on_synthetic_board(analysed):
+    doc, board, _ = analysed
+    res = dr.run_review(doc, DesignReviewSettings(), board)
+    a = {x.qid: x for x in res.answers}
+    assert len(a) == len(dr.QUESTIONS) and not any("Kod kontrolü yapılamadı" in x.summary for x in res.answers)
+    assert not res.notes                                       # aynı kartın netlist'i yüklü
+    assert a["Q05"].status == dr.OK
+    assert {"D002", "D004"} <= {f.text.split(":")[0] for f in a["Q09"].findings}
+    assert a["Q19"].status == dr.BAD and "J2.1" in a["Q19"].findings[0].text
+    assert any("+12V_IN" in f.text for f in a["Q43"].findings if "yok" in f.text)
+    assert a["Q32"].status == dr.OK                            # SDA/SCL 4.7k → 3V3
+    assert a["Q48"].status == dr.BAD
+    # Model seçilmeyince model soruları "Değerlendirilemedi"
+    assert a["Q20"].status == dr.UNKNOWN and "Model seçilmediği" in a["Q20"].summary
+
+
+class Reviewer:
+    def __init__(self, drop=None, bad_status=False):
+        self.calls, self.drop, self.bad_status = [], drop, bad_status
+
+    def chat(self, messages, json_mode=True, max_tokens=None):
+        task = json.loads(messages[1]["content"])
+        self.calls.append((task, len(messages)))
+        out = []
+        for q in task["questions"]:
+            if self.drop and q["id"] == self.drop and len(messages) == 2:
+                continue                                   # ilk turda bir cevap eksik: düzeltme turu
+            status = "belki" if self.bad_status and len(messages) == 2 else "uygun_degil" if q["id"] == "Q22" else "uygun"
+            out.append({"id": q["id"], "status": status, "reasoning": "gerekçe",
+                        "findings": [{"text": "bulgu", "refs": ["U1", "U1.1", "QQ77"]}]})
+        return FakeResult(json.dumps({"answers": out}, ensure_ascii=False))
+
+
+def test_model_checks_blockwise_budget_split_and_validation(analysed):
+    doc, board, _ = analysed
+    big = Reviewer()
+    res = dr.run_review(doc, DesignReviewSettings(), board, client=big, budget_tokens=60_000)
+    small = Reviewer()
+    res2 = dr.run_review(doc, DesignReviewSettings(), board, client=small, budget_tokens=1_200)
+    assert len(small.calls) > len(big.calls)
+    scopes = {t["scope"].get("block_id", "KART") for t, _n in big.calls}
+    assert "KART" in scopes and any(s.startswith("B") for s in scopes)
+    assert [(a.qid, a.status) for a in res.answers] == [(a.qid, a.status) for a in res2.answers]
+    q22 = next(a for a in res.answers if a.qid == "Q22")
+    assert q22.status == dr.BAD                               # bloklardan biri "uygun değil" → uygun değil
+    model_f = [f for f in q22.findings if f.source == "model"]
+    assert model_f and model_f[0].refs == ["U1", "U1.1"] and "QQ77" in model_f[0].text
+    assert not any(a.status == dr.PENDING for a in res.answers)
+    # Eksik cevap ve geçersiz durum düzeltme turunda istenir.
+    fixer = Reviewer(drop="Q20")
+    dr.run_review(doc, DesignReviewSettings(), board, client=fixer, budget_tokens=60_000)
+    assert any(n == 4 for _t, n in fixer.calls)
+    bad = Reviewer(bad_status=True)
+    out = dr.run_review(doc, DesignReviewSettings(), board, client=bad, budget_tokens=60_000)
+    assert not any(a.status == dr.PENDING for a in out.answers) and any(n == 4 for _t, n in bad.calls)
+
+
+def test_model_failure_and_cancel_leave_no_pending(analysed):
+    doc, board, _ = analysed
+
+    class Broken:
+        def chat(self, *_a, **_k):
+            raise RuntimeError("bağlantı yok")
+
+    res = dr.run_review(doc, DesignReviewSettings(), board, client=Broken())
+    assert res.notes and "bağlantı yok" in " ".join(res.notes)
+    assert all(a.status != dr.PENDING for a in res.answers)
+    res = dr.run_review(doc, DesignReviewSettings(), board, client=Reviewer(), cancelled=lambda: True)
+    assert res.calls == 0 and any("durdurdu" in n for n in res.notes)
+
+
+def test_write_outputs(analysed, tmp_path):
+    doc, board, _ = analysed
+    res = dr.run_review(doc, DesignReviewSettings(), board, client=Reviewer(), source="merged_best.json", model_name="m1")
+    paths = dr.write_outputs(res, tmp_path / "k")
+    data = json.loads(paths[0].read_text(encoding="utf-8"))
+    assert data["model"] == "m1" and len(data["answers"]) == len(dr.QUESTIONS)
+    assert data["answers"][0]["status_label"] and "evidence" not in data["answers"][0]
+    md = paths[1].read_text(encoding="utf-8")
+    assert "# Tasarım kontrolü" in md and "### Q48." in md and "| Uygun değil |" in md
+    with zipfile.ZipFile(paths[2]) as z:
+        sheet = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+    assert "Sonuç" in sheet and "Q48" in sheet

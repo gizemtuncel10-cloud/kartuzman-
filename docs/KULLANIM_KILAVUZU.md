@@ -2,7 +2,7 @@
 
 Bu uygulama bir kartın `netlist.json` dosyasını ve datasheet JSON klasörünü okur. Şirket içi 1, 2 veya 3 dil modeliyle kartı blok blok analiz eder ve test amaçlı **kart bilgi JSON'u** üretir. Ayrıntılı tanım için [SPEC.md](../SPEC.md) dosyasına bakın.
 
-Kısa akış: **Ayarlar → Girdi → Ray onayı → Blok önizleme → Çalıştırma → Sonuç → Soru-cevap**. Pencerenin altındaki `← Geri` / `İleri →` düğmeleriyle veya soldaki adım listesinden ilerlenir.
+Kısa akış: **Ayarlar → Girdi → Ray onayı → Blok önizleme → Çalıştırma → Sonuç → Tasarım kontrolü → Soru-cevap**. Pencerenin altındaki `← Geri` / `İleri →` düğmeleriyle veya soldaki adım listesinden ilerlenir.
 
 ---
 
@@ -249,6 +249,7 @@ Düğmeler:
 | `merged_best.json` | Blok bazında en iyi versiyonlar + birleştirilmiş kart özeti. Her blokta `source_model`, `block_score`, `disputed`, `low_confidence` alanları bulunur |
 | `scoring_log.md` / `scoring_log.json` | Skorlama ve karar logu (okunur / makine okunur) |
 | `bloklar/` | Analizde kullanılan bloklar, blok başına bir Markdown dosyası (`B01_….md`) + `00_ozet.md` |
+| `tasarim_kontrolu.json` / `.md` / `.xlsx` | Tasarım kontrolü ekranının sonucu (kontrol çalıştırıldıysa) |
 | `test_plan.xlsx` / `test_plan.csv` | **Yalnız Ayarlar → Eşikler'de "Test planı oluştur" açıksa** (varsayılan kapalı). `merged_best.json` içindeki test planının Excel ve CSV hâli (CSV: `;` ayırıcı, ondalık virgül, Excel'de doğrudan açılır) |
 
 **Entegre ayrıntıları** (`components[]` içinde):
@@ -292,7 +293,27 @@ Bağlantı verisini (pin-net) her zaman kod yazar. Bilinmeyen alanlar `null` olu
 
 ---
 
-## 8. Soru-cevap (7. ekran)
+## 8. Tasarım kontrolü (7. ekran)
+
+Analiz bitince kart bilgi JSON'u (`merged_best.json`, tek modelde `modelN.json`) bu ekrana kendiliğinden yüklenir; eski bir analiz "Analiz dosyası aç…" ile açılabilir. 48 soruluk tasarım gözden geçirme listesine göre kart kontrol edilir.
+
+1. **Model** kutusundan değerlendirecek modeli seçin (varsayılan özet yazarı). "Yalnız kod (model yok)" seçilirse yalnız kodla cevaplanan sorular çalışır.
+2. **Kontrolü başlat**: kodla cevaplanan sorular (30 soru: numaralandırma, önekler, ray adları, çekme dirençleri, sonlandırma, TP seri direnci, sigorta, derating, test erişimi…) hemen dolar; modele giden sorular (12 soru + 6 karma soru + sizin ek sorularınız) arka planda blok blok sorulur. **Durdur** süren çağrıdan sonra durur, alınan cevaplar kalır.
+3. Tabloda her soru için sonuç (Uygun / Uygun değil / Kısmen / Değerlendirilemedi), kaynak (kod / model / kod+model), bulgu sayısı ve kısa özet görünür. **Göster** kutusuyla yalnız "Uygun değil" gibi sonuçlar süzülür. Satır seçilince bulgular (ilgili parçalar ve blok) alttaki kutuda görünür.
+4. Sonuç `tasarim_kontrolu.json`, `.md` ve `.xlsx` olarak analiz klasörüne kendiliğinden yazılır; **Kaydet…** ile başka klasöre de yazılır. Sonuç ekranındaki "Dışa aktar…" bu dosyaları da kopyalar.
+
+**Ayarlar → Tasarım kontrolü** sekmesi:
+- Refdes önekleri (varsayılan R, C, L, U, J, TP, T, D, Q, Y, F, FB, TVS, K, SW, ZD, REL, KN, CN, P). Listede olmayan önekli parça "isimlendirme" sorusunda bulgu olur.
+- Blok kodu basamak sayısı (2): çevre elemanlarının numarası entegrenin numarasının ilk iki hanesiyle başlamalı (U48 → R487, R488).
+- Derating yüzdesi (%50), en yüksek ortam sıcaklığı (85 °C), test noktası seri direnci (10 kΩ; netlist'teki değerden okunur) ve parça numarası, kritik sinyal desenleri (CLK, RESET, PGOOD, I²C, UART, SPI, CAN, RS-422/485).
+- Soru tablosu: "Kullan" işaretiyle soru kapatılır, soru metni değiştirilebilir ("Soru metinlerini varsayılana döndür" geri alır).
+- Ek sorular: her satıra bir soru; modele gider (E01, E02…).
+
+Soru-cevap ekranı şimdilik tasarım kontrolü sonucunu kullanmaz.
+
+---
+
+## 9. Soru-cevap (8. ekran)
 
 ![Soru-cevap](screenshots/7_soru_cevap.png)
 
@@ -332,7 +353,7 @@ Sohbet geçmişi yalnız bellekte tutulur, kaydetmediğiniz sürece diske yazıl
 
 ---
 
-## 9. Komut satırı (arayüzsüz)
+## 10. Komut satırı (arayüzsüz)
 
 Toplu çalıştırma için:
 
@@ -347,7 +368,7 @@ pcb-analyzer-cli --netlist kart.json --datasheets datasheetler/ --out cikti/ --m
 
 ---
 
-## 10. Gerçek netlist yapısını paylaşmak
+## 11. Gerçek netlist yapısını paylaşmak
 
 Gerçek netlist'in yapısında bir değişiklik olduğunda (yeni alan, farklı tür değerleri) şu komutu çalıştırın:
 
@@ -359,7 +380,7 @@ python tools/inspect_netlist.py netlist.json --datasheets datasheetler --show-va
 
 ---
 
-## 11. Modele bağlanmadan deneme
+## 12. Modele bağlanmadan deneme
 
 ```bash
 python tests/mock_llm_server.py
@@ -376,7 +397,7 @@ Sahte sunucunun model adına göre davranışları:
 
 ---
 
-## 12. Güvenlik notları
+## 13. Güvenlik notları
 
 - Veri **yalnız** Ayarlar'da girilen API adreslerine gider. Telemetri ve harici servis yoktur. Sistem proxy ayarları kullanılmaz.
 - API anahtarları dosyaya yazılmaz.
@@ -386,7 +407,7 @@ Sahte sunucunun model adına göre davranışları:
 
 ---
 
-## 13. Sık karşılaşılan durumlar
+## 14. Sık karşılaşılan durumlar
 
 - **"Kart özeti başarısız: … düzeltme turundan sonra geçerli cevap alınamadı":** model özet bölümlerinden birini boş ya da liste olarak yazdığında oluyordu. Bu sürümde böyle cevaplar düzeltilerek kabul edilir; yalnız yönetici özeti ve teknik özet zorunludur. Analizi yeniden başlatın: bloklar kayıttan alınır, yalnız özet yeniden yazılır.
 
