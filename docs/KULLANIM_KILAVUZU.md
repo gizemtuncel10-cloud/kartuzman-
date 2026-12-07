@@ -303,9 +303,9 @@ Analiz bitince kart bilgi JSON'u (`merged_best.json`, tek modelde `modelN.json`)
 4. Sonuç `tasarim_kontrolu.json`, `.md` ve `.xlsx` olarak analiz klasörüne kendiliğinden yazılır; **Kaydet…** ile başka klasöre de yazılır. Sonuç ekranındaki "Dışa aktar…" bu dosyaları da kopyalar.
 
 **Ayarlar → Tasarım kontrolü** sekmesi:
-- Refdes önekleri (varsayılan R, C, L, U, J, TP, T, D, Q, Y, F, FB, TVS, K, SW, ZD, REL, KN, CN, P). Listede olmayan önekli parça "isimlendirme" sorusunda bulgu olur.
+- Refdes önekleri (varsayılan R, C, L, U, J, TP, T, D, Q, TR (transistör), Y, F, FB, TVS, K, SW, ZD, REL, KN, CN, P). Listede olmayan önekli parça "isimlendirme" sorusunda bulgu olur.
 - Blok kodu basamak sayısı (2): çevre elemanlarının numarası entegrenin numarasının ilk iki hanesiyle başlamalı (U48 → R487, R488).
-- Derating yüzdesi (%50), en yüksek ortam sıcaklığı (85 °C), test noktası seri direnci (10 kΩ; netlist'teki değerden okunur) ve parça numarası, kritik sinyal desenleri (CLK, RESET, PGOOD, I²C, UART, SPI, CAN, RS-422/485).
+- Derating yüzdesi (%50), en yüksek ortam sıcaklığı (85 °C), test noktası seri direnci (10 kΩ; netlist'teki değerden okunur) ve parça numarası, kritik sinyal desenleri (CLK, RESET, PGOOD, I²C, UART TX/RX, SPI, CAN, RS-232/422/485).
 - Soru tablosu: "Kullan" işaretiyle soru kapatılır, soru metni değiştirilebilir ("Soru metinlerini varsayılana döndür" geri alır).
 - Ek sorular: her satıra bir soru; modele gider (E01, E02…).
 

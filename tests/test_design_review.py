@@ -63,7 +63,7 @@ def test_block_numbering_prefixes_and_tp_series_resistor():
     texts = " ".join(f.text for f in a["Q06"].findings)
     assert "R999" in texts and "B01" in texts and "XY1" in texts and "R450" not in texts
     q05 = " ".join(f.text for f in a["Q05"].findings)
-    assert a["Q05"].status == dr.BAD and "'XY'" in q05 and "'TR'" in q05      # TR kullanıcı listesinde yok
+    assert a["Q05"].status == dr.BAD and "'XY'" in q05 and "'TR'" not in q05      # TR transistör (kullanıcı, 2026-12-07)
     q48 = {f.refs[0]: f.text for f in a["Q48"].findings}
     assert "TP488" not in q48                                  # 10K + doğru parça numarası
     assert "TP489" in q48 and "seri 10 kΩ direnç yok" in q48["TP489"]
@@ -226,3 +226,18 @@ def test_write_outputs(analysed, tmp_path):
     with zipfile.ZipFile(paths[2]) as z:
         sheet = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
     assert "Sonuç" in sheet and "Q48" in sheet
+
+
+def test_tr_prefix_and_rs232_defaults():
+    """Kullanıcı, 2026-12-07: TR transistör; kritik sinyallere RS-232 ve UART TX/RX. Eski kayıtlı varsayılan yükseltilir."""
+    from pcb_analyzer.config import Patterns, _LEGACY_CRITICAL_SIGNALS, _LEGACY_REVIEW_PREFIXES
+    assert "TR" in Patterns().discrete_prefixes and "TR" in DesignReviewSettings().refdes_prefixes
+    cfg = AppConfig.from_dict({"design_review": {"refdes_prefixes": list(_LEGACY_REVIEW_PREFIXES),
+                                                 "critical_signals": list(_LEGACY_CRITICAL_SIGNALS)}})
+    assert cfg.design_review == DesignReviewSettings()
+    kept = AppConfig.from_dict({"design_review": {"refdes_prefixes": ["R", "C"]}})
+    assert kept.design_review.refdes_prefixes == ["R", "C"]
+    v = dr.BoardView.__new__(dr.BoardView)
+    v.settings = DesignReviewSettings()
+    assert all(v.is_critical(n) for n in ("RS232_TX", "/UART1_RXD", "RS-485_A", "TXD0"))
+    assert not v.is_critical("CONTEXT")

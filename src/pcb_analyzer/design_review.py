@@ -50,7 +50,7 @@ class Question:
 
 QUESTIONS: list[Question] = [
     Question("Q01", "İsimlendirme", "Sinyal isimleri işlevsel özelliği tanımlıyor, kısa ve doküman genelinde aynı dilde mi?", "model"),
-    Question("Q02", "İsimlendirme", "RS-422, UART, I2C, SPI gibi hatlar doküman genelinde tutarlı isimlendirilmiş mi?", "hybrid"),
+    Question("Q02", "İsimlendirme", "RS-232, RS-422, UART, I2C, SPI gibi hatlar doküman genelinde tutarlı isimlendirilmiş mi?", "hybrid"),
     Question("Q03", "İsimlendirme", "Güç hatları doküman genelinde tutarlı isimlendirilmiş mi?", "code"),
     Question("Q04", "İsimlendirme", "Diferansiyel çiftler _P/_N veya _H/_L son ekleriyle isimlendirilmiş mi?", "code"),
     Question("Q05", "İsimlendirme", "Bileşen isimleri Ek-A'daki ön eklerle (R, C, L, U, J, TP vb.) ve doküman genelinde tutarlı mı?", "code"),
@@ -523,6 +523,7 @@ class _Checks:
         "I2C": re.compile(r"(^|[^A-Z])(I2C|IIC|SDA|SCL|SMB)($|[^A-Z])", re.IGNORECASE),
         "SPI": re.compile(r"(^|[^A-Z])(SPI|MOSI|MISO|SCLK|SCK|SDI|SDO|N?CS\d*($|_)|SS\d*($|_))", re.IGNORECASE),
         "UART": re.compile(r"(^|[^A-Z])(UART|TXD?|RXD?|RTS|CTS)($|[^A-Z])", re.IGNORECASE),
+        "RS-232": re.compile(r"(232)", re.IGNORECASE),
         "RS-422/485": re.compile(r"(422|485)", re.IGNORECASE),
         "CAN": re.compile(r"(^|[^A-Z])CAN", re.IGNORECASE),
     }
@@ -535,7 +536,7 @@ class _Checks:
                 if pat.search(_net_short(n)):
                     groups[proto].append(_net_short(n))
         if not groups:
-            return self.done(a, UNKNOWN, "Ad deseninden haberleşme hattı (I2C, SPI, UART, RS-422/485, CAN) bulunamadı.")
+            return self.done(a, UNKNOWN, "Ad deseninden haberleşme hattı (I2C, SPI, UART, RS-232, RS-422/485, CAN) bulunamadı.")
         findings = []
         for proto, names in groups.items():
             styles = defaultdict(list)

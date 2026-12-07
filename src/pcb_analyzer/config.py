@@ -124,8 +124,9 @@ class Patterns:
         "ResistorNetwork", "Switch", "Jumper", "Battery", "MountingHole", "Fiducial", "Varistor", "TVS",
     ])
     # K, KN: kullanıcının kartlarında konnektör (2026-11-15); röle türünden ("Relay") veya RLY önekinden tanınır.
+    # TR: kullanıcının kartlarında transistör (2026-12-07).
     discrete_prefixes: list[str] = field(default_factory=lambda: [
-        "Q", "Y", "F", "RLY", "LED", "RN", "RA", "SW", "S", "JP", "BT", "MH", "H", "FID", "FP", "RV",
+        "Q", "TR", "Y", "F", "RLY", "LED", "RN", "RA", "SW", "S", "JP", "BT", "MH", "H", "FID", "FP", "RV",
     ])
     connector_prefixes: list[str] = field(default_factory=lambda: ["J", "P", "CN", "K", "KN"])
     # T101, T11: kullanıcının kartlarında test noktası (2026-11-15). Türü "Transformer" olan T parçası
@@ -136,9 +137,10 @@ class Patterns:
 @dataclass
 class DesignReviewSettings:
     """Tasarım kontrolü (7. ekran) ayarları (kullanıcı kararları 2026-12-07)."""
-    # Ek-A önek listesi (kullanıcı, 2026-12-07). Karşılaştırma büyük/küçük harf duyarsız.
+    # Ek-A önek listesi (kullanıcı, 2026-12-07; TR transistör aynı gün eklendi). Büyük/küçük harf duyarsız.
     refdes_prefixes: list[str] = field(default_factory=lambda: [
-        "R", "C", "L", "U", "J", "TP", "T", "D", "Q", "Y", "F", "FB", "TVS", "K", "SW", "ZD", "REL", "KN", "CN", "P",
+        "R", "C", "L", "U", "J", "TP", "T", "D", "Q", "TR", "Y", "F", "FB", "TVS", "K", "SW", "ZD", "REL", "KN", "CN",
+        "P",
     ])
     # Refdes numarasının ilk N hanesi blok kodu: TR450 → R450, R451 ("45"); U48 → R487, R488 ("48").
     block_number_digits: int = 2
@@ -148,8 +150,8 @@ class DesignReviewSettings:
     tp_series_part_number: str = "10023677-457"
     # Kritik sinyal adları (regex parçası; net adında sözcük başında aranır, büyük/küçük harf duyarsız).
     critical_signals: list[str] = field(default_factory=lambda: [
-        r"CLK|CLOCK", r"RST|RESET", r"PG|PGOOD|POWER_?GOOD", r"SDA|SCL", r"TX|RX", r"CS", r"MOSI|MISO|SCK",
-        r"CAN", r"422|485",
+        r"CLK|CLOCK", r"RST|RESET", r"PG|PGOOD|POWER_?GOOD", r"SDA|SCL", r"UART|TXD?|RXD?", r"CS",
+        r"MOSI|MISO|SCK", r"CAN", r"(RS)?[_-]?(232|422|485)",
     ])
     disabled_questions: list[str] = field(default_factory=list)   # kapatılan soru kimlikleri (Q05…)
     question_texts: list[str] = field(default_factory=list)       # "Q05=yeni metin" (değiştirilmiş soru metni)
@@ -197,6 +199,11 @@ class AppConfig:
         cfg.patterns = _dataclass_from(Patterns, data.get("patterns", {}), Patterns())
         _upgrade_default_patterns(cfg.patterns)
         cfg.design_review = _dataclass_from(DesignReviewSettings, data.get("design_review", {}), DesignReviewSettings())
+        fresh_review = DesignReviewSettings()
+        if cfg.design_review.refdes_prefixes == _LEGACY_REVIEW_PREFIXES:     # eski varsayılan: TR eklenir
+            cfg.design_review.refdes_prefixes = fresh_review.refdes_prefixes
+        if cfg.design_review.critical_signals == _LEGACY_CRITICAL_SIGNALS:   # eski varsayılan: RS-232/UART eklenir
+            cfg.design_review.critical_signals = fresh_review.critical_signals
         for name in ("last_netlist_path", "last_datasheet_dir", "output_dir"):
             if isinstance(data.get(name), str):
                 setattr(cfg, name, data[name])
@@ -205,6 +212,10 @@ class AppConfig:
 
 _LEGACY_TIMEOUT_S = 120.0
 _LEGACY_BLOCK_MAX_ICS = 6
+_LEGACY_REVIEW_PREFIXES = ["R", "C", "L", "U", "J", "TP", "T", "D", "Q", "Y", "F", "FB", "TVS", "K", "SW", "ZD", "REL",
+                           "KN", "CN", "P"]
+_LEGACY_CRITICAL_SIGNALS = [r"CLK|CLOCK", r"RST|RESET", r"PG|PGOOD|POWER_?GOOD", r"SDA|SCL", r"TX|RX", r"CS",
+                            r"MOSI|MISO|SCK", r"CAN", r"422|485"]
 
 # Önceki sürümlerin varsayılan desenleri. Kayıtlı ayardaki liste bunlarla aynıysa kullanıcı
 # değiştirmemiş demektir; yeni varsayılan kullanılır (değiştirilmiş listelere dokunulmaz).
@@ -216,6 +227,8 @@ _LEGACY_PATTERN_DEFAULTS = {
     "passive_prefixes": [["R", "C", "L", "FB", "D", "TP", "J"]],
     "discrete_prefixes": [["Q", "Y", "F", "K", "LED", "RN", "RA", "SW", "S", "JP", "BT", "MH", "H", "FID", "RV"],
                           ["Q", "Y", "F", "K", "LED", "RN", "RA", "SW", "S", "JP", "BT", "MH", "H", "FID", "FP",
+                           "RV"],
+                          ["Q", "Y", "F", "RLY", "LED", "RN", "RA", "SW", "S", "JP", "BT", "MH", "H", "FID", "FP",
                            "RV"]],
     "connector_prefixes": [["J", "P", "CN"]],
     "test_point_prefixes": [["TP"]],
