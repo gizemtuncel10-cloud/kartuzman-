@@ -442,7 +442,7 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
         _wait_for_tasks(app)
     assert "Tamamlandı" in review.status.text(), review.status.text()
     assert review.result.calls > 0 and not any(a.status == "model_bekliyor" for a in review.result.answers)
-    assert review.table.rowCount() == len(review.result.answers)
+    assert review.table.rowCount() == len(review.result.answers) + len(review.result.issues)
     for name in ("tasarim_kontrolu.json", "tasarim_kontrolu.md", "tasarim_kontrolu.xlsx"):
         assert (tmp_path / name).exists()
     q22 = next(a for a in review.result.answers if a.qid == "Q22")
@@ -878,6 +878,10 @@ def test_review_page_netlist_only_all_questions_by_model(window, app, tmp_path):
     assert res is not None and rev.calls and all(a.source == "model" for a in res.answers)
     assert any("varsayılan işaretli" in n for n in res.notes) and "Netlist" in res.source
     assert not any(a.status == "model_bekliyor" for a in res.answers)
+    assert res.issues and review.table.rowCount() == len(res.answers) + len(res.issues)
+    review.filter_combo.setCurrentIndex(review.filter_combo.findData("issues"))
+    assert review.table.rowCount() == len(res.issues) and "Datasheet:" in review.detail.toPlainText()
+    review.filter_combo.setCurrentIndex(0)
     # Kod + model yöntemi de analiz dosyası olmadan çalışır (yalnız kod).
     review.mode_combo.setCurrentIndex(review.mode_combo.findData("code_model"))
     assert review.start()

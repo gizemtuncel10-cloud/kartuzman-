@@ -289,7 +289,14 @@ class AllReviewer:
                             "findings": [{"text": f"{x} boşta", "refs": [x]} for x in loose]})
             else:
                 out.append({"id": q["id"], "status": "uygun", "reasoning": "tamam", "findings": []})
-        return FakeResult(json.dumps({"answers": out}, ensure_ascii=False))
+        body = {"answers": out}
+        if task.get("report_other_issues") and scope.get("components"):
+            first = scope["components"][0]["refdes"]
+            body["other_issues"] = [{"kind": "pin_function_mismatch", "text": f"{first} pin işlevi farklı",
+                                     "refs": [first, "QQ77"], "datasheet_claim": "NC", "netlist_evidence": "sinyal var",
+                                     "reasoning": "gerekçe", "severity": "Yüksek"},
+                                    {"text": f"{first} pin işlevi farklı", "refs": [first]}]    # aynısı: tekrar sayılmaz
+        return FakeResult(json.dumps(body, ensure_ascii=False))
 
 
 def test_all_questions_by_model_from_netlist_only(analysed):
@@ -315,6 +322,16 @@ def test_all_questions_by_model_from_netlist_only(analysed):
     per_call = {len(t["questions"]) for _s, t in rev.calls}
     assert max(per_call) < len(dr.QUESTIONS)                    # çıktı sınırına göre soru grupları
     assert all("uygulanmaz" in s for s, _t in rev.calls)
+    # Sorular dışı uyumsuzluklar: parça grubu başına bir kez istenir, kartta olmayan refdes atılır.
+    asked = [t for _s, t in rev.calls if t["report_other_issues"]]
+    assert len(asked) == len(doc["blocks"]) and "other_issues" in asked[0]["response_template"]
+    assert res.issues and all(i.source == "model" and i.block_id for i in res.issues)
+    first = res.issues[0]
+    assert first.severity == "high" and "QQ77" not in first.refs and "QQ77" in first.text and first.iid == "M001"
+    assert len({(tuple(i.refs), i.kind) for i in res.issues}) == len(res.issues) == len(doc["blocks"])
+    md = dr.markdown(res)
+    assert "## Sorular dışındaki uyumsuzluklar" in md and "M001" in md
+    assert any(r["qid"] == "M001" for r in dr.rows(res)) and dr.ReviewResult([]).to_dict()["other_issues"] == []
     # Sentetik kartta bilerek boşta bırakılmış giriş pini modele "bağlantısız/başka parça yok" diye gider.
     assert a["Q33"].status == dr.BAD and a["Q33"].findings
     # Küçük bütçe: blok parça gruplarına bölünür, sonuçlar aynı.
@@ -340,3 +357,12 @@ def test_datasheet_pins_missing_from_netlist_go_to_model(analysed):
     view = dr.BoardView(cut, board, DesignReviewSettings())
     ds = dr._datasheet_entry(view, ic["refdes"], board)
     assert gone in [p["pin"] for p in ds["pins_not_in_netlist"]]
+
+
+def test_hybrid_lists_analysis_discrepancies_as_other_issues(analysed):
+    doc, board, _ = analysed
+    res = dr.run_review(doc, DesignReviewSettings(), board)
+    assert len(res.issues) == len(doc["discrepancies"]) and all(i.source == "analiz" for i in res.issues)
+    i = res.issues[0]
+    assert i.iid == doc["discrepancies"][0]["id"] and i.netlist_evidence and i.refs
+    assert "Karar:" in i.reasoning                      # modelin kararı gerekçede

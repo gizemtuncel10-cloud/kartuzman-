@@ -27,7 +27,8 @@ from ..workers import BackgroundTask
 COLUMNS = ["No", "Grup", "Soru", "Sonuç", "Kaynak", "Bulgu", "Özet"]
 STATUS_COLORS = {dr.OK: "success", dr.BAD: "danger", dr.PARTIAL: "warning", dr.UNKNOWN: "faint", dr.PENDING: "accent_text"}
 FILTERS = [("Tümü", None), ("Uygun değil", dr.BAD), ("Kısmen", dr.PARTIAL), ("Değerlendirilemedi", dr.UNKNOWN),
-           ("Uygun", dr.OK), ("Model bekliyor", dr.PENDING)]
+           ("Uygun", dr.OK), ("Model bekliyor", dr.PENDING), ("Sorular dışı uyumsuzluklar", "issues")]
+SEVERITY_COLORS = {"high": "danger", "medium": "warning", "low": "muted", None: "faint"}
 NO_MODEL = "__kod__"
 MODE_HYBRID, MODE_ALL = "code_model", "model_all"
 
@@ -45,7 +46,7 @@ class ReviewPage(QWidget):
         self._task = None
         self._stop = threading.Event()   # "Durdur": kalan sorular bırakılır, cevaplananlar korunur
         self._run_id = 0
-        self._shown: list[dr.Answer] = []
+        self._shown: list = []          # dr.Answer ya da dr.Issue
         # Bu sayfaya özel netlist + datasheet klasörü (kullanıcı isteği, 2026-12-07): uygulamanın yüklü kartını
         # (ray onayı, bloklar) değiştirmez; yalnız aynı kartın netlist'iyse kullanılır.
         self.board = None
@@ -555,18 +556,30 @@ class ReviewPage(QWidget):
         counts = self.result.counts()
         self.counts_label.setText("  ·  ".join(
             f"<span style='color:{theme.color(STATUS_COLORS[s])}'><b>{dr.STATUS_LABELS[s]}</b>: {counts.get(s, 0)}</span>"
-            for s in (dr.BAD, dr.PARTIAL, dr.UNKNOWN, dr.OK, dr.PENDING) if s != dr.PENDING or counts.get(s)))
+            for s in (dr.BAD, dr.PARTIAL, dr.UNKNOWN, dr.OK, dr.PENDING) if s != dr.PENDING or counts.get(s))
+            + (f"  ·  <b>Sorular dışı uyumsuzluk</b>: {len(self.result.issues)}" if self.result.issues else ""))
         wanted = self.filter_combo.currentData()
-        self._shown = [a for a in self.result.answers if wanted is None or a.status == wanted]
+        if wanted == "issues":
+            self._shown = list(self.result.issues)
+        else:
+            self._shown = [a for a in self.result.answers if wanted is None or a.status == wanted]
+            if wanted is None:
+                self._shown += self.result.issues
         self.table.setRowCount(len(self._shown))
         for row, a in enumerate(self._shown):
-            values = [a.qid, a.group, a.question, dr.STATUS_LABELS.get(a.status, a.status),
-                      dr.SOURCE_LABELS.get(a.method, a.method), str(len(a.findings)), a.summary]
+            if isinstance(a, dr.Issue):
+                values = [a.iid, dr.ISSUE_GROUP, a.kind, f"Önem: {dr.SEVERITY_LABELS.get(a.severity, a.severity)}",
+                          "Model" if a.source == "model" else "Analiz", str(len(a.refs)), a.text]
+                color = SEVERITY_COLORS.get(a.severity, "text")
+            else:
+                values = [a.qid, a.group, a.question, dr.STATUS_LABELS.get(a.status, a.status),
+                          dr.SOURCE_LABELS.get(a.method, a.method), str(len(a.findings)), a.summary]
+                color = STATUS_COLORS.get(a.status, "text")
             for col, text in enumerate(values):
                 item = QTableWidgetItem(text)
                 item.setToolTip(text)
                 if col == 3:
-                    item.setForeground(theme.qcolor(STATUS_COLORS.get(a.status, "text")))
+                    item.setForeground(theme.qcolor(color))
                 self.table.setItem(row, col, item)
         line = self.table.fontMetrics().lineSpacing() + 12
         for row in range(len(self._shown)):
@@ -583,6 +596,18 @@ class ReviewPage(QWidget):
             self.detail.setHtml("")
             return
         a = self._shown[row]
+        if isinstance(a, dr.Issue):
+            color = theme.color(SEVERITY_COLORS.get(a.severity, "text"))
+            parts = [f"<p><b>{html.escape(a.iid)}. {html.escape(a.text)}</b></p>",
+                     f"<p>Önem: <b style='color:{color}'>{html.escape(dr.SEVERITY_LABELS.get(a.severity, a.severity))}"
+                     f"</b> · {'Model' if a.source == 'model' else 'Analiz dosyası'} · tür: {html.escape(a.kind)}"
+                     + (f" · blok <b>{html.escape(a.block_id)}</b>" if a.block_id else "") + "</p>"]
+            for label, text in (("Datasheet", a.datasheet_claim), ("Netlist", a.netlist_evidence),
+                                ("Gerekçe", a.reasoning), ("Parçalar", ", ".join(a.refs))):
+                if text:
+                    parts.append(f"<p><i>{label}:</i> {html.escape(text)}</p>")
+            self.detail.setHtml("".join(parts))
+            return
         color = theme.color(STATUS_COLORS.get(a.status, "text"))
         parts = [f"<p><b>{html.escape(a.qid)}. {html.escape(a.question)}</b></p>",
                  f"<p>Sonuç: <b style='color:{color}'>{html.escape(dr.STATUS_LABELS.get(a.status, a.status))}</b> "

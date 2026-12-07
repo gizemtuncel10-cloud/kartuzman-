@@ -152,6 +152,30 @@ class Answer:
 
 
 @dataclass
+class Issue:
+    """Sorular dışındaki uyumsuzluk (kullanıcı isteği, 2026-12-07: modelN.json'daki discrepancies gibi). Kaynak:
+    ``model`` (tüm sorular modelle yönteminde modelin kendi bulduğu) ya da ``analiz`` (analiz dosyasının
+    uyumsuzluk kaydı ve modelin kararı)."""
+    iid: str
+    kind: str
+    text: str
+    refs: list[str] = field(default_factory=list)
+    block_id: str | None = None
+    datasheet_claim: str = ""
+    netlist_evidence: str = ""
+    reasoning: str = ""
+    severity: str | None = None       # low | medium | high
+    source: str = "model"
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+SEVERITY_LABELS = {"high": "Yüksek", "medium": "Orta", "low": "Düşük", None: "-"}
+ISSUE_GROUP = "Sorular dışı uyumsuzluk"
+
+
+@dataclass
 class ReviewResult:
     answers: list[Answer]
     board_name: str = ""
@@ -159,6 +183,7 @@ class ReviewResult:
     model: str | None = None
     notes: list[str] = field(default_factory=list)
     calls: int = 0
+    issues: list[Issue] = field(default_factory=list)
 
     def counts(self) -> dict[str, int]:
         c = defaultdict(int)
@@ -168,7 +193,8 @@ class ReviewResult:
 
     def to_dict(self) -> dict:
         return {"board": self.board_name, "source": self.source, "model": self.model, "model_calls": self.calls,
-                "counts": self.counts(), "notes": self.notes, "answers": [a.to_dict() for a in self.answers]}
+                "counts": self.counts(), "notes": self.notes, "answers": [a.to_dict() for a in self.answers],
+                "other_issues": [i.to_dict() for i in self.issues]}
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -2154,7 +2180,7 @@ def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, di
 
 
 def ask_model(payload: dict, client, refdes: set[str], max_rounds: int = 3,
-              system: str | None = None) -> tuple[dict[str, dict], str | None]:
+              system: str | None = None, issues_out: list | None = None) -> tuple[dict[str, dict], str | None]:
     """Bir istek: (soru → cevap, sorun notu). Eksik cevaplar düzeltme turunda istenir; turlar bitince alınanlar kalır."""
     from .llm.client import JSONParseError, empty_answer_note, parse_json_response
     from .llm.prompts import correction_message
@@ -2164,6 +2190,7 @@ def ask_model(payload: dict, client, refdes: set[str], max_rounds: int = 3,
         convo[0] = {"role": "system", "content": system}
     best: dict[str, dict] = {}
     problem = None
+    issues: list[dict] = []
     for _ in range(max(1, max_rounds)):
         res = client.chat(convo, json_mode=True)
         text = res.content or ""
@@ -2173,15 +2200,51 @@ def ask_model(payload: dict, client, refdes: set[str], max_rounds: int = 3,
                 break
             continue
         try:
-            got, errors = _parse_answers(parse_json_response(text), asked, refdes)
+            obj = parse_json_response(text)
+            got, errors = _parse_answers(obj, asked, refdes)
+            found = _parse_issues(obj, refdes)
+            if found or not issues:
+                issues = found        # son geçerli turun listesi (turlar arası tekrar olmasın)
         except JSONParseError as exc:
             got, errors = {}, [f"invalid JSON: {exc}"]
         best.update(got)
         if not errors:
+            if issues_out is not None:
+                issues_out.extend(issues)
             return best, None
         problem = "; ".join(errors)
         convo = convo + [{"role": "assistant", "content": text}, correction_message(errors)]
+    if issues_out is not None:
+        issues_out.extend(issues)
     return best, problem
+
+
+def _parse_issues(obj, refdes: set[str]) -> list[dict]:
+    """``other_issues``: refs'i karttaki parçalara süzer (kartta olmayan atılır ve yazılır); metinsiz kayıt atılır."""
+    items = obj.get("other_issues") if isinstance(obj, dict) else None
+    out = []
+    for it in items if isinstance(items, list) else []:
+        if isinstance(it, str):
+            it = {"text": it}
+        if not isinstance(it, dict):
+            continue
+        text = str(it.get("text") or it.get("description") or it.get("reasoning") or "").strip()
+        if not text:
+            continue
+        refs = it.get("refs") or []
+        refs = [refs] if isinstance(refs, str) else [str(r) for r in refs if isinstance(r, (str, int))]
+        good = [r for r in refs if r.split(".")[0] in refdes]
+        bad = [r for r in refs if r not in good]
+        if bad:
+            text += f" [kod: kartta olmayan refdes atıldı: {', '.join(bad)}]"
+        sev = fold(str(it.get("severity") or "")).strip()
+        sev = {"yuksek": "high", "orta": "medium", "dusuk": "low"}.get(sev, sev)
+        out.append({"kind": str(it.get("kind") or "").strip() or "diğer", "text": text, "refs": good,
+                    "datasheet_claim": str(it.get("datasheet_claim") or "").strip(),
+                    "netlist_evidence": str(it.get("netlist_evidence") or "").strip(),
+                    "reasoning": str(it.get("reasoning") or "").strip() if it.get("text") else "",
+                    "severity": sev if sev in ("low", "medium", "high") else None})
+    return out
 
 
 def _merge_status(statuses: list[str]) -> str:
@@ -2287,12 +2350,33 @@ def code_result(doc: dict, settings, board=None, source: str = "") -> ReviewResu
     view = BoardView(doc, board, settings)
     answers = run_code_checks(doc, settings, board)
     result = ReviewResult(answers, (doc.get("meta") or {}).get("board_name") or "", source)
+    result.issues = analysis_issues(doc)
     if view.board is None:
         result.notes.append("Aynı kartın netlist'i yüklü değil: netlist dönüştürücü uyarıları ve part_number kullanılmadı.")
     if added:
         result.notes.append(f"Analiz dosyasında datasheet'i olmayan {len(added)} parçaya datasheet klasöründen eşleşen "
                             f"datasheet eklendi: {', '.join(added[:20])}" + (" …" if len(added) > 20 else ""))
     return result
+
+
+def analysis_issues(doc: dict) -> list[Issue]:
+    """Analiz dosyasının uyumsuzluk kayıtları (kod tespiti + modelin kararı) "sorular dışı" listesine."""
+    from .discrepancy import KIND_LABELS
+    decisions = {"netlist_trusted": "netlist doğru kabul edildi", "datasheet_trusted": "datasheet doğru kabul edildi",
+                 "unresolved": "çözülmedi"}
+    out = []
+    for d in doc.get("discrepancies") or []:
+        if not isinstance(d, dict):
+            continue
+        dec = decisions.get(d.get("model_decision"), d.get("model_decision") or "")
+        reasoning = "; ".join(x for x in (f"Karar: {dec}" if dec else "", d.get("reasoning") or "",
+                                          "insan kontrolü gerekli" if d.get("needs_human_check") else "") if x)
+        out.append(Issue(str(d.get("id") or ""), d.get("kind") or "",
+                         f"{d.get('refdes') or ''}: {KIND_LABELS.get(d.get('kind'), d.get('kind') or '')}",
+                         list(d.get("pins") or []) or ([d["refdes"]] if d.get("refdes") else []), d.get("block_id"),
+                         d.get("datasheet_claim") or "", d.get("netlist_evidence") or "", reasoning,
+                         d.get("severity"), "analiz"))
+    return out
 
 
 def mark_unanswered(answers: list[Answer], reason: str) -> None:
@@ -2378,8 +2462,18 @@ it is connected on the board; a datasheet pin listed under "pins_not_in_netlist"
 Use only the given data; never invent part numbers, values, currents or limits. Status per question: "uygun", \
 "uygun_degil", "kismen", "degerlendirilemedi" (data not enough: say exactly what is missing) or "uygulanmaz" \
 (this scope has nothing the question is about). Give findings with refs (REFDES or REFDES.PIN) for every problem. \
-Keep reasoning short (1-3 sentences). All text values in Turkish; JSON keys in English. Answer ONLY with the JSON \
-object of the response template."""
+Keep reasoning short (1-3 sentences). When "report_other_issues" is true, also list in "other_issues" every other \
+problem you notice in this scope that the questions do not cover (datasheet vs netlist mismatch: pin function, \
+pin count, part type, supply/voltage range, NC pin used, missing or wrong connection, wrong value…), each with \
+refs, what the datasheet says, what the netlist shows, short reasoning and severity; an empty list if none; do \
+not repeat question findings. All text values in Turkish; JSON keys in English. Answer ONLY with the JSON object \
+of the response template."""
+
+OTHER_ISSUES_TEMPLATE = [{"kind": "pin_function_mismatch | pin_count_mismatch | type_mismatch | supply_out_of_range | "
+                                  "nc_pin_connected | missing_connection | wrong_value | diğer",
+                          "text": "Türkçe kısa tanım", "refs": ["U3.6"], "datasheet_claim": "datasheet ne diyor",
+                          "netlist_evidence": "kartta ne var", "reasoning": "Türkçe gerekçe",
+                          "severity": "low | medium | high"}]
 
 RESPONSE_TEMPLATE_ALL = {"answers": [{"id": "Q33", "status": "uygun | uygun_degil | kismen | degerlendirilemedi | uygulanmaz",
                                       "reasoning": "Kısa Türkçe gerekçe",
@@ -2493,11 +2587,12 @@ def build_all_model_requests(view: BoardView, questions: list[Question], setting
     rails = [{"net": n, "type": r.get("type"), "voltage": r.get("nominal_voltage"), "ground_kind": r.get("ground_kind")}
              for n, r in view.rails.items()]
 
-    def payload(scope: dict, batch: list[Question]) -> dict:
+    def payload(scope: dict, batch: list[Question], issues: bool = False) -> dict:
+        template = dict(RESPONSE_TEMPLATE_ALL, other_issues=OTHER_ISSUES_TEMPLATE) if issues else RESPONSE_TEMPLATE_ALL
         return {"task": "Answer every design review question for this scope by checking the data yourself.",
                 "scope": scope, "rules": rules, "verified_rails": rails,
                 "questions": [{"id": q.qid, "group": q.group, "question": q.text} for q in batch],
-                "response_template": RESPONSE_TEMPLATE_ALL}
+                "report_other_issues": issues, "response_template": template}
 
     out = []
     for bid in sorted(view.blocks, key=natural_key):
@@ -2542,8 +2637,8 @@ def build_all_model_requests(view: BoardView, questions: list[Question], setting
             scope = dict(head, components=comps, datasheets=list(dss.values()))
             if len(chunks) > 1:
                 scope["part"] = f"{i + 1}/{len(chunks)} (blok bütçe nedeniyle parça gruplarına bölündü)"
-            for batch in batches:
-                out.append({"group": bid, "payload": payload(scope, batch)})
+            for k, batch in enumerate(batches):     # sorular dışı uyumsuzluklar parça grubu başına bir kez
+                out.append({"group": bid, "payload": payload(scope, batch, issues=(k == 0))})
     card = _shrink_scope(_card_scope(view), budget_tokens - 3_000, chars_per_token)
     for batch in batches:
         out.append({"group": CARD, "payload": payload(card, batch)})
@@ -2581,6 +2676,7 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
                                         max_output_tokens, board)
     report = progress or (lambda *_: None)
     by_q: dict[str, list[tuple[str, dict]]] = defaultdict(list)
+    seen_issues: set = set()
     for i, req in enumerate(requests):
         if cancelled and cancelled():
             result.notes.append("Kullanıcı durdurdu; kalan çağrılar yapılmadı.")
@@ -2588,8 +2684,10 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
         group = req["group"]
         qs = [q["id"] for q in req["payload"]["questions"]]
         report(i, len(requests), f"{group}: {qs[0]}–{qs[-1]}")
+        found: list[dict] = []
         try:
-            got, problem = ask_model(req["payload"], client, view.refdes, max_rounds, system=SYSTEM_REVIEW_ALL)
+            got, problem = ask_model(req["payload"], client, view.refdes, max_rounds, system=SYSTEM_REVIEW_ALL,
+                                     issues_out=found)
         except Exception as exc:          # noqa: BLE001 - bir isteğin hatası diğerlerini durdurmasın
             got, problem = {}, f"{type(exc).__name__}: {exc}"
         result.calls += 1
@@ -2597,6 +2695,14 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
             result.notes.append(f"{group} ({qs[0]}–{qs[-1]}): {problem}")
         for qid, ans in got.items():
             by_q[qid].append((group, ans))
+        for it in found:
+            key = (frozenset(it["refs"]), fold(it["text"].split(" [kod:")[0]))
+            if key in seen_issues:
+                continue
+            seen_issues.add(key)
+            result.issues.append(Issue(f"M{len(result.issues) + 1:03d}", it["kind"], it["text"], it["refs"],
+                                       None if group == CARD else group, it["datasheet_claim"], it["netlist_evidence"],
+                                       it["reasoning"], it["severity"], "model"))
     report(len(requests), len(requests), "Tamamlandı")
     for a in answers:
         parts = by_q.get(a.qid) or []
@@ -2642,6 +2748,13 @@ def rows(result: ReviewResult) -> list[dict]:
                     "findings": "\n".join(("[model] " if f.source == "model" else "") + (f"{f.block_id}: " if f.block_id else "") + f.text
                                           for f in a.findings),
                     "refs": ", ".join(refs[:40]), "model_notes": "\n".join(a.model_notes)})
+    for i in result.issues:
+        out.append({"qid": i.iid, "group": ISSUE_GROUP, "question": i.kind,
+                    "status": f"Önem: {SEVERITY_LABELS.get(i.severity, i.severity)}",
+                    "source": "Model" if i.source == "model" else "Analiz", "summary": i.text,
+                    "findings": "\n".join(x for x in (f"Datasheet: {i.datasheet_claim}" if i.datasheet_claim else "",
+                                                      f"Netlist: {i.netlist_evidence}" if i.netlist_evidence else "") if x),
+                    "refs": ", ".join(i.refs[:40]), "model_notes": i.reasoning})
     return out
 
 
@@ -2671,6 +2784,16 @@ def markdown(result: ReviewResult) -> str:
                 tag = "[model] " if f.source == "model" else ""
                 where = f"{f.block_id}: " if f.block_id else ""
                 lines.append(f"- {tag}{where}{f.text}")
+    if result.issues:
+        lines += ["", "## Sorular dışındaki uyumsuzluklar", "",
+                  "| No | Kaynak | Blok | Tür | Önem | Tanım | Datasheet | Netlist | Gerekçe | Parçalar |",
+                  "|---|---|---|---|---|---|---|---|---|---|"]
+        cell = lambda x: str(x or "").replace("|", "/").replace("\n", " ")     # noqa: E731
+        for i in result.issues:
+            lines.append("| " + " | ".join(cell(x) for x in (
+                i.iid, "Model" if i.source == "model" else "Analiz", i.block_id, i.kind,
+                SEVERITY_LABELS.get(i.severity, i.severity), i.text, i.datasheet_claim, i.netlist_evidence, i.reasoning,
+                ", ".join(i.refs[:12]))) + " |")
     return "\n".join(lines) + "\n"
 
 
