@@ -855,3 +855,31 @@ def test_rail_net_names_can_be_copied(window, app):
     assert QApplication.clipboard().text() == "\n".join(nets[:2])
     assert table.copy_nets([nets[0]]) == nets[0] and QApplication.clipboard().text() == nets[0]
     assert "(olası)" not in QApplication.clipboard().text()
+
+
+def test_review_page_netlist_only_all_questions_by_model(window, app, tmp_path):
+    """Kullanıcı isteği (2026-12-07): analiz dosyası olmadan netlist + datasheet; tüm sorular modelle."""
+    from synthetic import small_board
+    from test_design_review import AllReviewer
+    from test_end_to_end import write_board
+    nl, ds = write_board(tmp_path / "in", small_board)
+    review = window.review_page
+    assert not review.start_button.isEnabled()
+    assert review.choose_datasheet_dir(str(ds)) and review.choose_netlist(str(nl))
+    _wait_for_tasks(app)
+    assert review.doc is None and review.start_button.isEnabled() and "Analiz dosyası yok" in review.board_label.text()
+    review.mode_combo.setCurrentIndex(review.mode_combo.findData("model_all"))
+    review.model_combo.setCurrentIndex(review.model_combo.findData("__kod__"))
+    assert not review.start() and "model seçin" in review.status.text()
+    rev = AllReviewer()
+    assert review.start(client=rev)
+    _wait_for_tasks(app)
+    res = review.result
+    assert res is not None and rev.calls and all(a.source == "model" for a in res.answers)
+    assert any("varsayılan işaretli" in n for n in res.notes) and "Netlist" in res.source
+    assert not any(a.status == "model_bekliyor" for a in res.answers)
+    # Kod + model yöntemi de analiz dosyası olmadan çalışır (yalnız kod).
+    review.mode_combo.setCurrentIndex(review.mode_combo.findData("code_model"))
+    assert review.start()
+    _wait_for_tasks(app)
+    assert any(a.source == "code" for a in review.result.answers)

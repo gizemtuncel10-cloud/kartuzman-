@@ -2128,9 +2128,10 @@ def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, di
             continue
         status = fold(str(it.get("status") or "")).replace(" ", "_").replace("ğ", "g")
         status = {"uygun_degil": BAD, "uygun": OK, "kismen": PARTIAL, "degerlendirilemedi": UNKNOWN,
-                  "not_ok": BAD, "ok": OK, "partial": PARTIAL, "unknown": UNKNOWN}.get(status)
+                  "not_ok": BAD, "ok": OK, "partial": PARTIAL, "unknown": UNKNOWN,
+                  "uygulanmaz": NA, "not_applicable": NA, "n/a": NA}.get(status)
         if status is None:
-            errors.append(f"{qid}: status must be one of {', '.join(STATUSES)}")
+            errors.append(f"{qid}: status must be one of {', '.join(STATUSES)}, {NA}")
             continue
         findings = []
         for fd in it.get("findings") or []:
@@ -2152,12 +2153,15 @@ def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, di
     return got, errors
 
 
-def ask_model(payload: dict, client, refdes: set[str], max_rounds: int = 3) -> tuple[dict[str, dict], str | None]:
+def ask_model(payload: dict, client, refdes: set[str], max_rounds: int = 3,
+              system: str | None = None) -> tuple[dict[str, dict], str | None]:
     """Bir istek: (soru → cevap, sorun notu). Eksik cevaplar düzeltme turunda istenir; turlar bitince alınanlar kalır."""
     from .llm.client import JSONParseError, empty_answer_note, parse_json_response
     from .llm.prompts import correction_message
     asked = {q["id"] for q in payload["questions"]}
     convo = review_messages(payload)
+    if system:
+        convo[0] = {"role": "system", "content": system}
     best: dict[str, dict] = {}
     problem = None
     for _ in range(max(1, max_rounds)):
@@ -2225,7 +2229,7 @@ def run_model_checks(view: BoardView, answers: list[Answer], client, settings, b
             a.status = UNKNOWN
             a.summary = (a.summary + " " if a.summary else "") + "Model cevabı alınamadı."
             continue
-        a.status = _merge_status([p[1]["status"] for p in parts])
+        a.status = _merge_all(parts)[0]
         a.source = a.method
         for group, ans in parts:
             prefix = "" if len(parts) == 1 or group == CARD else f"{group}: "
@@ -2310,6 +2314,308 @@ def run_review(doc: dict, settings, board=None, client=None, budget_tokens: int 
                                     progress, cancelled)
     result.calls = calls
     result.notes += notes
+    return result
+
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Analiz dosyası olmadan: netlist + datasheet'ten belge (kullanıcı isteği, 2026-12-07)
+# --------------------------------------------------------------------------------------------------------------
+
+def board_document(board, config, rails: list[dict] | None = None, blocks=None, discrepancies=None,
+                   budget: int | None = None) -> tuple[dict, list[str]]:
+    """Analiz dosyası yokken yüklü netlist (+ datasheet klasörü) ile kart bilgi belgesi: bağlantılar, raylar,
+    bloklar, datasheet'ler ve kod çözümlemeleri doldurulur; model yorum alanları (işlev, özet, rol) boş kalır.
+    ``rails`` verilmezse ray tespitinin varsayılan işaretli satırları kabul edilir (CLI gibi) ve notta yazılır."""
+    from .blocks import split_blocks
+    from .discrepancy import find_discrepancies
+    from .output_estimate import output_budget
+    from .pipeline.assemble import assemble_model_json
+    from .rails import detect_rails, verified_rails
+    from .tokens import block_budget
+    notes = []
+    t = config.thresholds
+    if not rails:
+        cands = detect_rails(board, config.patterns, t.rail_ic_count)
+        rails = verified_rails(cands, cands)
+        notes.append("Raylar ray onay ekranından geçmedi: tespitin varsayılan işaretli rayları kullanıldı ("
+                     + ", ".join(r["net"] for r in rails[:20]) + (" …" if len(rails) > 20 else "") + ").")
+    else:
+        notes.append("Raylar: ray onay ekranında onaylanan liste.")
+    if discrepancies is None or blocks is None:
+        discrepancies = find_discrepancies(board, rails, config.patterns)
+    if blocks is None:
+        if budget is None:
+            budget = block_budget(config)[0] or 40_000
+        blocks = split_blocks(board, rails, budget, t.chars_per_token, t.block_max_ics, t.block_min_components,
+                              discrepancies=discrepancies, hub_min_nets=t.hub_min_nets, hub_min_ics=t.hub_min_ics,
+                              output_budget=output_budget(config), output_factor=t.output_token_factor,
+                              local_rail_max=t.local_rail_max)
+    doc = assemble_model_json(board, rails, blocks, discrepancies, "netlist", "", {}, test_plan=False)
+    doc["meta"]["model"] = {"id": None, "name": None, "role": "netlist_only"}
+    notes.append(f"Analiz dosyası yok: belge netlist'ten kuruldu ({len(doc['components'])} parça, "
+                 f"{len(doc['blocks'])} blok); blokların işlev/özet bilgisi yok.")
+    return doc, notes
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Tüm sorular modelle (kullanıcı isteği, 2026-12-07: "kodla bakmadan direkt tüm sorulara model baksın")
+# --------------------------------------------------------------------------------------------------------------
+# Kod hiçbir soruyu değerlendirmez, bulgu yazmaz; yalnız modele gidecek veriyi hazırlar: blok blok parçalar,
+# pin-net bağlantıları (netlist), datasheet bilgileri ve onaylı raylar. Kodun uyumsuzluk kayıtları, çözümlemeleri
+# ve kontrol bulguları gönderilmez. Kart geneli sorular için ayrıca bir "KART" çağrısı yapılır (refdes/net adları,
+# raylar, konnektörler, test noktaları). Bir sorunun blok cevapları _merge_status ile birleşir; "uygulanmaz"
+# (bu kapsamda ilgili devre yok) birleştirmeye girmez.
+
+NA = "uygulanmaz"
+
+SYSTEM_REVIEW_ALL = """You are an experienced electrical/electronic board DESIGN REVIEW and TEST DESIGN engineer. You \
+answer design-review checklist questions for ONE part of a board (a functional block, or the board-wide overview). \
+The connectivity (component pins and the nets they are on, the other parts on each net) comes from the netlist and \
+is exact. Datasheet data may contain errors; if a datasheet contradicts the netlist, say so. Check each question \
+yourself against the given data: e.g. compare every datasheet pin (enable, select, address, NC, supply…) with how \
+it is connected on the board; a datasheet pin listed under "pins_not_in_netlist" is not connected on the board. \
+Use only the given data; never invent part numbers, values, currents or limits. Status per question: "uygun", \
+"uygun_degil", "kismen", "degerlendirilemedi" (data not enough: say exactly what is missing) or "uygulanmaz" \
+(this scope has nothing the question is about). Give findings with refs (REFDES or REFDES.PIN) for every problem. \
+Keep reasoning short (1-3 sentences). All text values in Turkish; JSON keys in English. Answer ONLY with the JSON \
+object of the response template."""
+
+RESPONSE_TEMPLATE_ALL = {"answers": [{"id": "Q33", "status": "uygun | uygun_degil | kismen | degerlendirilemedi | uygulanmaz",
+                                      "reasoning": "Kısa Türkçe gerekçe",
+                                      "findings": [{"text": "Türkçe bulgu", "refs": ["U3.3"]}]}]}
+
+
+def _pin_line(view: BoardView, r: str, p: str, n: str | None, ds_fn: bool) -> dict:
+    pin = view.pin(r, p)
+    out = {"pin": p}
+    if pin.get("datasheet_name") and pin.get("datasheet_name") != p:
+        out["datasheet_name"] = pin.get("datasheet_name")
+    if ds_fn:
+        for k in ("datasheet_function", "datasheet_electrical", "datasheet_connection"):
+            if pin.get(k):
+                out[k.replace("datasheet_", "ds_")] = pin[k]
+    if n and view.is_rail(n):
+        v = view.rail_v(n)
+        out["net"] = n
+        out["connection"] = f"ray ({view.rail_type(n)}" + (f", {v:g} V)" if v is not None else ")")
+    elif n:
+        out["net"] = n
+        others = view.others(n, r)
+        out["connection"] = [f"{x}.{q}" + (f" ({view.value_text(x)})" if view.cat(x) == "passive" and view.value_text(x) else "")
+                             for x, q in others[:10]] + ([f"+{len(others) - 10}"] if len(others) > 10 else [])
+        if not others:
+            out["connection"] = "net'te başka dizili parça yok"
+    else:
+        out["net"] = None
+        out["connection"] = "bağlantısız"
+    return out
+
+
+def _component_entry(view: BoardView, r: str) -> dict:
+    c = view.comps.get(r) or {}
+    out = dict(view.brief(r))
+    if c.get("populated") is False:
+        out["populated"] = False
+    ds_fn = c.get("datasheet_status") == "found" and view.cat(r) != "passive"
+    out["pins"] = [_pin_line(view, r, p, n, ds_fn) for p, n in view.pins_of(r)]
+    return out
+
+
+def _datasheet_entry(view: BoardView, r: str, board) -> dict | None:
+    c = view.comps.get(r) or {}
+    if c.get("datasheet_status") != "found" or view.cat(r) == "passive":
+        return None
+    out = {"mpn": c.get("mpn"), "type": c.get("type"), "purpose": c.get("datasheet_purpose"),
+           "specs": c.get("datasheet_specs")}
+    notes = c.get("datasheet_notes")
+    if isinstance(notes, dict):
+        keep = {k: v for k, v in notes.items() if re.search(r"test|mutlak|absolute|abs|thermal|isil", fold(k))}
+        if keep:
+            out["notes"] = keep
+    if board is not None and same_board(view.doc, board):
+        ds = board.datasheet_for(r)
+        if ds is not None:
+            on_board = {str(p) for p, _n in view.pins_of(r)}
+            missing = [{"pin": d.number, "name": d.name, "function": d.function} for d in ds.pins
+                       if str(d.number) not in on_board]
+            if missing:
+                out["pins_not_in_netlist"] = missing[:64]
+    return {k: v for k, v in out.items() if v not in (None, "", {}, [])}
+
+
+def _card_scope(view: BoardView) -> dict:
+    by_prefix: dict[str, list[str]] = defaultdict(list)
+    for r in view.sorted(view.refdes):
+        by_prefix[refdes_prefix(r)].append(r)
+    nets = sorted({n for n in view.all_members}, key=natural_key)
+    return {
+        "scope": "kart", "board": (view.doc.get("meta") or {}).get("board_name"),
+        "converter_warnings": ((view.doc.get("meta") or {}).get("converter_warnings") or [])[:40],
+        "blocks": [{"block_id": b, "name": x.get("name"), "components": list(x.get("components") or [])}
+                   for b, x in view.blocks.items()],
+        "refdes_by_prefix": {k: v for k, v in sorted(by_prefix.items())},
+        "dnp": [r for r in view.sorted(view.refdes) if r not in view.pop],
+        "net_names": nets,
+        "connectors": [_component_entry(view, r) for r in view.connectors()],
+        "test_points": [{"refdes": r, "nets": view.nets_of(r), "value": view.value_text(r) or None}
+                        for r in view.test_points()],
+    }
+
+
+def _shrink_scope(scope: dict, budget_tokens: int, chars_per_token: float) -> dict:
+    """KART kapsamı bütçeye sığmazsa uzun listeler kısaltılır (kısaltıldığı yazılır)."""
+    from .tokens import estimate_tokens
+    out = dict(scope)
+    for key, keep in (("net_names", 1500), ("connectors", 20), ("blocks", 80), ("net_names", 400), ("connectors", 6)):
+        if estimate_tokens(out, chars_per_token) <= budget_tokens:
+            break
+        if isinstance(out.get(key), list) and len(out[key]) > keep:
+            out.setdefault("truncated", []).append(f"{key}: ilk {keep} / {len(scope[key])}")
+            out[key] = out[key][:keep]
+    return out
+
+
+def build_all_model_requests(view: BoardView, questions: list[Question], settings, budget_tokens: int,
+                             chars_per_token: float = 3.0, max_output_tokens: int = 8192, board=None) -> list[dict]:
+    """Her blok (ve KART) için bütün sorular; soru grupları çıktı sınırına, parça grupları girdi bütçesine göre."""
+    from .tokens import estimate_tokens
+    per_call = max(4, min(len(questions) or 1, int(max_output_tokens * 0.6 / 250)))
+    batches = [questions[i:i + per_call] for i in range(0, len(questions), per_call)]
+    rules = {"derating_percent": getattr(settings, "derating_percent", 50.0),
+             "max_ambient_c": getattr(settings, "max_ambient_c", 85.0),
+             "refdes_prefixes": list(getattr(settings, "refdes_prefixes", []) or []),
+             "block_number_digits": getattr(settings, "block_number_digits", 2),
+             "tp_series_ohm": getattr(settings, "tp_series_ohm", 10_000.0),
+             "tp_series_part_number": getattr(settings, "tp_series_part_number", ""),
+             "critical_signal_patterns": list(getattr(settings, "critical_signals", []) or []),
+             "status_values": list(STATUSES) + [NA]}
+    rails = [{"net": n, "type": r.get("type"), "voltage": r.get("nominal_voltage"), "ground_kind": r.get("ground_kind")}
+             for n, r in view.rails.items()]
+
+    def payload(scope: dict, batch: list[Question]) -> dict:
+        return {"task": "Answer every design review question for this scope by checking the data yourself.",
+                "scope": scope, "rules": rules, "verified_rails": rails,
+                "questions": [{"id": q.qid, "group": q.group, "question": q.text} for q in batch],
+                "response_template": RESPONSE_TEMPLATE_ALL}
+
+    out = []
+    for bid in sorted(view.blocks, key=natural_key):
+        b = view.blocks[bid]
+        refs = [r for r in b.get("components") or [] if r in view.comps]
+        head = {"scope": "blok", "block_id": bid, "name": b.get("name"), "kind": b.get("kind"),
+                "function": b.get("function"), "summary": b.get("summary"),
+                "supply_rails": b.get("supply_rails"), "ground": b.get("ground"),
+                "interface_nets": sorted({x.get("net") for k in ("inputs", "outputs", "control", "unknown")
+                                          for x in (b.get("interfaces") or {}).get(k) or [] if x.get("net")},
+                                         key=natural_key)}
+        head = {k: v for k, v in head.items() if v not in (None, "", [])}
+        order = sorted(refs, key=lambda r: ({"ic": 0, "discrete": 1, "connector": 2, "test_point": 3}.get(view.cat(r), 4),
+                                            natural_key(r)))
+        chunks, cur, cur_ds, seen_mpn = [], [], {}, set()
+        empty = estimate_tokens(payload(dict(head, components=[], datasheets={}), batches[0] if batches else []),
+                                chars_per_token)
+        size = empty
+        for r in order:
+            entry = _component_entry(view, r)
+            ds = _datasheet_entry(view, r, board)
+            key = (ds or {}).get("mpn") or r
+            add = estimate_tokens(entry, chars_per_token) + (estimate_tokens(ds, chars_per_token)
+                                                             if ds and key not in seen_mpn else 0)
+            if cur and size + add > budget_tokens:
+                chunks.append((cur, cur_ds))
+                cur, cur_ds, seen_mpn, size = [], {}, set(), empty
+                add = estimate_tokens(entry, chars_per_token) + (estimate_tokens(ds, chars_per_token) if ds else 0)
+            if ds and key not in seen_mpn:
+                if size + add > budget_tokens:     # tek datasheet bile sığmıyor: kısalt
+                    ds = {k: ds[k] for k in ("mpn", "type", "purpose", "pins_not_in_netlist") if k in ds}
+                    ds["note"] = "datasheet bütçe nedeniyle kısaltıldı"
+                cur_ds[key] = dict(ds, refdes=[r])
+                seen_mpn.add(key)
+            elif ds:
+                cur_ds[key].setdefault("refdes", []).append(r)
+            cur.append(entry)
+            size += add
+        if cur or not chunks:
+            chunks.append((cur, cur_ds))
+        for i, (comps, dss) in enumerate(chunks):
+            scope = dict(head, components=comps, datasheets=list(dss.values()))
+            if len(chunks) > 1:
+                scope["part"] = f"{i + 1}/{len(chunks)} (blok bütçe nedeniyle parça gruplarına bölündü)"
+            for batch in batches:
+                out.append({"group": bid, "payload": payload(scope, batch)})
+    card = _shrink_scope(_card_scope(view), budget_tokens - 3_000, chars_per_token)
+    for batch in batches:
+        out.append({"group": CARD, "payload": payload(card, batch)})
+    return out
+
+
+def _merge_all(parts: list[tuple[str, dict]]) -> tuple[str, bool]:
+    """(durum, hepsi uygulanmaz mı)."""
+    statuses = [p[1]["status"] for p in parts if p[1]["status"] != NA]
+    if not statuses:
+        return UNKNOWN, bool(parts)
+    return _merge_status(statuses), False
+
+
+def run_all_model_review(doc: dict, settings, board=None, client=None, budget_tokens: int = 40_000,
+                         chars_per_token: float = 3.0, max_rounds: int = 3, max_output_tokens: int = 8192,
+                         progress=None, cancelled=None, source: str = "", model_name: str | None = None,
+                         notes: list[str] | None = None) -> ReviewResult:
+    """Bütün aktif sorular yalnız modelle cevaplanır (kod değerlendirmesi yok)."""
+    doc, added = with_board_datasheets(doc, board)
+    view = BoardView(doc, board, settings)
+    questions = active_questions(settings)
+    answers = [Answer(q.qid, q.group, q.text, "model", status=PENDING, source="model") for q in questions]
+    result = ReviewResult(answers, (doc.get("meta") or {}).get("board_name") or "", source, model_name,
+                          list(notes or []))
+    result.notes.append("Yöntem: tüm sorular modelle (kod değerlendirmesi yok; kod yalnız netlist ve datasheet "
+                        "verisini blok blok hazırladı).")
+    if added:
+        result.notes.append(f"Datasheet klasöründen {len(added)} parçaya datasheet eklendi: {', '.join(added[:20])}"
+                            + (" …" if len(added) > 20 else ""))
+    if client is None:
+        mark_unanswered(answers, "Model seçilmediği için değerlendirilmedi.")
+        return result
+    requests = build_all_model_requests(view, questions, settings, budget_tokens, chars_per_token,
+                                        max_output_tokens, board)
+    report = progress or (lambda *_: None)
+    by_q: dict[str, list[tuple[str, dict]]] = defaultdict(list)
+    for i, req in enumerate(requests):
+        if cancelled and cancelled():
+            result.notes.append("Kullanıcı durdurdu; kalan çağrılar yapılmadı.")
+            break
+        group = req["group"]
+        qs = [q["id"] for q in req["payload"]["questions"]]
+        report(i, len(requests), f"{group}: {qs[0]}–{qs[-1]}")
+        try:
+            got, problem = ask_model(req["payload"], client, view.refdes, max_rounds, system=SYSTEM_REVIEW_ALL)
+        except Exception as exc:          # noqa: BLE001 - bir isteğin hatası diğerlerini durdurmasın
+            got, problem = {}, f"{type(exc).__name__}: {exc}"
+        result.calls += 1
+        if problem:
+            result.notes.append(f"{group} ({qs[0]}–{qs[-1]}): {problem}")
+        for qid, ans in got.items():
+            by_q[qid].append((group, ans))
+    report(len(requests), len(requests), "Tamamlandı")
+    for a in answers:
+        parts = by_q.get(a.qid) or []
+        if not parts:
+            continue                       # durdurulduysa/cevap yoksa aşağıda işaretlenir
+        a.status, all_na = _merge_all(parts)
+        scopes = [g for g, p in parts if p["status"] != NA]
+        a.summary = ("Model: kartta bu soruyla ilgili devre yok (her kapsamda \"uygulanmaz\")." if all_na else
+                     f"Model {len(parts)} kapsamda değerlendirdi" + (f" ({len(parts) - len(scopes)} kapsamda uygulanmaz)."
+                                                                       if len(scopes) < len(parts) else "."))
+        for group, ans in parts:
+            if ans["status"] == NA:
+                continue
+            prefix = "" if len(scopes) == 1 else f"{group}: "
+            if ans["reasoning"]:
+                a.model_notes.append(prefix + f"[{STATUS_LABELS.get(ans['status'], ans['status'])}] " + ans["reasoning"])
+            for fd in ans["findings"]:
+                a.findings.append(Finding(fd["text"], fd["refs"], None if group == CARD else group, "model"))
+    mark_unanswered(answers, "Model cevabı alınamadı.")
     return result
 
 

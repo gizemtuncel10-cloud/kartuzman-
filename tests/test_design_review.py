@@ -266,3 +266,77 @@ def test_board_datasheets_fill_missing_and_need_same_netlist(analysed):
     other["meta"]["netlist_hash"] = "sha256:baska"
     assert dr.with_board_datasheets(other, board) == (other, [])
     assert any("netlist'i yüklü değil" in n for n in dr.code_result(other, DesignReviewSettings(), board).notes)
+
+
+class AllReviewer:
+    """Tüm sorular modelle: bloklarda Q33 için boşta pinleri kendisi arar; KART dışında Q05 uygulanmaz."""
+    def __init__(self):
+        self.calls = []
+
+    def chat(self, messages, json_mode=True, max_tokens=None):
+        task = json.loads(messages[1]["content"])
+        self.calls.append((messages[0]["content"], task))
+        scope = task["scope"]
+        out = []
+        for q in task["questions"]:
+            if q["id"] == "Q05" and scope["scope"] != "kart":
+                out.append({"id": "Q05", "status": "uygulanmaz", "reasoning": "", "findings": []})
+                continue
+            loose = [f"{c['refdes']}.{p['pin']}" for c in scope.get("components", []) for p in c["pins"]
+                     if p["connection"] in ("bağlantısız", "net'te başka dizili parça yok")]
+            if q["id"] == "Q33" and loose:
+                out.append({"id": "Q33", "status": "uygun_degil", "reasoning": "boşta giriş",
+                            "findings": [{"text": f"{x} boşta", "refs": [x]} for x in loose]})
+            else:
+                out.append({"id": q["id"], "status": "uygun", "reasoning": "tamam", "findings": []})
+        return FakeResult(json.dumps({"answers": out}, ensure_ascii=False))
+
+
+def test_all_questions_by_model_from_netlist_only(analysed):
+    """Kullanıcı isteği (2026-12-07): analiz dosyası olmadan netlist + datasheet ile, kod değerlendirmesi yapmadan
+    bütün sorular modelle. Kod yalnız veriyi hazırlar; uyumsuzluk/çözümleme bulguları modele gitmez."""
+    _doc, board, _ = analysed
+    cfg = AppConfig()
+    doc, notes = dr.board_document(board, cfg)
+    assert doc["meta"]["netlist_hash"] == board.netlist.sha256 and doc["blocks"]
+    assert any("varsayılan işaretli" in n for n in notes)
+    rev = AllReviewer()
+    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000,
+                                  max_output_tokens=4096, notes=notes)
+    a = {x.qid: x for x in res.answers}
+    assert len(a) == len(dr.QUESTIONS) and all(x.source == "model" and x.method == "model" for x in res.answers)
+    assert not any(x.status == dr.PENDING for x in res.answers)
+    assert a["Q05"].status == dr.OK and "uygulanmaz" in a["Q05"].summary     # bloklarda uygulanmaz, KART'ta uygun
+    assert not any(f.source == "code" for x in res.answers for f in x.findings)
+    sent = json.dumps([t for _s, t in rev.calls], ensure_ascii=False)
+    assert "discrepancies" not in sent and "control_pins" not in sent and "code_findings" not in sent
+    scopes = {t["scope"].get("block_id", "KART") for _s, t in rev.calls}
+    assert "KART" in scopes and len(scopes) == len(doc["blocks"]) + 1
+    per_call = {len(t["questions"]) for _s, t in rev.calls}
+    assert max(per_call) < len(dr.QUESTIONS)                    # çıktı sınırına göre soru grupları
+    assert all("uygulanmaz" in s for s, _t in rev.calls)
+    # Sentetik kartta bilerek boşta bırakılmış giriş pini modele "bağlantısız/başka parça yok" diye gider.
+    assert a["Q33"].status == dr.BAD and a["Q33"].findings
+    # Küçük bütçe: blok parça gruplarına bölünür, sonuçlar aynı.
+    small = AllReviewer()
+    res2 = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=small, budget_tokens=2_500,
+                                   max_output_tokens=4096)
+    assert len(small.calls) > len(rev.calls)
+    assert any("part" in t["scope"] for _s, t in small.calls)
+    assert {x.qid: x.status for x in res2.answers} == {x.qid: x.status for x in res.answers}
+    # Durdurma: çağrı yok, bekleyen soru kalmaz.
+    stopped = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=AllReviewer(), cancelled=lambda: True)
+    assert stopped.calls == 0 and all(x.status == dr.UNKNOWN for x in stopped.answers)
+
+
+def test_datasheet_pins_missing_from_netlist_go_to_model(analysed):
+    doc, board, _ = analysed
+    import copy
+    ic = next(c for c in doc["components"] if c.get("datasheet_status") == "found" and c.get("category") == "ic"
+              and len(c["pins"]) > 2)
+    cut = copy.deepcopy(doc)
+    cc = next(c for c in cut["components"] if c["refdes"] == ic["refdes"])
+    gone = cc["pins"].pop(0)["pin"]
+    view = dr.BoardView(cut, board, DesignReviewSettings())
+    ds = dr._datasheet_entry(view, ic["refdes"], board)
+    assert gone in [p["pin"] for p in ds["pins_not_in_netlist"]]

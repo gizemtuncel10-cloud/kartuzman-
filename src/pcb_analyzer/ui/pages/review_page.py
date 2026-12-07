@@ -29,6 +29,7 @@ STATUS_COLORS = {dr.OK: "success", dr.BAD: "danger", dr.PARTIAL: "warning", dr.U
 FILTERS = [("Tümü", None), ("Uygun değil", dr.BAD), ("Kısmen", dr.PARTIAL), ("Değerlendirilemedi", dr.UNKNOWN),
            ("Uygun", dr.OK), ("Model bekliyor", dr.PENDING)]
 NO_MODEL = "__kod__"
+MODE_HYBRID, MODE_ALL = "code_model", "model_all"
 
 
 class ReviewPage(QWidget):
@@ -55,9 +56,10 @@ class ReviewPage(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
             "7. Tasarım kontrolü",
-            "Tasarım gözden geçirme soruları analiz sonucuna göre cevaplanır. Bağlantıya dayanan sorular kodla "
-            "(kesin), değerlendirme isteyenler seçilen modelle blok blok cevaplanır. Netlist'ten cevaplanamayan "
-            "sorular \"Değerlendirilemedi\" olur.",
+            "Tasarım gözden geçirme soruları analiz sonucuna (ya da analiz dosyası yoksa yalnız netlist + datasheet "
+            "klasörüne) göre cevaplanır. \"Kod + model\" yönteminde bağlantıya dayanan sorular kodla (kesin), "
+            "değerlendirme isteyenler seçilen modelle; \"Tüm sorular modelle\" yönteminde bütün soruları model blok "
+            "blok cevaplar. Cevaplanamayan sorular \"Değerlendirilemedi\" olur.",
         ))
 
         top = QHBoxLayout()
@@ -94,6 +96,15 @@ class ReviewPage(QWidget):
         self.model_combo.setToolTip("Değerlendirme isteyen soruları cevaplayacak model. \"Yalnız kod\" seçilirse "
                                     "bu sorular \"Değerlendirilemedi\" kalır.")
         row.addWidget(self.model_combo)
+        row.addWidget(QLabel("Yöntem:"))
+        self.mode_combo = QComboBox()
+        self.mode_combo.addItem("Kod + model", MODE_HYBRID)
+        self.mode_combo.addItem("Tüm sorular modelle", MODE_ALL)
+        self.mode_combo.setToolTip("Kod + model: 30 soru kodla (kesin), kalanlar modelle.\nTüm sorular modelle: kod "
+                                   "hiçbir soruyu değerlendirmez; netlist bağlantıları ve datasheet'ler blok blok modele "
+                                   "gider, her soruyu model cevaplar (daha çok model çağrısı).")
+        self.mode_combo.currentIndexChanged.connect(lambda _i: self._update_buttons())
+        row.addWidget(self.mode_combo)
         self.start_button = theme.mark(QPushButton("Kontrolü başlat"))
         self.start_button.clicked.connect(lambda: self.start())
         self.stop_button = QPushButton("Durdur")
@@ -144,7 +155,7 @@ class ReviewPage(QWidget):
         layout.addWidget(split, 1)
 
         self.state.production_finished.connect(self.load_from_production)
-        self.state.board_changed.connect(lambda *_: self._update_board_label())
+        self.state.board_changed.connect(lambda *_: (self._update_board_label(), self._update_buttons()))
         self.refresh_models()
         self._update_board_label()
         self._render()
@@ -211,7 +222,13 @@ class ReviewPage(QWidget):
         if self._load_task is not None:
             text = chosen + "Yükleniyor…"
         elif self.doc is None:
-            text = chosen or "Seçilmedi (isteğe bağlı)."
+            board = self.board or self.state.board
+            if board is not None:
+                where = "bu sayfada seçilen" if board is self.board else "Girdi ekranında yüklenen"
+                text = (chosen + f"Analiz dosyası yok: kontrol {where} netlist'le yapılır (bloklar ve raylar kodla "
+                        "çıkarılır, blok işlev/özet bilgisi olmaz).")
+            else:
+                text = chosen or "Seçilmedi. Analiz dosyası yoksa netlist (ve datasheet klasörü) ile de çalışır."
         elif self.active_board() is not None:
             board = self.active_board()
             where = "bu sayfada seçilen" if board is self.board else "Girdi ekranında yüklenen"
@@ -270,7 +287,8 @@ class ReviewPage(QWidget):
         self.board = board
         self.result, self.written = None, []      # kaynak değişti: eski sonuç geçersiz
         if self.doc is None:
-            msg = "Netlist yüklendi. Kontrol için analiz dosyasını da açın."
+            msg = ("Netlist yüklendi. Analiz dosyası olmadan da başlatılabilir (bloklar ve raylar kodla çıkarılır); "
+                   "analiz dosyası açılırsa o kullanılır.")
         elif dr.same_board(self.doc, board):
             msg = "Netlist yüklendi; analiz dosyasıyla aynı kart. \"Kontrolü başlat\" ile sorular cevaplanır."
         else:
@@ -306,10 +324,10 @@ class ReviewPage(QWidget):
         """Kod soruları hemen cevaplanır; model soruları arka planda. ``client`` testler içindir."""
         from ...llm import make_client
         from ...tokens import PROMPT_RESERVE_TOKENS
-        if self.doc is None or self._task is not None:
+        if self._task is not None or self._load_task is not None:
             return False
-        if self._load_task is not None:
-            return False
+        if self.doc is None or self.mode_combo.currentData() == MODE_ALL:
+            return self._start_full(client)
         settings = self.config.design_review
         board = self.active_board()
         model_id = self.model_combo.currentData()
@@ -354,6 +372,92 @@ class ReviewPage(QWidget):
         self._task = task.start()
         self._update_buttons()
         return True
+
+    def _start_full(self, client=None) -> bool:
+        """Tüm sorular modelle ve/veya analiz dosyası yokken: belge (gerekirse netlist'ten) ve bütün değerlendirme
+        arka planda; sonuç bitince gösterilir."""
+        from ...llm import make_client
+        from ...tokens import PROMPT_RESERVE_TOKENS, block_budget
+        settings = self.config.design_review
+        mode = self.mode_combo.currentData()
+        model_id = self.model_combo.currentData()
+        model = self.config.model(model_id) if model_id not in (None, NO_MODEL) else None
+        if mode == MODE_ALL and model is None and client is None:
+            self.status.setText("\"Tüm sorular modelle\" için bir model seçin.")
+            return False
+        doc = self.doc
+        if doc is None:
+            board = self.board or self.state.board
+            if board is None:
+                return False
+            same_state = board is self.state.board
+            rails = self.state.verified_rails if same_state else None
+            blocks = self.state.blocks if same_state else None
+            discs = self.state.discrepancies if same_state else None
+            source = f"Netlist: {Path(board.netlist.source_file or 'netlist').name} (analiz dosyası yok)"
+        else:
+            board, rails, blocks, discs, source = self.active_board(), None, None, None, self.source or ""
+        if client is None and model is not None:
+            client = make_client(model, self.config)
+        window = model.context_window * model.input_budget_ratio if model else 40_000 + PROMPT_RESERVE_TOKENS
+        budget = max(int(window) - PROMPT_RESERVE_TOKENS, 2_000)
+        max_out = model.max_output_tokens if model else 8192
+        split_budget = (block_budget(self.config, [model_id])[0] if model else 0) or budget
+        cpt = self.config.thresholds.chars_per_token
+        rounds = max(1, self.config.thresholds.max_correction_rounds)
+        config = self.config
+        name = model.display_name if model else ("test" if client is not None else None)
+
+        self._stop = stop = threading.Event()
+        self._run_id += 1
+        run_id = self._run_id
+
+        def work(report, token):
+            cancelled = lambda: token.cancelled or stop.is_set()      # noqa: E731
+            notes = []
+            d = doc
+            if d is None:
+                report(0, 1, "netlist'ten belge kuruluyor (raylar, bloklar)")
+                d, notes = dr.board_document(board, config, rails, blocks, discs, split_budget)
+            if mode == MODE_ALL:
+                res = dr.run_all_model_review(d, settings, board, client, budget, cpt, rounds, max_out, report,
+                                              cancelled, source, name, notes)
+            else:
+                res = dr.run_review(d, settings, board, client, budget, cpt, rounds, report, cancelled, source, name)
+                res.notes = notes + res.notes
+                dr.mark_unanswered(res.answers, "Kullanıcı durdurdu; değerlendirilmedi.")
+            return run_id, res
+
+        self.result, self.written = None, []
+        self._fill_table()
+        self.status.setText("Tüm sorular modele soruluyor…" if mode == MODE_ALL else "Kontrol çalışıyor…")
+        task = BackgroundTask(work)
+        task.signals.progress.connect(lambda done, total, msg: self.status.setText(
+            f"Çalışıyor ({done + 1 if done < total else done}/{total}): {msg}"))
+        task.signals.finished.connect(self._on_full_done)
+        task.signals.failed.connect(lambda message: self._on_full_failed(message, run_id))
+        self._task = task.start()
+        self._update_buttons()
+        return True
+
+    def _on_full_done(self, payload) -> None:
+        run_id, res = payload
+        if run_id != self._run_id:
+            return
+        self._task = None
+        self.result = res
+        msg = f"Tamamlandı: {res.calls} model çağrısı."
+        if res.notes:
+            msg += f" {len(res.notes)} not (dosyada ve aşağıda)."
+        self.status.setText(msg)
+        self._finish()
+
+    def _on_full_failed(self, message: str, run_id: int) -> None:
+        if run_id != self._run_id:
+            return
+        self._task = None
+        self.status.setText(f"Kontrol yapılamadı: {message}")
+        self._finish()
 
     def stop(self) -> None:
         if self._task is not None:
@@ -419,9 +523,11 @@ class ReviewPage(QWidget):
     def _update_buttons(self) -> None:
         running = self._task is not None
         loading = self._load_task is not None
-        self.start_button.setEnabled(self.doc is not None and not running and not loading)
+        has_input = self.doc is not None or self.board is not None or self.state.board is not None
+        self.start_button.setEnabled(has_input and not running and not loading)
         self.stop_button.setEnabled(running)
         self.open_button.setEnabled(not running)
+        self.mode_combo.setEnabled(not running)
         self.netlist_button.setEnabled(not running and not loading)
         self.datasheet_button.setEnabled(not running and not loading)
         self.save_button.setEnabled(self.result is not None and not running)
@@ -440,8 +546,9 @@ class ReviewPage(QWidget):
         if self.result is None:
             self.counts_label.setText("")
             self.detail.setHtml(f"<p style='color:{theme.color('muted')}'>"
-                                + ("Önce bir analiz gerekiyor: 5. adımı çalıştırın ya da <b>Analiz dosyası aç…</b> ile "
-                                   "<code>merged_best.json</code> seçin." if self.doc is None else
+                                + ("Bir analiz dosyası (<b>Analiz dosyası aç…</b>: <code>merged_best.json</code>) ya da "
+                                   "<b>Netlist aç…</b> ile netlist (isteğe bağlı datasheet klasörü) seçin."
+                                   if self.doc is None and self.board is None and self.state.board is None else
                                    "<b>Kontrolü başlat</b> ile sorular cevaplanır.") + "</p>")
             self.table.blockSignals(False)
             return

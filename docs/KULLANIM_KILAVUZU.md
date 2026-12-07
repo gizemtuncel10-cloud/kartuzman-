@@ -299,7 +299,12 @@ Analiz bitince kart bilgi JSON'u (`merged_best.json`, tek modelde `modelN.json`)
 - Netlist, analizde kullanılan netlist ise dönüştürücü uyarıları ve BOM parça numaraları da kontrol edilir. Başka bir netlist seçilirse "kullanılmıyor" yazar, kontrol yalnız analiz dosyasıyla yapılır.
 - Datasheet klasörü, analiz dosyasında datasheet'i olmayan parçalar için kullanılır (eşleşen datasheet eklenir, sonuç notunda listelenir). Datasheet'lerin parçalarla eşleşmesi için netlist de seçilmelidir. 48 soruluk tasarım gözden geçirme listesine göre kart kontrol edilir.
 
+**Analiz dosyası olmadan:** yalnız **Netlist aç…** (ve isteğe bağlı **Datasheet klasörü…**) seçilirse ya da Girdi ekranında bir kart yüklüyse kontrol analiz dosyası olmadan da başlatılabilir. Bağlantılar, raylar ve bloklar kodla çıkarılır (Girdi ekranındaki kartta ray onayı ve blok önizleme yapıldıysa onaylı raylar ve bloklar, yoksa tespitin varsayılan işaretli rayları; sonuç notunda yazar). Blokların işlev/özet bilgisi olmaz. Sonuç kendiliğinden yazılmaz, **Kaydet…** ile kaydedin.
+
 1. **Model** kutusundan değerlendirecek modeli seçin (varsayılan özet yazarı). "Yalnız kod (model yok)" seçilirse yalnız kodla cevaplanan sorular çalışır.
+   **Yöntem** kutusu:
+   - **Kod + model** (varsayılan): aşağıdaki gibi, 30 soru kodla, kalanlar modelle.
+   - **Tüm sorular modelle**: kod hiçbir soruyu değerlendirmez. Her blok için parçalar, pin-net bağlantıları (her pinin net'indeki diğer parçalar, bağlantısız pinler) ve datasheet'ler (netlist'te hiç bulunmayan datasheet pinleri "netlist'te yok" diye) modele gider; kart geneli için ayrıca refdes/net adları, raylar, konnektörler ve test noktaları gider. Model her soruyu her kapsamda cevaplar ("uygulanmaz" diyebilir); kodun uyumsuzluk ve kontrol bulguları gönderilmez. Sorular çıktı sınırına göre gruplanır, büyük bloklar parça gruplarına bölünür; çağrı sayısı blok sayısı × soru grubu kadardır (kod + model yönteminden çok daha fazla). Bir model seçmek gerekir.
 2. **Kontrolü başlat**: kodla cevaplanan sorular (30 soru: numaralandırma, önekler, ray adları, çekme dirençleri, sonlandırma, TP seri direnci, sigorta, derating, test erişimi…) hemen dolar; modele giden sorular (12 soru + 6 karma soru + sizin ek sorularınız) arka planda blok blok sorulur. **Durdur** süren çağrıdan sonra durur, alınan cevaplar kalır.
 3. Tabloda her soru için sonuç (Uygun / Uygun değil / Kısmen / Değerlendirilemedi), kaynak (kod / model / kod+model), bulgu sayısı ve kısa özet görünür. **Göster** kutusuyla yalnız "Uygun değil" gibi sonuçlar süzülür. Satır seçilince bulgular (ilgili parçalar ve blok) alttaki kutuda görünür.
 4. Sonuç `tasarim_kontrolu.json`, `.md` ve `.xlsx` olarak analiz klasörüne kendiliğinden yazılır; **Kaydet…** ile başka klasöre de yazılır. Sonuç ekranındaki "Dışa aktar…" bu dosyaları da kopyalar.
@@ -312,6 +317,8 @@ Analiz bitince kart bilgi JSON'u (`merged_best.json`, tek modelde `modelN.json`)
 - Ek sorular: her satıra bir soru; modele gider (E01, E02…).
 
 Soru-cevap ekranı şimdilik tasarım kontrolü sonucunu kullanmaz.
+
+**Boşta kalan enable/kontrol pini:** datasheet'te EN, SHDN, CE, SEL, MODE… adlı ya da görevi giriş/kontrol olan bir pin kartta bağlantısızsa ya da net'inde başka dizili parça yoksa "Kod + model" yönteminde Q33 (ve Q07/Q09) bunu "uygun değil" bulgusu olarak yazar; "Tüm sorular modelle" yönteminde model bu pinleri verilen bağlantılardan kendisi değerlendirir.
 
 ---
 
