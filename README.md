@@ -14,7 +14,7 @@ Bir elektronik kartın netlist'ini ve datasheet JSON'larını analiz edip test a
 | 4. Blok önizleme | Çalışıyor: kodla blok ayırma, blok arayüzleri, token tahmini, datasheet–netlist uyumsuzluk raporu |
 | 5. Çalıştırma | Çalışıyor: modellerle blok analizi, düzeltme/devam turları, ilerleme kaydı ve devam, `modelN.json` çıktıları, ardından kör çapraz skorlama (hakem sapması düzeltmeli), birleştirme ve kart özeti |
 | 6. Sonuç | Skor tablosu, kazanan, tartışmalı bloklar, skor logu, kart özeti ve yazarını değiştirme, dışa aktarma (isteğe bağlı blok başına bölme), çalışma kayıtlarını silme |
-| 7. Tasarım kontrolü | 48 soruluk tasarım gözden geçirme listesine göre uygunsuzluklar (kod + seçilen model, blok bazında); `tasarim_kontrolu.json/.md/.xlsx` |
+| 7. Tasarım kontrolü | 48 soruluk tasarım gözden geçirme listesine göre uygunsuzluklar (bütün sorular seçilen modelle, blok bazında; sorular dışı uyumsuzluklar da listelenir); `tasarim_kontrolu.json/.md/.xlsx` |
 | 8. Soru-cevap | Kart hakkında soru-cevap: parça bağlantıları, görevler, raylar, bloklar, test bilgisi. Analiz dosyası (`merged_best.json`) açılarak sonradan da kullanılır |
 
 Denemek için sentetik kart: `tests/fixtures/small_board/synthetic_board.json` ve `tests/fixtures/small_board/datasheets/`.

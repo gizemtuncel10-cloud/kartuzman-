@@ -86,14 +86,23 @@ def review_answer(task: dict) -> dict:
     out = []
     for q in task["questions"]:
         refs = []
-        for item in q["evidence"]:
+        for c in task["scope"].get("components", []) if task.get("report_other_issues") is not None else []:
+            if c.get("category") == "ic":
+                refs.append(c["refdes"])           # tüm sorular modelle: kapsamdaki entegreler
+        for item in q.get("evidence", []):
             for key in ("ic", "regulator", "converter", "opamp", "device", "connector"):
                 if isinstance(item.get(key), dict) and item[key].get("refdes"):
                     refs.append(item[key]["refdes"])
         out.append({"id": q["id"], "status": "kismen" if refs else "degerlendirilemedi",
                     "reasoning": f"{task['scope'].get('block_id', 'kart')} için sentetik değerlendirme",
                     "findings": [{"text": "datasheet önerisiyle karşılaştırıldı", "refs": refs[:2]}] if refs else []})
-    return {"answers": out}
+    body = {"answers": out}
+    if task.get("report_other_issues") and task["scope"].get("components"):
+        first = task["scope"]["components"][0]["refdes"]
+        body["other_issues"] = [{"kind": "diğer", "text": f"{first}: sentetik uyumsuzluk", "refs": [first],
+                                 "datasheet_claim": "datasheet", "netlist_evidence": "netlist",
+                                 "reasoning": "sentetik", "severity": "low"}]
+    return body
 
 
 def answer(messages, model="good"):

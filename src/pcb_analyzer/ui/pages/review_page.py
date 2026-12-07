@@ -1,12 +1,12 @@
 """Ekran 7: Tasarım kontrolü (kullanıcı isteği ve kararları 2026-12-07).
 
-Tasarım gözden geçirme listesindeki sorular analiz sonucuna (kart bilgi JSON'u) göre cevaplanır. Kod soruları
-düğmeye basınca hemen, model soruları arka planda (seçilen tek modelle, blok bazında) cevaplanır. Sonuç
+Tasarım gözden geçirme listesindeki bütün sorular seçilen modelle, blok blok cevaplanır (kullanıcı kararı,
+2026-12-07: "Kod + model" yöntemi kaldırıldı). Kaynak analiz dosyası (kart bilgi JSON'u) ya da analiz dosyası yoksa
+netlist + datasheet klasörüdür; kod yalnız modele gidecek veriyi hazırlar. Sonuç
 ``tasarim_kontrolu.json/.md/.xlsx`` olarak analiz dosyasının klasörüne yazılır (dışa aktarmaya dahildir).
 """
 from __future__ import annotations
 
-import copy
 import html
 import threading
 from pathlib import Path
@@ -29,8 +29,6 @@ STATUS_COLORS = {dr.OK: "success", dr.BAD: "danger", dr.PARTIAL: "warning", dr.U
 FILTERS = [("Tümü", None), ("Uygun değil", dr.BAD), ("Kısmen", dr.PARTIAL), ("Değerlendirilemedi", dr.UNKNOWN),
            ("Uygun", dr.OK), ("Model bekliyor", dr.PENDING), ("Sorular dışı uyumsuzluklar", "issues")]
 SEVERITY_COLORS = {"high": "danger", "medium": "warning", "low": "muted", None: "faint"}
-NO_MODEL = "__kod__"
-MODE_HYBRID, MODE_ALL = "code_model", "model_all"
 
 
 class ReviewPage(QWidget):
@@ -57,10 +55,10 @@ class ReviewPage(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
             "7. Tasarım kontrolü",
-            "Tasarım gözden geçirme soruları analiz sonucuna (ya da analiz dosyası yoksa yalnız netlist + datasheet "
-            "klasörüne) göre cevaplanır. \"Kod + model\" yönteminde bağlantıya dayanan sorular kodla (kesin), "
-            "değerlendirme isteyenler seçilen modelle; \"Tüm sorular modelle\" yönteminde bütün soruları model blok "
-            "blok cevaplar. Cevaplanamayan sorular \"Değerlendirilemedi\" olur.",
+            "Tasarım gözden geçirme sorularının hepsini seçilen model blok blok cevaplar. Kaynak analiz dosyası ya da "
+            "(analiz dosyası yoksa) netlist + datasheet klasörüdür; modele bağlantılar (netlist) ve datasheet'ler "
+            "gider. Model soruların dışında gördüğü uyumsuzlukları da listeler. Veri yetmeyen sorular "
+            "\"Değerlendirilemedi\" olur.",
         ))
 
         top = QHBoxLayout()
@@ -94,19 +92,9 @@ class ReviewPage(QWidget):
         row = QHBoxLayout()
         row.addWidget(QLabel("Model:"))
         self.model_combo = QComboBox()
-        self.model_combo.setToolTip("Değerlendirme isteyen soruları cevaplayacak model. \"Yalnız kod\" seçilirse "
-                                    "bu sorular \"Değerlendirilemedi\" kalır.")
+        self.model_combo.setToolTip("Soruları cevaplayacak model (varsayılan özet yazarı).")
+        self.model_combo.currentIndexChanged.connect(lambda _i: self._update_buttons())
         row.addWidget(self.model_combo)
-        row.addWidget(QLabel("Yöntem:"))
-        self.mode_combo = QComboBox()
-        # Varsayılan "Tüm sorular modelle" (kullanıcı kararı, 2026-12-07: "kod+modeli hiç kullanmayacağım").
-        self.mode_combo.addItem("Tüm sorular modelle", MODE_ALL)
-        self.mode_combo.addItem("Kod + model", MODE_HYBRID)
-        self.mode_combo.setToolTip("Kod + model: 30 soru kodla (kesin), kalanlar modelle.\nTüm sorular modelle: kod "
-                                   "hiçbir soruyu değerlendirmez; netlist bağlantıları ve datasheet'ler blok blok modele "
-                                   "gider, her soruyu model cevaplar (daha çok model çağrısı).")
-        self.mode_combo.currentIndexChanged.connect(lambda _i: self._update_buttons())
-        row.addWidget(self.mode_combo)
         self.start_button = theme.mark(QPushButton("Kontrolü başlat"))
         self.start_button.clicked.connect(lambda: self.start())
         self.stop_button = QPushButton("Durdur")
@@ -309,13 +297,10 @@ class ReviewPage(QWidget):
     def refresh_models(self) -> None:
         from ...llm import usable_models
         current = self.model_combo.currentData()
-        if current == NO_MODEL and self.model_combo.count() <= 1:
-            current = None          # önceden model yoktu: "yalnız kod" kullanıcı seçimi değil, varsayılana dön
         self.model_combo.clear()
         models = usable_models(self.config)
         for m in sorted(models, key=lambda m: not m.role_summarizer):
             self.model_combo.addItem(m.display_name, m.model_id)
-        self.model_combo.addItem("Yalnız kod (model yok)", NO_MODEL)
         if current is not None and self.model_combo.findData(current) >= 0:
             self.model_combo.setCurrentIndex(self.model_combo.findData(current))
         self._update_buttons()
@@ -323,71 +308,17 @@ class ReviewPage(QWidget):
     # --- çalıştırma ---------------------------------------------------------------------------------------
 
     def start(self, client=None) -> bool:
-        """Kod soruları hemen cevaplanır; model soruları arka planda. ``client`` testler içindir."""
-        from ...llm import make_client
-        from ...tokens import PROMPT_RESERVE_TOKENS
-        if self._task is not None or self._load_task is not None:
-            return False
-        if self.doc is None or self.mode_combo.currentData() == MODE_ALL:
-            return self._start_full(client)
-        settings = self.config.design_review
-        board = self.active_board()
-        model_id = self.model_combo.currentData()
-        result = dr.code_result(self.doc, settings, board, self.source or "")
-        use_model = client is not None or (model_id not in (None, NO_MODEL))
-        if not use_model:
-            dr.mark_unanswered(result.answers, "Model seçilmediği için değerlendirilmedi.")
-        self.result = result
-        self.written = []
-        self._fill_table()
-        if not use_model or not any(a.status == dr.PENDING for a in result.answers):
-            self.status.setText("Kod kontrolleri tamamlandı." + ("" if use_model else " Model seçilmedi; değerlendirme "
-                                                                 "isteyen sorular \"Değerlendirilemedi\" kaldı."))
-            self._finish()
-            return True
-        model = self.config.model(model_id) if model_id not in (None, NO_MODEL) else None
-        result.model = model.display_name if model else "test"
-        client = client or make_client(model, self.config)
-        window = model.context_window * model.input_budget_ratio if model else 40_000 + PROMPT_RESERVE_TOKENS
-        budget = max(int(window) - PROMPT_RESERVE_TOKENS, 2_000)
-        cpt = self.config.thresholds.chars_per_token
-        rounds = max(1, self.config.thresholds.max_correction_rounds)
-        view = dr.BoardView(dr.with_board_datasheets(self.doc, board)[0], board, settings)
-        max_out = model.max_output_tokens if model else 8192
-        answers = copy.deepcopy(result.answers)
-        n_pending = sum(1 for a in answers if a.status == dr.PENDING)
-
-        self._stop = stop = threading.Event()
-        self._run_id += 1
-        run_id = self._run_id
-
-        def work(report, token):
-            calls, notes = dr.run_model_checks(view, answers, client, settings, budget, cpt, rounds, progress=report,
-                                               cancelled=lambda: token.cancelled or stop.is_set(),
-                                               max_output_tokens=max_out)
-            return run_id, answers, calls, notes
-
-        self.status.setText(f"Kod kontrolleri tamamlandı. {n_pending} soru modele soruluyor…")
-        task = BackgroundTask(work)
-        task.signals.progress.connect(lambda done, total, msg: self.status.setText(
-            f"Model değerlendiriyor ({done + 1 if done < total else done}/{total}): {msg}"))
-        task.signals.finished.connect(self._on_model_done)
-        task.signals.failed.connect(lambda message: self._on_model_failed(message, run_id))
-        self._task = task.start()
-        self._update_buttons()
-        return True
-
-    def _start_full(self, client=None) -> bool:
-        """Tüm sorular modelle ve/veya analiz dosyası yokken: belge (gerekirse netlist'ten) ve bütün değerlendirme
-        arka planda; sonuç bitince gösterilir."""
+        """Bütün sorular modelle: belge (analiz dosyası yoksa netlist'ten) ve değerlendirme arka planda; sonuç
+        bitince gösterilir. ``client`` testler içindir."""
         from ...llm import make_client
         from ...tokens import PROMPT_RESERVE_TOKENS, block_budget
+        if self._task is not None or self._load_task is not None:
+            return False
         settings = self.config.design_review
-        mode = self.mode_combo.currentData()
         model_id = self.model_combo.currentData()
-        model = self.config.model(model_id) if model_id not in (None, NO_MODEL) else None
-        if mode == MODE_ALL and model is None and client is None:
-            self.status.setText("\"Tüm sorular modelle\" için bir model seçin.")
+        model = self.config.model(model_id) if model_id is not None else None
+        if model is None and client is None:
+            self.status.setText("Model yok: Ayarlar'da kullanılabilir bir model tanımlayın ve seçin.")
             return False
         doc = self.doc
         if doc is None:
@@ -423,19 +354,13 @@ class ReviewPage(QWidget):
             if d is None:
                 report(0, 1, "netlist'ten belge kuruluyor (raylar, bloklar)")
                 d, notes = dr.board_document(board, config, rails, blocks, discs, split_budget)
-            if mode == MODE_ALL:
-                res = dr.run_all_model_review(d, settings, board, client, budget, cpt, rounds, max_out, report,
-                                              cancelled, source, name, notes)
-            else:
-                res = dr.run_review(d, settings, board, client, budget, cpt, rounds, report, cancelled, source, name,
-                                    max_out)
-                res.notes = notes + res.notes
-                dr.mark_unanswered(res.answers, "Kullanıcı durdurdu; değerlendirilmedi.")
+            res = dr.run_all_model_review(d, settings, board, client, budget, cpt, rounds, max_out, report,
+                                          cancelled, source, name, notes)
             return run_id, res
 
         self.result, self.written = None, []
         self._fill_table()
-        self.status.setText("Tüm sorular modele soruluyor…" if mode == MODE_ALL else "Kontrol çalışıyor…")
+        self.status.setText("Sorular modele soruluyor…")
         task = BackgroundTask(work)
         task.signals.progress.connect(lambda done, total, msg: self.status.setText(
             f"Çalışıyor ({done + 1 if done < total else done}/{total}): {msg}"))
@@ -468,32 +393,6 @@ class ReviewPage(QWidget):
         if self._task is not None:
             self._stop.set()
             self.status.setText("Durduruluyor: süren model çağrısı bitince kalan sorular bırakılır…")
-
-    def _on_model_done(self, payload) -> None:
-        run_id, answers, calls, notes = payload
-        if run_id != self._run_id:
-            return
-        self._task = None
-        dr.mark_unanswered(answers, "Kullanıcı durdurdu; değerlendirilmedi.")
-        if self.result is not None:
-            self.result.answers = answers
-            self.result.calls = calls
-            self.result.notes += notes
-        msg = f"Tamamlandı: {calls} model çağrısı."
-        if notes:
-            msg += f" {len(notes)} not (dosyada ve aşağıda)."
-        self.status.setText(msg)
-        self._finish()
-
-    def _on_model_failed(self, message: str, run_id: int) -> None:
-        if run_id != self._run_id:
-            return
-        self._task = None
-        if self.result is not None:
-            dr.mark_unanswered(self.result.answers, "Model cevabı alınamadı.")
-            self.result.notes.append(f"Model çağrısı başarısız: {message}")
-        self.status.setText(f"Model değerlendirmesi başarısız: {message}")
-        self._finish()
 
     def _finish(self) -> None:
         if self.result is not None and self.out_dir is not None:
@@ -529,10 +428,10 @@ class ReviewPage(QWidget):
         running = self._task is not None
         loading = self._load_task is not None
         has_input = self.doc is not None or self.board is not None or self.state.board is not None
-        self.start_button.setEnabled(has_input and not running and not loading)
+        has_model = self.model_combo.currentData() is not None
+        self.start_button.setEnabled(has_input and has_model and not running and not loading)
         self.stop_button.setEnabled(running)
         self.open_button.setEnabled(not running)
-        self.mode_combo.setEnabled(not running)
         self.netlist_button.setEnabled(not running and not loading)
         self.datasheet_button.setEnabled(not running and not loading)
         self.save_button.setEnabled(self.result is not None and not running)

@@ -458,7 +458,7 @@ class SettingsPage(QWidget):
         reset = QPushButton("Soru metinlerini varsayılana döndür")
         reset.clicked.connect(lambda: self._reset_review_texts())
         qlay.addWidget(reset, 0, Qt.AlignLeft)
-        cbox = QGroupBox("Ek sorular (her satıra bir soru; seçili modelle kart özeti ve bloklar üzerinden cevaplanır)")
+        cbox = QGroupBox("Ek sorular (her satıra bir soru; seçili model diğer sorularla birlikte blok blok cevaplar)")
         clay = QVBoxLayout(cbox)
         self.review_custom = QPlainTextEdit()
         self.review_custom.setFixedHeight(90)

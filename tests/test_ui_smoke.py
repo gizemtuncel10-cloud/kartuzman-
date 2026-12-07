@@ -429,16 +429,16 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert chat.session.turns == [] and not chat.save_button.isEnabled()
     assert chat.open_file(str(tmp_path / "scoring_log.json")) is False and "Açılamadı" in chat.status.text()
     assert chat.open_file(str(tmp_path / "model2.json")) and "model2.json" in chat.source_label.text()
-    # Tasarım kontrolü (7. ekran): analiz bitince yüklenir; kod soruları hemen, model soruları arka planda.
+    # Tasarım kontrolü (7. ekran): analiz bitince yüklenir; bütün sorular modelle (Kod + model kaldırıldı).
     review = window.review_page
     assert review.doc is not None and "merged_best.json" in review.source_label.text()
-    assert review.start_button.isEnabled() and not review.save_button.isEnabled()
-    assert review.mode_combo.currentData() == "model_all"          # varsayılan yöntem (kullanıcı kararı)
-    review.mode_combo.setCurrentIndex(review.mode_combo.findData("code_model"))
+    assert not review.save_button.isEnabled()
+    assert not hasattr(review, "mode_combo") and review.model_combo.findData("__kod__") < 0
     with MockLLMServer(responder=responder) as srv4:
         for m in window.config.models:
             m.api_url = srv4.url
         review.refresh_models()
+        assert review.start_button.isEnabled()
         assert review.start()
         assert review.stop_button.isEnabled() and not review.start_button.isEnabled()
         _wait_for_tasks(app)
@@ -447,19 +447,20 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert review.table.rowCount() == len(review.result.answers) + len(review.result.issues)
     for name in ("tasarim_kontrolu.json", "tasarim_kontrolu.md", "tasarim_kontrolu.xlsx"):
         assert (tmp_path / name).exists()
+    assert all(a.source == "model" for a in review.result.answers) and review.result.issues
     q22 = next(a for a in review.result.answers if a.qid == "Q22")
     assert q22.status == "kismen" and any(f.source == "model" for f in q22.findings)
-    review.filter_combo.setCurrentIndex(review.filter_combo.findData("uygun_degil"))
-    assert all(a.status == "uygun_degil" for a in review._shown) and review.table.rowCount() == len(review._shown)
+    review.filter_combo.setCurrentIndex(review.filter_combo.findData("kismen"))
+    assert all(a.status == "kismen" for a in review._shown) and review.table.rowCount() == len(review._shown)
     review.table.setCurrentCell(0, 0)
     assert review._shown[0].qid in review.detail.toPlainText()
     assert review.save(str(tmp_path / "kontrol")) and (tmp_path / "kontrol" / "tasarim_kontrolu.xlsx").exists()
     copied = results.export(target=str(tmp_path / "paylas2"), split=False)
     assert tmp_path / "paylas2" / "tasarim_kontrolu.md" in copied
-    review.model_combo.setCurrentIndex(review.model_combo.findData("__kod__"))     # yalnız kod
-    assert review.start() and review._task is None
-    assert not any(a.status == "model_bekliyor" for a in review.result.answers)
-    assert "Model seçilmedi" in review.status.text()
+    review.model_combo.clear()                                     # model yok: başlatılamaz
+    assert not review.start_button.isEnabled()
+    assert not review.start() and "Model yok" in review.status.text()
+    review.refresh_models()
 
 
 def test_review_page_own_netlist_and_datasheets(window, app, tmp_path):
@@ -484,10 +485,11 @@ def test_review_page_own_netlist_and_datasheets(window, app, tmp_path):
     _wait_for_tasks(app)
     assert review.active_board() is review.board and window.state.board is None   # uygulamanın kartı değişmez
     assert "Kullanılıyor" in review.board_label.text() and "datasheet'i" in review.board_label.text()
-    review.model_combo.setCurrentIndex(review.model_combo.findData("__kod__"))
-    review.mode_combo.setCurrentIndex(review.mode_combo.findData("code_model"))
-    assert review.start()
+    from test_design_review import AllReviewer
+    assert review.start(client=AllReviewer())
+    _wait_for_tasks(app)
     assert not any("netlist'i yüklü değil" in n for n in review.result.notes)
+    assert any("datasheet" in n.lower() for n in review.result.notes) or review.result.answers
     other, _ = write_board(tmp_path / "other", lambda: board_a()[:2])
     assert review.choose_netlist(str(other))
     _wait_for_tasks(app)
@@ -870,10 +872,7 @@ def test_review_page_netlist_only_all_questions_by_model(window, app, tmp_path):
     assert not review.start_button.isEnabled()
     assert review.choose_datasheet_dir(str(ds)) and review.choose_netlist(str(nl))
     _wait_for_tasks(app)
-    assert review.doc is None and review.start_button.isEnabled() and "Analiz dosyası yok" in review.board_label.text()
-    review.mode_combo.setCurrentIndex(review.mode_combo.findData("model_all"))
-    review.model_combo.setCurrentIndex(review.model_combo.findData("__kod__"))
-    assert not review.start() and "model seçin" in review.status.text()
+    assert review.doc is None and "Analiz dosyası yok" in review.board_label.text()
     rev = AllReviewer()
     assert review.start(client=rev)
     _wait_for_tasks(app)
@@ -885,8 +884,3 @@ def test_review_page_netlist_only_all_questions_by_model(window, app, tmp_path):
     review.filter_combo.setCurrentIndex(review.filter_combo.findData("issues"))
     assert review.table.rowCount() == len(res.issues) and "Datasheet:" in review.detail.toPlainText()
     review.filter_combo.setCurrentIndex(0)
-    # Kod + model yöntemi de analiz dosyası olmadan çalışır (yalnız kod).
-    review.mode_combo.setCurrentIndex(review.mode_combo.findData("code_model"))
-    assert review.start()
-    _wait_for_tasks(app)
-    assert any(a.source == "code" for a in review.result.answers)
