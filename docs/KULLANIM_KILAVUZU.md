@@ -295,7 +295,9 @@ Bağlantı verisini (pin-net) her zaman kod yazar. Bilinmeyen alanlar `null` olu
 
 ## 8. Tasarım kontrolü (7. ekran)
 
-Analiz bitince kart bilgi JSON'u (`merged_best.json`, tek modelde `modelN.json`) bu ekrana kendiliğinden yüklenir; eski bir analiz "Analiz dosyası aç…" ile açılabilir. 48 soruluk tasarım gözden geçirme listesine göre kart kontrol edilir.
+Analiz bitince kart bilgi JSON'u (`merged_best.json`, tek modelde `modelN.json`) bu ekrana kendiliğinden yüklenir; eski bir analiz "Analiz dosyası aç…" ile açılabilir. Soru-cevaptaki gibi kaydedilmiş bir analizle çalışırken **Netlist aç…** ve **Datasheet klasörü…** ile aynı kartın netlist'i ve datasheet klasörü de verilebilir (ikisi de isteğe bağlı; Girdi ekranındaki yüklü kartı değiştirmez):
+- Netlist, analizde kullanılan netlist ise dönüştürücü uyarıları ve BOM parça numaraları da kontrol edilir. Başka bir netlist seçilirse "kullanılmıyor" yazar, kontrol yalnız analiz dosyasıyla yapılır.
+- Datasheet klasörü, analiz dosyasında datasheet'i olmayan parçalar için kullanılır (eşleşen datasheet eklenir, sonuç notunda listelenir). Datasheet'lerin parçalarla eşleşmesi için netlist de seçilmelidir. 48 soruluk tasarım gözden geçirme listesine göre kart kontrol edilir.
 
 1. **Model** kutusundan değerlendirecek modeli seçin (varsayılan özet yazarı). "Yalnız kod (model yok)" seçilirse yalnız kodla cevaplanan sorular çalışır.
 2. **Kontrolü başlat**: kodla cevaplanan sorular (30 soru: numaralandırma, önekler, ray adları, çekme dirençleri, sonlandırma, TP seri direnci, sigorta, derating, test erişimi…) hemen dolar; modele giden sorular (12 soru + 6 karma soru + sizin ek sorularınız) arka planda blok blok sorulur. **Durdur** süren çağrıdan sonra durur, alınan cevaplar kalır.

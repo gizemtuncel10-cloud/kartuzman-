@@ -241,3 +241,28 @@ def test_tr_prefix_and_rs232_defaults():
     v.settings = DesignReviewSettings()
     assert all(v.is_critical(n) for n in ("RS232_TX", "/UART1_RXD", "RS-485_A", "TXD0"))
     assert not v.is_critical("CONTEXT")
+
+
+def test_board_datasheets_fill_missing_and_need_same_netlist(analysed):
+    """Kullanıcı isteği (2026-12-07): tasarım kontrolüne netlist + datasheet klasörü verilebilir. Datasheet'i analiz
+    dosyasında olmayan parçaya klasörden eşleşen datasheet eklenir; yalnız aynı kartın netlist'iyle."""
+    import copy
+    doc, board, _ = analysed
+    ic = next(c for c in doc["components"] if c.get("datasheet_status") == "found" and c.get("category") == "ic")
+    stripped = copy.deepcopy(doc)
+    sc = next(c for c in stripped["components"] if c["refdes"] == ic["refdes"])
+    sc.update(datasheet_status="missing", datasheet_specs={}, datasheet_purpose=None)
+    for p in sc["pins"]:
+        p["datasheet_name"] = None
+    out, added = dr.with_board_datasheets(stripped, board)
+    assert added == [ic["refdes"]] and stripped["components"] is not out["components"]     # analiz dosyası değişmez
+    oc = next(c for c in out["components"] if c["refdes"] == ic["refdes"])
+    assert oc["datasheet_status"] == "found" and oc["datasheet_source"] == "review_datasheet_dir"
+    assert [p["datasheet_name"] for p in oc["pins"]] == [p["datasheet_name"] for p in ic["pins"]]
+    assert sc["datasheet_status"] == "missing"
+    res = dr.code_result(stripped, DesignReviewSettings(), board)
+    assert any(ic["refdes"] in n and "datasheet klasöründen" in n for n in res.notes)
+    other = copy.deepcopy(stripped)
+    other["meta"]["netlist_hash"] = "sha256:baska"
+    assert dr.with_board_datasheets(other, board) == (other, [])
+    assert any("netlist'i yüklü değil" in n for n in dr.code_result(other, DesignReviewSettings(), board).notes)

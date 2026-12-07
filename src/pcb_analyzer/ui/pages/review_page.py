@@ -45,6 +45,12 @@ class ReviewPage(QWidget):
         self._stop = threading.Event()   # "Durdur": kalan sorular bırakılır, cevaplananlar korunur
         self._run_id = 0
         self._shown: list[dr.Answer] = []
+        # Bu sayfaya özel netlist + datasheet klasörü (kullanıcı isteği, 2026-12-07): uygulamanın yüklü kartını
+        # (ray onayı, bloklar) değiştirmez; yalnız aynı kartın netlist'iyse kullanılır.
+        self.board = None
+        self.netlist_path: str | None = None
+        self.datasheet_dir: str | None = None
+        self._load_task = None
 
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
@@ -64,6 +70,23 @@ class ReviewPage(QWidget):
         self.open_button.clicked.connect(lambda: self.open_file())
         top.addWidget(self.open_button)
         layout.addLayout(top)
+
+        files = QHBoxLayout()
+        files.addWidget(QLabel("Netlist / datasheet:"))
+        self.board_label = QLabel()
+        self.board_label.setWordWrap(True)
+        files.addWidget(self.board_label, 1)
+        self.netlist_button = QPushButton("Netlist aç…")
+        self.netlist_button.setToolTip("Analiz dosyasının netlist'i (isteğe bağlı): dönüştürücü uyarıları ve BOM parça "
+                                       "numaraları da kontrol edilir.")
+        self.netlist_button.clicked.connect(lambda: self.choose_netlist())
+        files.addWidget(self.netlist_button)
+        self.datasheet_button = QPushButton("Datasheet klasörü…")
+        self.datasheet_button.setToolTip("İsteğe bağlı: analiz dosyasında datasheet'i olmayan parçalar için eşleşen "
+                                         "datasheet'ler kullanılır.")
+        self.datasheet_button.clicked.connect(lambda: self.choose_datasheet_dir())
+        files.addWidget(self.datasheet_button)
+        layout.addLayout(files)
 
         row = QHBoxLayout()
         row.addWidget(QLabel("Model:"))
@@ -121,7 +144,9 @@ class ReviewPage(QWidget):
         layout.addWidget(split, 1)
 
         self.state.production_finished.connect(self.load_from_production)
+        self.state.board_changed.connect(lambda *_: self._update_board_label())
         self.refresh_models()
+        self._update_board_label()
         self._render()
 
     # --- kaynak -------------------------------------------------------------------------------------------
@@ -134,11 +159,9 @@ class ReviewPage(QWidget):
         self.doc, self.source, self.out_dir = doc, source, out_dir
         self.result, self.written = None, []
         meta = doc.get("meta") or {}
-        board = self.state.board
-        same = board is not None and meta.get("netlist_hash") == getattr(board.netlist, "sha256", None)
         self.source_label.setText(f"{meta.get('board_name') or 'kart'}: {len(doc.get('components') or [])} parça, "
-                                  f"{len(doc.get('blocks') or [])} blok. {source}; "
-                                  + ("netlist yüklü (netlist uyarıları dahil)." if same else "aynı kartın netlist'i yüklü değil."))
+                                  f"{len(doc.get('blocks') or [])} blok. {source}")
+        self._update_board_label()
         writer = (doc.get("board_summary") or {}).get("written_by")
         if writer and self.model_combo.findData(writer) >= 0:
             self.model_combo.setCurrentIndex(self.model_combo.findData(writer))
@@ -169,6 +192,100 @@ class ReviewPage(QWidget):
         self.load_document(doc, Path(path).name, Path(path).parent)
         return True
 
+    # --- netlist + datasheet (isteğe bağlı) -----------------------------------------------------------------
+
+    def active_board(self):
+        """Kontrolde kullanılan kart: bu sayfada seçilen, yoksa Girdi ekranında yüklenen; yalnız aynı kartsa."""
+        for board in (self.board, self.state.board):
+            if self.doc is not None and dr.same_board(self.doc, board):
+                return board
+        return None
+
+    def _update_board_label(self) -> None:
+        parts = []
+        if self.netlist_path:
+            parts.append(Path(self.netlist_path).name)
+        if self.datasheet_dir:
+            parts.append(f"datasheet: {Path(self.datasheet_dir).name}")
+        chosen = (", ".join(parts) + ". ") if parts else ""
+        if self._load_task is not None:
+            text = chosen + "Yükleniyor…"
+        elif self.doc is None:
+            text = chosen or "Seçilmedi (isteğe bağlı)."
+        elif self.active_board() is not None:
+            board = self.active_board()
+            where = "bu sayfada seçilen" if board is self.board else "Girdi ekranında yüklenen"
+            ds = sum(1 for m in (getattr(board, "matches", None) or {}).values() if m.datasheet is not None)
+            text = (chosen + f"Kullanılıyor ({where} netlist, analiz dosyasıyla aynı kart; {ds} parçanın datasheet'i "
+                    "eşleşti). Netlist uyarıları ve BOM parça numaraları da kontrol edilir.")
+        elif self.board is not None:
+            text = (chosen + "Seçilen netlist analiz dosyasının netlist'i değil (netlist özeti farklı); kullanılmıyor. "
+                    "Analizde kullanılan netlist'i seçin.")
+        else:
+            text = chosen + "Yüklü değil (isteğe bağlı): kontrol analiz dosyasıyla yapılır."
+        self.board_label.setText(text)
+
+    def choose_netlist(self, path: str | None = None) -> bool:
+        if path is None:
+            start = str(Path(self.netlist_path).parent if self.netlist_path else
+                        Path(self.config.last_netlist_path).parent if self.config.last_netlist_path else Path.home())
+            path, _ = QFileDialog.getOpenFileName(self, "Netlist", start, "Netlist JSON (*.json)")
+            if not path:
+                return False
+        self.netlist_path = path
+        return self.load_board()
+
+    def choose_datasheet_dir(self, path: str | None = None) -> bool:
+        if path is None:
+            start = self.datasheet_dir or self.config.last_datasheet_dir or str(Path.home())
+            path = QFileDialog.getExistingDirectory(self, "Datasheet klasörü", start)
+            if not path:
+                return False
+        self.datasheet_dir = path
+        if not self.netlist_path:
+            self.status.setText("Datasheet klasörü seçildi. Datasheet'lerin parçalarla eşleşmesi için netlist'i de seçin.")
+            self._update_board_label()
+            return True
+        return self.load_board()
+
+    def load_board(self) -> bool:
+        from ...loading import load_board
+        if not self.netlist_path or self._load_task is not None:
+            return False
+        netlist, ds_dir = self.netlist_path, self.datasheet_dir
+        patterns = self.config.patterns
+        no_pn_dnp = self.config.thresholds.dnp_without_part_number
+        task = BackgroundTask(lambda report, _token: load_board(netlist, ds_dir, patterns, report,
+                                                                dnp_without_part_number=no_pn_dnp))
+        task.signals.progress.connect(lambda done, total, msg: self.status.setText(f"Netlist: {msg} ({done}/{total})"))
+        task.signals.finished.connect(self._on_board_loaded)
+        task.signals.failed.connect(self._on_board_failed)
+        self._load_task = task.start()
+        self._update_board_label()
+        self._update_buttons()
+        return True
+
+    def _on_board_loaded(self, board) -> None:
+        self._load_task = None
+        self.board = board
+        self.result, self.written = None, []      # kaynak değişti: eski sonuç geçersiz
+        if self.doc is None:
+            msg = "Netlist yüklendi. Kontrol için analiz dosyasını da açın."
+        elif dr.same_board(self.doc, board):
+            msg = "Netlist yüklendi; analiz dosyasıyla aynı kart. \"Kontrolü başlat\" ile sorular cevaplanır."
+        else:
+            msg = "Seçilen netlist analiz dosyasının netlist'i değil; kontrol yalnız analiz dosyasıyla yapılır."
+        self.status.setText(msg)
+        self._update_board_label()
+        self._render()
+
+    def _on_board_failed(self, message: str) -> None:
+        self._load_task = None
+        self.board = None
+        self.status.setText(f"Netlist yüklenemedi: {message}")
+        self._update_board_label()
+        self._update_buttons()
+
     def refresh_models(self) -> None:
         from ...llm import usable_models
         current = self.model_combo.currentData()
@@ -191,9 +308,12 @@ class ReviewPage(QWidget):
         from ...tokens import PROMPT_RESERVE_TOKENS
         if self.doc is None or self._task is not None:
             return False
+        if self._load_task is not None:
+            return False
         settings = self.config.design_review
+        board = self.active_board()
         model_id = self.model_combo.currentData()
-        result = dr.code_result(self.doc, settings, self.state.board, self.source or "")
+        result = dr.code_result(self.doc, settings, board, self.source or "")
         use_model = client is not None or (model_id not in (None, NO_MODEL))
         if not use_model:
             dr.mark_unanswered(result.answers, "Model seçilmediği için değerlendirilmedi.")
@@ -212,7 +332,7 @@ class ReviewPage(QWidget):
         budget = max(int(window) - PROMPT_RESERVE_TOKENS, 2_000)
         cpt = self.config.thresholds.chars_per_token
         rounds = max(1, self.config.thresholds.max_correction_rounds)
-        view = dr.BoardView(self.doc, self.state.board, settings)
+        view = dr.BoardView(dr.with_board_datasheets(self.doc, board)[0], board, settings)
         answers = copy.deepcopy(result.answers)
         n_pending = sum(1 for a in answers if a.status == dr.PENDING)
 
@@ -298,9 +418,12 @@ class ReviewPage(QWidget):
 
     def _update_buttons(self) -> None:
         running = self._task is not None
-        self.start_button.setEnabled(self.doc is not None and not running)
+        loading = self._load_task is not None
+        self.start_button.setEnabled(self.doc is not None and not running and not loading)
         self.stop_button.setEnabled(running)
         self.open_button.setEnabled(not running)
+        self.netlist_button.setEnabled(not running and not loading)
+        self.datasheet_button.setEnabled(not running and not loading)
         self.save_button.setEnabled(self.result is not None and not running)
 
     def on_theme_changed(self) -> None:

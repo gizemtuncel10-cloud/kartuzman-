@@ -244,11 +244,7 @@ class BoardView:
         self.blocks = {b.get("block_id"): b for b in doc.get("blocks", []) if isinstance(b, dict)}
         self.block_of = {r: c.get("block_id") for r, c in self.comps.items()}
         self.tk = doc.get("test_knowledge") or {}
-        same = False
-        if board is not None:
-            h = (doc.get("meta") or {}).get("netlist_hash")
-            same = bool(h) and h == getattr(board.netlist, "sha256", None)
-        self.board = board if same else None
+        self.board = board if same_board(doc, board) else None
 
     # --- parça bilgisi --------------------------------------------------------------------------------------
     def cat(self, r: str) -> str:
@@ -2241,13 +2237,57 @@ def run_model_checks(view: BoardView, answers: list[Answer], client, settings, b
     return calls, notes
 
 
+def same_board(doc: dict, board) -> bool:
+    """Yüklü kart, analiz dosyasının netlist'iyle aynı mı (netlist özeti)."""
+    h = (doc.get("meta") or {}).get("netlist_hash")
+    return board is not None and bool(h) and h == getattr(board.netlist, "sha256", None)
+
+
+def with_board_datasheets(doc: dict, board) -> tuple[dict, list[str]]:
+    """Analiz dosyasında datasheet'i olmayan (pasif dışı) parçalara yüklü datasheet klasöründen eşleşen datasheet'i
+    ekler (kullanıcı isteği, 2026-12-07: tasarım kontrolüne netlist + datasheet klasörü verilebilsin). Yalnız aynı
+    kartın netlist'iyle; analiz dosyası değişmez (kopya döner). Bağlantılar analiz dosyasından gelir."""
+    if not same_board(doc, board):
+        return doc, []
+    from .payload import _prune
+    added = []
+    out = None
+    for i, c in enumerate(doc.get("components") or []):
+        if not isinstance(c, dict) or c.get("datasheet_status") == "found" or c.get("category") == "passive":
+            continue
+        ds = board.datasheet_for(c.get("refdes") or "")
+        if ds is None:
+            continue
+        if out is None:
+            import copy
+            out = copy.deepcopy(doc)
+        oc = out["components"][i]
+        oc.update({"datasheet_status": "found", "datasheet_source": "review_datasheet_dir",
+                   "datasheet_purpose": ds.purpose, "datasheet_specs": _prune(ds.specs), "datasheet_notes": _prune(ds.notes)})
+        if not oc.get("type") and ds.part_type:
+            oc["type"] = ds.part_type
+        dsp = {p.number: p for p in ds.pins}
+        for pin in oc.get("pins") or []:
+            d = dsp.get(str(pin.get("pin")))
+            if d is not None:
+                pin.update({"datasheet_name": d.name, "datasheet_function": d.function,
+                            "datasheet_electrical": d.electrical, "datasheet_connection": d.connection,
+                            "datasheet_details": d.details})
+        added.append(oc["refdes"])
+    return (out if out is not None else doc), added
+
+
 def code_result(doc: dict, settings, board=None, source: str = "") -> ReviewResult:
     """Kod kontrolleri; model isteyen sorular ``model_bekliyor`` durumunda kalır."""
+    doc, added = with_board_datasheets(doc, board)
     view = BoardView(doc, board, settings)
     answers = run_code_checks(doc, settings, board)
     result = ReviewResult(answers, (doc.get("meta") or {}).get("board_name") or "", source)
     if view.board is None:
         result.notes.append("Aynı kartın netlist'i yüklü değil: netlist dönüştürücü uyarıları ve part_number kullanılmadı.")
+    if added:
+        result.notes.append(f"Analiz dosyasında datasheet'i olmayan {len(added)} parçaya datasheet klasöründen eşleşen "
+                            f"datasheet eklendi: {', '.join(added[:20])}" + (" …" if len(added) > 20 else ""))
     return result
 
 
@@ -2265,7 +2305,7 @@ def run_review(doc: dict, settings, board=None, client=None, budget_tokens: int 
     if client is None:
         mark_unanswered(result.answers, "Model seçilmediği için değerlendirilmedi.")
         return result
-    view = BoardView(doc, board, settings)
+    view = BoardView(with_board_datasheets(doc, board)[0], board, settings)
     calls, notes = run_model_checks(view, result.answers, client, settings, budget_tokens, chars_per_token, max_rounds,
                                     progress, cancelled)
     result.calls = calls

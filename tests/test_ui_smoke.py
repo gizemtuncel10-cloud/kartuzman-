@@ -460,6 +460,41 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert "Model seçilmedi" in review.status.text()
 
 
+def test_review_page_own_netlist_and_datasheets(window, app, tmp_path):
+    """Kullanıcı isteği (2026-12-07): tasarım kontrolü sayfasında analiz dosyası + netlist + datasheet klasörü."""
+    from fake_llm import responder
+    from mock_llm_server import MockLLMServer
+    from pcb_analyzer import cli
+    from scenario_boards import board_a
+    from synthetic import small_board
+    from test_end_to_end import config_for, write_board
+    nl, ds = write_board(tmp_path / "in", small_board)
+    with MockLLMServer(responder=responder) as srv:
+        cli.run_all(nl, ds, tmp_path / "out", config_for(srv.url, ("good", "good", "good")), ["model1", "model2"],
+                    log=lambda *_: None)
+    review = window.review_page
+    assert window.state.board is None and "Seçilmedi" in review.board_label.text()
+    assert review.open_file(str(tmp_path / "out" / "merged_best.json"))
+    assert "Yüklü değil" in review.board_label.text() and review.active_board() is None
+    assert review.choose_datasheet_dir(str(ds)) and "netlist'i de seçin" in review.status.text()
+    assert review.choose_netlist(str(nl))
+    assert not review.start_button.isEnabled()          # yüklenirken başlatılamaz
+    _wait_for_tasks(app)
+    assert review.active_board() is review.board and window.state.board is None   # uygulamanın kartı değişmez
+    assert "Kullanılıyor" in review.board_label.text() and "datasheet'i" in review.board_label.text()
+    review.model_combo.setCurrentIndex(review.model_combo.findData("__kod__"))
+    assert review.start()
+    assert not any("netlist'i yüklü değil" in n for n in review.result.notes)
+    other, _ = write_board(tmp_path / "other", lambda: board_a()[:2])
+    assert review.choose_netlist(str(other))
+    _wait_for_tasks(app)
+    assert review.active_board() is None and "kullanılmıyor" in review.board_label.text()
+    assert review.result is None
+    review.choose_netlist(str(tmp_path / "yok.json"))
+    _wait_for_tasks(app)
+    assert "Netlist yüklenemedi" in review.status.text() and review.netlist_button.isEnabled()
+
+
 def test_chat_page_without_analysis(window, app):
     chat = window.chat_page
     assert chat.session is None and not chat.ask_button.isEnabled()
