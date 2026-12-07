@@ -433,6 +433,8 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     review = window.review_page
     assert review.doc is not None and "merged_best.json" in review.source_label.text()
     assert review.start_button.isEnabled() and not review.save_button.isEnabled()
+    assert review.mode_combo.currentData() == "model_all"          # varsayılan yöntem (kullanıcı kararı)
+    review.mode_combo.setCurrentIndex(review.mode_combo.findData("code_model"))
     with MockLLMServer(responder=responder) as srv4:
         for m in window.config.models:
             m.api_url = srv4.url
@@ -483,6 +485,7 @@ def test_review_page_own_netlist_and_datasheets(window, app, tmp_path):
     assert review.active_board() is review.board and window.state.board is None   # uygulamanın kartı değişmez
     assert "Kullanılıyor" in review.board_label.text() and "datasheet'i" in review.board_label.text()
     review.model_combo.setCurrentIndex(review.model_combo.findData("__kod__"))
+    review.mode_combo.setCurrentIndex(review.mode_combo.findData("code_model"))
     assert review.start()
     assert not any("netlist'i yüklü değil" in n for n in review.result.notes)
     other, _ = write_board(tmp_path / "other", lambda: board_a()[:2])

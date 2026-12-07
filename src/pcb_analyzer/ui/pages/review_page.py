@@ -99,8 +99,9 @@ class ReviewPage(QWidget):
         row.addWidget(self.model_combo)
         row.addWidget(QLabel("Yöntem:"))
         self.mode_combo = QComboBox()
-        self.mode_combo.addItem("Kod + model", MODE_HYBRID)
+        # Varsayılan "Tüm sorular modelle" (kullanıcı kararı, 2026-12-07: "kod+modeli hiç kullanmayacağım").
         self.mode_combo.addItem("Tüm sorular modelle", MODE_ALL)
+        self.mode_combo.addItem("Kod + model", MODE_HYBRID)
         self.mode_combo.setToolTip("Kod + model: 30 soru kodla (kesin), kalanlar modelle.\nTüm sorular modelle: kod "
                                    "hiçbir soruyu değerlendirmez; netlist bağlantıları ve datasheet'ler blok blok modele "
                                    "gider, her soruyu model cevaplar (daha çok model çağrısı).")
@@ -352,6 +353,7 @@ class ReviewPage(QWidget):
         cpt = self.config.thresholds.chars_per_token
         rounds = max(1, self.config.thresholds.max_correction_rounds)
         view = dr.BoardView(dr.with_board_datasheets(self.doc, board)[0], board, settings)
+        max_out = model.max_output_tokens if model else 8192
         answers = copy.deepcopy(result.answers)
         n_pending = sum(1 for a in answers if a.status == dr.PENDING)
 
@@ -361,7 +363,8 @@ class ReviewPage(QWidget):
 
         def work(report, token):
             calls, notes = dr.run_model_checks(view, answers, client, settings, budget, cpt, rounds, progress=report,
-                                               cancelled=lambda: token.cancelled or stop.is_set())
+                                               cancelled=lambda: token.cancelled or stop.is_set(),
+                                               max_output_tokens=max_out)
             return run_id, answers, calls, notes
 
         self.status.setText(f"Kod kontrolleri tamamlandı. {n_pending} soru modele soruluyor…")
@@ -424,7 +427,8 @@ class ReviewPage(QWidget):
                 res = dr.run_all_model_review(d, settings, board, client, budget, cpt, rounds, max_out, report,
                                               cancelled, source, name, notes)
             else:
-                res = dr.run_review(d, settings, board, client, budget, cpt, rounds, report, cancelled, source, name)
+                res = dr.run_review(d, settings, board, client, budget, cpt, rounds, report, cancelled, source, name,
+                                    max_out)
                 res.notes = notes + res.notes
                 dr.mark_unanswered(res.answers, "Kullanıcı durdurdu; değerlendirilmedi.")
             return run_id, res

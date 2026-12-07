@@ -2042,7 +2042,9 @@ SYSTEM_REVIEW = """You are an experienced electrical/electronic board DESIGN REV
 answer design-review checklist questions for ONE part of a board (a functional block, or the whole board). \
 Connectivity in the evidence comes from the netlist and is exact; datasheet data may contain errors. Use only the \
 given evidence and datasheets; never invent part numbers, values, currents or limits. If the evidence is not enough \
-to decide, use status "degerlendirilemedi" and say exactly what is missing. All text values in Turkish; JSON keys \
+to decide, use status "degerlendirilemedi" and say exactly what is missing. Write a DETAILED reasoning for every \
+question: which parts, pins, nets and values you checked, what the datasheet requires, what the board has, why the \
+result follows, the risk and what should be done. All text values in Turkish; JSON keys \
 in English. Answer ONLY with the JSON object of the response template."""
 
 
@@ -2052,7 +2054,7 @@ def review_messages(payload: dict) -> list[dict]:
 
 
 RESPONSE_TEMPLATE = {"answers": [{"id": "Q22", "status": "uygun | uygun_degil | kismen | degerlendirilemedi",
-                                  "reasoning": "Türkçe gerekçe (hangi parça, hangi değer, neden)",
+                                  "reasoning": "Ayrıntılı Türkçe gerekçe: kontrol edilen parça/pin/net/değer, datasheet'in istediği, kartta olan, sonuç, risk ve öneri",
                                   "findings": [{"text": "Türkçe bulgu", "refs": ["U3", "U3.4"]}]}]}
 
 
@@ -2061,7 +2063,7 @@ def _group_key(item: dict) -> str:
 
 
 def build_requests(view: BoardView, answers: list[Answer], settings, budget_tokens: int,
-                   chars_per_token: float = 3.0) -> list[dict]:
+                   chars_per_token: float = 3.0, max_output_tokens: int = 8192) -> list[dict]:
     """Blok başına (ve KART) istek yükleri. Bütçeyi aşan yük, soru ve kanıt parçalarına bölünür."""
     from .tokens import estimate_tokens
     pending = [a for a in answers if a.status == PENDING]
@@ -2117,7 +2119,15 @@ def build_requests(view: BoardView, answers: list[Answer], settings, budget_toke
                 cur["questions"].append(entry)
         if cur["questions"]:
             out.append({"group": group, "payload": cur})
-    return out
+    # Ayrıntılı gerekçe (kullanıcı isteği, 2026-12-07): cevap çıktı sınırına sığsın diye çağrı başına soru sayısı
+    # sınırlı (soru başına ~700 token).
+    per_call = max(3, int(max_output_tokens * 0.6 / 700))
+    split = []
+    for req in out:
+        qs = req["payload"]["questions"]
+        for i in range(0, len(qs), per_call):
+            split.append({"group": req["group"], "payload": dict(req["payload"], questions=qs[i:i + per_call])})
+    return split
 
 
 def _shrink(item: dict, budget_tokens: int, chars_per_token: float) -> dict:
@@ -2261,9 +2271,10 @@ def _merge_status(statuses: list[str]) -> str:
 def run_model_checks(view: BoardView, answers: list[Answer], client, settings, budget_tokens: int,
                      chars_per_token: float = 3.0, max_rounds: int = 3,
                      progress: Callable[[int, int, str], None] | None = None,
-                     cancelled: Callable[[], bool] | None = None) -> tuple[int, list[str]]:
+                     cancelled: Callable[[], bool] | None = None,
+                     max_output_tokens: int = 8192) -> tuple[int, list[str]]:
     """Bekleyen soruları modele sorar, cevapları ``answers`` üzerine yazar. (çağrı sayısı, notlar)."""
-    requests = build_requests(view, answers, settings, budget_tokens, chars_per_token)
+    requests = build_requests(view, answers, settings, budget_tokens, chars_per_token, max_output_tokens)
     report = progress or (lambda *_: None)
     by_q: dict[str, list[tuple[str, dict]]] = defaultdict(list)
     notes, calls = [], 0
@@ -2387,7 +2398,8 @@ def mark_unanswered(answers: list[Answer], reason: str) -> None:
 
 
 def run_review(doc: dict, settings, board=None, client=None, budget_tokens: int = 40_000, chars_per_token: float = 3.0,
-               max_rounds: int = 3, progress=None, cancelled=None, source: str = "", model_name: str | None = None) -> ReviewResult:
+               max_rounds: int = 3, progress=None, cancelled=None, source: str = "", model_name: str | None = None,
+               max_output_tokens: int = 8192) -> ReviewResult:
     result = code_result(doc, settings, board, source)
     result.model = model_name
     if client is None:
@@ -2395,7 +2407,7 @@ def run_review(doc: dict, settings, board=None, client=None, budget_tokens: int 
         return result
     view = BoardView(with_board_datasheets(doc, board)[0], board, settings)
     calls, notes = run_model_checks(view, result.answers, client, settings, budget_tokens, chars_per_token, max_rounds,
-                                    progress, cancelled)
+                                    progress, cancelled, max_output_tokens)
     result.calls = calls
     result.notes += notes
     return result
@@ -2462,7 +2474,10 @@ it is connected on the board; a datasheet pin listed under "pins_not_in_netlist"
 Use only the given data; never invent part numbers, values, currents or limits. Status per question: "uygun", \
 "uygun_degil", "kismen", "degerlendirilemedi" (data not enough: say exactly what is missing) or "uygulanmaz" \
 (this scope has nothing the question is about). Give findings with refs (REFDES or REFDES.PIN) for every problem. \
-Keep reasoning short (1-3 sentences). When "report_other_issues" is true, also list in "other_issues" every other \
+Write a DETAILED reasoning for every question, like a senior engineer's review note: which parts, pins, \
+nets and values you checked, what the datasheet requires, what the board actually has, why the result follows, the \
+risk if it is not fixed and what should be done (a short paragraph or more; for "uygulanmaz" one sentence is \
+enough). When "report_other_issues" is true, also list in "other_issues" every other \
 problem you notice in this scope that the questions do not cover (datasheet vs netlist mismatch: pin function, \
 pin count, part type, supply/voltage range, NC pin used, missing or wrong connection, wrong value…), each with \
 refs, what the datasheet says, what the netlist shows, short reasoning and severity; an empty list if none; do \
@@ -2472,11 +2487,11 @@ of the response template."""
 OTHER_ISSUES_TEMPLATE = [{"kind": "pin_function_mismatch | pin_count_mismatch | type_mismatch | supply_out_of_range | "
                                   "nc_pin_connected | missing_connection | wrong_value | diğer",
                           "text": "Türkçe kısa tanım", "refs": ["U3.6"], "datasheet_claim": "datasheet ne diyor",
-                          "netlist_evidence": "kartta ne var", "reasoning": "Türkçe gerekçe",
+                          "netlist_evidence": "kartta ne var", "reasoning": "Ayrıntılı Türkçe gerekçe, risk ve öneri",
                           "severity": "low | medium | high"}]
 
 RESPONSE_TEMPLATE_ALL = {"answers": [{"id": "Q33", "status": "uygun | uygun_degil | kismen | degerlendirilemedi | uygulanmaz",
-                                      "reasoning": "Kısa Türkçe gerekçe",
+                                      "reasoning": "Ayrıntılı Türkçe gerekçe: kontrol edilen parça/pin/net/değer, datasheet'in istediği, kartta olan, sonuç, risk ve öneri",
                                       "findings": [{"text": "Türkçe bulgu", "refs": ["U3.3"]}]}]}
 
 
@@ -2574,7 +2589,8 @@ def build_all_model_requests(view: BoardView, questions: list[Question], setting
                              chars_per_token: float = 3.0, max_output_tokens: int = 8192, board=None) -> list[dict]:
     """Her blok (ve KART) için bütün sorular; soru grupları çıktı sınırına, parça grupları girdi bütçesine göre."""
     from .tokens import estimate_tokens
-    per_call = max(4, min(len(questions) or 1, int(max_output_tokens * 0.6 / 250)))
+    # Ayrıntılı gerekçe (kullanıcı isteği, 2026-12-07): soru başına ~700 token cevap payı.
+    per_call = max(3, min(len(questions) or 1, int(max_output_tokens * 0.6 / 700)))
     batches = [questions[i:i + per_call] for i in range(0, len(questions), per_call)]
     rules = {"derating_percent": getattr(settings, "derating_percent", 50.0),
              "max_ambient_c": getattr(settings, "max_ambient_c", 85.0),
