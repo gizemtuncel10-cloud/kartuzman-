@@ -2682,6 +2682,10 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
                           list(notes or []))
     result.notes.append("Yöntem: tüm sorular modelle (kod değerlendirmesi yok; kod yalnız netlist ve datasheet "
                         "verisini blok blok hazırladı).")
+    # Analiz dosyasının uyumsuzluk kayıtları da listelenir (kullanıcı isteği, 2026-12-07); netlist'ten kurulan
+    # belgede analiz (model kararı) olmadığı için eklenmez.
+    if ((doc.get("meta") or {}).get("model") or {}).get("role") != "netlist_only":
+        result.issues = analysis_issues(doc)
     if added:
         result.notes.append(f"Datasheet klasöründen {len(added)} parçaya datasheet eklendi: {', '.join(added[:20])}"
                             + (" …" if len(added) > 20 else ""))

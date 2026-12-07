@@ -366,3 +366,17 @@ def test_hybrid_lists_analysis_discrepancies_as_other_issues(analysed):
     i = res.issues[0]
     assert i.iid == doc["discrepancies"][0]["id"] and i.netlist_evidence and i.refs
     assert "Karar:" in i.reasoning                      # modelin kararı gerekçede
+
+
+def test_all_model_review_lists_analysis_discrepancies(analysed):
+    """Kullanıcı isteği (2026-12-07): analiz dosyasındaki uyumsuzluklar da sorular dışı listesinde."""
+    doc, board, _ = analysed
+    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=AllReviewer(), budget_tokens=60_000)
+    analiz = [i for i in res.issues if i.source == "analiz"]
+    model = [i for i in res.issues if i.source == "model"]
+    assert len(analiz) == len(doc["discrepancies"]) and model
+    assert [i.iid for i in analiz] == [d["id"] for d in doc["discrepancies"]]
+    assert res.issues[:len(analiz)] == analiz and "Karar:" in analiz[0].reasoning
+    built, _ = dr.board_document(board, AppConfig())
+    res2 = dr.run_all_model_review(built, DesignReviewSettings(), board, client=AllReviewer(), budget_tokens=60_000)
+    assert all(i.source == "model" for i in res2.issues)      # netlist'ten kurulan belgede analiz yok
