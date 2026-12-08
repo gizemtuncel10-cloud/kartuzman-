@@ -46,6 +46,11 @@ class Question:
     group: str
     text: str
     method: str          # code | hybrid | model | none
+    # Excel soru listesinden (kullanıcı kararı, 2026-12-08); yerleşik sorularda boş.
+    criticality: str = ""
+    how_to_check: str = ""
+    good_example: str = ""
+    bad_example: str = ""
 
 
 QUESTIONS: list[Question] = [
@@ -122,6 +127,31 @@ def active_questions(settings) -> list[Question]:
     return out
 
 
+def excel_questions(settings) -> list[Question]:
+    """Excel'den yüklenen soru listesi (tek kaynak): numara satır sırasından, işareti kaldırılanlar çıkar."""
+    from .question_sheet import question_key
+    unchecked = set(getattr(settings, "unchecked_questions", []) or [])
+    rows = getattr(settings, "question_list", []) or []
+    width = max(2, len(str(len(rows))))
+    out = []
+    for i, row in enumerate(rows, start=1):
+        text = (row.get("question") or "").strip()
+        if not text or question_key(text) in unchecked:
+            continue
+        out.append(Question(f"Q{i:0{width}d}", (row.get("category") or "").strip() or "Diğer", text, "model",
+                            row.get("criticality") or "", row.get("how_to_check") or "",
+                            row.get("good_example") or "", row.get("bad_example") or ""))
+    return out
+
+
+def review_questions(settings) -> list[Question]:
+    """Tüm sorular modelle yönteminin soruları: Excel listesi yüklüyse o (arayüz yalnız bunu kullanır), değilse
+    kütüphanenin yerleşik listesi (testler ve arayüzsüz kullanım)."""
+    if getattr(settings, "question_list", None):
+        return excel_questions(settings)
+    return active_questions(settings)
+
+
 @dataclass
 class Finding:
     text: str
@@ -142,6 +172,8 @@ class Answer:
     source: str = "code"
     model_notes: list[str] = field(default_factory=list)
     evidence: list[dict] = field(default_factory=list)       # modele giden kanıt (dosyaya sayısı yazılır)
+    criticality: str = ""                                    # Excel listesinden (yalnız bilgi)
+    how_to_check: str = ""
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -2481,8 +2513,12 @@ enough). When "report_other_issues" is true, also list in "other_issues" every o
 problem you notice in this scope that the questions do not cover (datasheet vs netlist mismatch: pin function, \
 pin count, part type, supply/voltage range, NC pin used, missing or wrong connection, wrong value…), each with \
 refs, what the datasheet says, what the netlist shows, short reasoning and severity; an empty list if none; do \
-not repeat question findings. All text values in Turkish; JSON keys in English. Answer ONLY with the JSON object \
-of the response template."""
+not repeat question findings. A question may carry "how_to_check" (the reviewer's verification method: follow it \
+step by step and say in the reasoning what you checked by it; it guides you, it does not limit you, so report other \
+problems you see for the question too), "good_example" / "bad_example" (they only illustrate the pass/fail \
+criterion with generic names: never search the board for those names or copy them into findings) and "criticality" \
+(how important the question is; information only, it does not change the status rules). All text values in \
+Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
 
 OTHER_ISSUES_TEMPLATE = [{"kind": "pin_function_mismatch | pin_count_mismatch | type_mismatch | supply_out_of_range | "
                                   "nc_pin_connected | missing_connection | wrong_value | diğer",
@@ -2585,6 +2621,15 @@ def _shrink_scope(scope: dict, budget_tokens: int, chars_per_token: float) -> di
     return out
 
 
+def _question_entry(q: Question) -> dict:
+    out = {"id": q.qid, "group": q.group, "question": q.text}
+    for k, v in (("criticality", q.criticality), ("how_to_check", q.how_to_check),
+                 ("good_example", q.good_example), ("bad_example", q.bad_example)):
+        if v:
+            out[k] = v
+    return out
+
+
 def build_all_model_requests(view: BoardView, questions: list[Question], settings, budget_tokens: int,
                              chars_per_token: float = 3.0, max_output_tokens: int = 8192, board=None) -> list[dict]:
     """Her blok (ve KART) için bütün sorular; soru grupları çıktı sınırına, parça grupları girdi bütçesine göre."""
@@ -2607,7 +2652,7 @@ def build_all_model_requests(view: BoardView, questions: list[Question], setting
         template = dict(RESPONSE_TEMPLATE_ALL, other_issues=OTHER_ISSUES_TEMPLATE) if issues else RESPONSE_TEMPLATE_ALL
         return {"task": "Answer every design review question for this scope by checking the data yourself.",
                 "scope": scope, "rules": rules, "verified_rails": rails,
-                "questions": [{"id": q.qid, "group": q.group, "question": q.text} for q in batch],
+                "questions": [_question_entry(q) for q in batch],
                 "report_other_issues": issues, "response_template": template}
 
     out = []
@@ -2676,8 +2721,9 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
     """Bütün aktif sorular yalnız modelle cevaplanır (kod değerlendirmesi yok)."""
     doc, added = with_board_datasheets(doc, board)
     view = BoardView(doc, board, settings)
-    questions = active_questions(settings)
-    answers = [Answer(q.qid, q.group, q.text, "model", status=PENDING, source="model") for q in questions]
+    questions = review_questions(settings)
+    answers = [Answer(q.qid, q.group, q.text, "model", status=PENDING, source="model", criticality=q.criticality,
+                      how_to_check=q.how_to_check) for q in questions]
     result = ReviewResult(answers, (doc.get("meta") or {}).get("board_name") or "", source, model_name,
                           list(notes or []))
     result.notes.append("Yöntem: tüm sorular modelle (kod değerlendirmesi yok; kod yalnız netlist ve datasheet "
@@ -2749,9 +2795,10 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
 # Dosyalar
 # --------------------------------------------------------------------------------------------------------------
 
-COLUMNS = [("qid", "No"), ("group", "Grup"), ("question", "Soru"), ("status", "Sonuç"), ("source", "Kaynak"),
-           ("summary", "Özet"), ("findings", "Bulgular"), ("refs", "İlgili parçalar"), ("model_notes", "Model gerekçesi")]
-WIDTHS = [6, 18, 60, 16, 12, 50, 80, 30, 60]
+COLUMNS = [("qid", "No"), ("group", "Grup"), ("question", "Soru"), ("criticality", "Kritiklik"), ("status", "Sonuç"),
+           ("source", "Kaynak"), ("summary", "Özet"), ("findings", "Bulgular"), ("refs", "İlgili parçalar"),
+           ("model_notes", "Model gerekçesi"), ("how_to_check", "Nasıl doğrulanır")]
+WIDTHS = [6, 18, 60, 10, 16, 12, 50, 80, 30, 60, 60]
 
 
 def rows(result: ReviewResult) -> list[dict]:
@@ -2762,8 +2809,8 @@ def rows(result: ReviewResult) -> list[dict]:
             for r in f.refs:
                 if r not in refs:
                     refs.append(r)
-        out.append({"qid": a.qid, "group": a.group, "question": a.question,
-                    "status": STATUS_LABELS.get(a.status, a.status), "source": SOURCE_LABELS.get(a.source, a.source),
+        out.append({"qid": a.qid, "group": a.group, "question": a.question, "criticality": a.criticality,
+                    "how_to_check": a.how_to_check, "status": STATUS_LABELS.get(a.status, a.status), "source": SOURCE_LABELS.get(a.source, a.source),
                     "summary": a.summary,
                     "findings": "\n".join(("[model] " if f.source == "model" else "") + (f"{f.block_id}: " if f.block_id else "") + f.text
                                           for f in a.findings),
@@ -2792,8 +2839,11 @@ def markdown(result: ReviewResult) -> str:
         if a.group != group:
             group = a.group
             lines += ["", f"## {group}"]
+        crit = f" · Kritiklik: {a.criticality}" if a.criticality else ""
         lines += ["", f"### {a.qid}. {a.question}", "",
-                  f"**Sonuç: {STATUS_LABELS.get(a.status, a.status)}** ({SOURCE_LABELS.get(a.source, a.source)})", ""]
+                  f"**Sonuç: {STATUS_LABELS.get(a.status, a.status)}** ({SOURCE_LABELS.get(a.source, a.source)}){crit}", ""]
+        if a.how_to_check:
+            lines += [f"*Nasıl doğrulanır:* {a.how_to_check}", ""]
         if a.summary:
             lines.append(a.summary)
         for n in a.model_notes:

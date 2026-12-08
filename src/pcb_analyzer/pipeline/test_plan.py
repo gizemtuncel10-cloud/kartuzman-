@@ -184,7 +184,8 @@ def _col(i: int) -> str:
     return s
 
 
-def write_xlsx(rows: list[dict], path: Path, sheet_name: str = "Test planı", columns=None, widths=None) -> Path:
+def write_xlsx(rows: list[dict], path: Path, sheet_name: str = "Test planı", columns=None, widths=None,
+               wrap: bool = False) -> Path:
     """Ek kütüphane olmadan en küçük geçerli .xlsx (tek sayfa, kalın ve sabit başlık, sayılar sayı).
     ``columns``/``widths`` verilmezse test planı sütunları kullanılır (tasarım kontrolü kendi sütunlarını verir)."""
     path = Path(path)
@@ -204,7 +205,7 @@ def write_xlsx(rows: list[dict], path: Path, sheet_name: str = "Test planı", co
             if v is None:
                 continue
             value = v if isinstance(v, (int, float)) and not isinstance(v, bool) else _cell_text(row, key, False)
-            cells.append(cell(f"{_col(i)}{n}", value))
+            cells.append(cell(f"{_col(i)}{n}", value, 2 if wrap else 0))
         lines.append(f'<row r="{n}">' + "".join(cells) + "</row>")
     cols = "".join(f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(widths))
     last = f"{_col(len(COLUMNS) - 1)}{max(1, len(rows) + 1)}"
@@ -221,8 +222,10 @@ def write_xlsx(rows: list[dict], path: Path, sheet_name: str = "Test planı", co
               '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
               '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
               '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-              '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-              '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
+              '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+              '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1">'
+              '<alignment vertical="top" wrapText="1"/></xf></cellXfs>'
               '</styleSheet>')
     workbook = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                 '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '

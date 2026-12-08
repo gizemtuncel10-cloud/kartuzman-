@@ -24,7 +24,10 @@ from .. import theme
 from ..widgets import PageHeader
 from ..workers import BackgroundTask
 
-COLUMNS = ["No", "Grup", "Soru", "Sonuç", "Kaynak", "Bulgu", "Özet"]
+COLUMNS = ["No", "Grup", "Soru", "Kritiklik", "Sonuç", "Kaynak", "Bulgu", "Özet"]
+RESULT_COL = 4
+NO_QUESTIONS = ("Soru listesi yok: Ayarlar → Tasarım kontrolü → 'Excel'den yükle…' ile soru listesini yükleyin "
+                "(şablon aynı yerden kaydedilebilir).")
 STATUS_COLORS = {dr.OK: "success", dr.BAD: "danger", dr.PARTIAL: "warning", dr.UNKNOWN: "faint", dr.PENDING: "accent_text"}
 FILTERS = [("Tümü", None), ("Uygun değil", dr.BAD), ("Kısmen", dr.PARTIAL), ("Değerlendirilemedi", dr.UNKNOWN),
            ("Uygun", dr.OK), ("Model bekliyor", dr.PENDING), ("Sorular dışı uyumsuzluklar", "issues")]
@@ -130,7 +133,7 @@ class ReviewPage(QWidget):
         self.table.setWordWrap(False)
         self.table.setTextElideMode(Qt.ElideRight)
         header = self.table.horizontalHeader()
-        for i, w in enumerate((48, 130, 420, 130, 90, 60)):
+        for i, w in enumerate((48, 130, 420, 70, 130, 90, 60)):
             header.setSectionResizeMode(i, QHeaderView.Interactive)
             self.table.setColumnWidth(i, w)
         header.setStretchLastSection(True)
@@ -320,6 +323,13 @@ class ReviewPage(QWidget):
         if model is None and client is None:
             self.status.setText("Model yok: Ayarlar'da kullanılabilir bir model tanımlayın ve seçin.")
             return False
+        if not settings.question_list:            # Excel tek kaynak (kullanıcı kararı, 2026-12-08)
+            self.status.setText(NO_QUESTIONS)
+            return False
+        if not dr.excel_questions(settings):
+            self.status.setText("Bütün soruların işareti kaldırılmış: Ayarlar → Tasarım kontrolü'nde en az bir soru "
+                                "işaretleyin.")
+            return False
         doc = self.doc
         if doc is None:
             board = self.board or self.state.board
@@ -429,7 +439,9 @@ class ReviewPage(QWidget):
         loading = self._load_task is not None
         has_input = self.doc is not None or self.board is not None or self.state.board is not None
         has_model = self.model_combo.currentData() is not None
-        self.start_button.setEnabled(has_input and has_model and not running and not loading)
+        has_questions = bool(dr.excel_questions(self.config.design_review))
+        self.start_button.setEnabled(has_input and has_model and has_questions and not running and not loading)
+        self.start_button.setToolTip("" if has_questions else NO_QUESTIONS)
         self.stop_button.setEnabled(running)
         self.open_button.setEnabled(not running)
         self.netlist_button.setEnabled(not running and not loading)
@@ -471,17 +483,17 @@ class ReviewPage(QWidget):
         self.table.setRowCount(len(self._shown))
         for row, a in enumerate(self._shown):
             if isinstance(a, dr.Issue):
-                values = [a.iid, dr.ISSUE_GROUP, a.kind, f"Önem: {dr.SEVERITY_LABELS.get(a.severity, a.severity)}",
+                values = [a.iid, dr.ISSUE_GROUP, a.kind, "", f"Önem: {dr.SEVERITY_LABELS.get(a.severity, a.severity)}",
                           "Model" if a.source == "model" else "Analiz", str(len(a.refs)), a.text]
                 color = SEVERITY_COLORS.get(a.severity, "text")
             else:
-                values = [a.qid, a.group, a.question, dr.STATUS_LABELS.get(a.status, a.status),
+                values = [a.qid, a.group, a.question, a.criticality, dr.STATUS_LABELS.get(a.status, a.status),
                           dr.SOURCE_LABELS.get(a.method, a.method), str(len(a.findings)), a.summary]
                 color = STATUS_COLORS.get(a.status, "text")
             for col, text in enumerate(values):
                 item = QTableWidgetItem(text)
                 item.setToolTip(text)
-                if col == 3:
+                if col == RESULT_COL:
                     item.setForeground(theme.qcolor(color))
                 self.table.setItem(row, col, item)
         line = self.table.fontMetrics().lineSpacing() + 12
@@ -514,11 +526,15 @@ class ReviewPage(QWidget):
         color = theme.color(STATUS_COLORS.get(a.status, "text"))
         parts = [f"<p><b>{html.escape(a.qid)}. {html.escape(a.question)}</b></p>",
                  f"<p>Sonuç: <b style='color:{color}'>{html.escape(dr.STATUS_LABELS.get(a.status, a.status))}</b> "
-                 f"· {html.escape(dr.SOURCE_LABELS.get(a.method, a.method))}</p>"]
+                 f"· {html.escape(dr.SOURCE_LABELS.get(a.method, a.method))}"
+                 + (f" · Kritiklik: <b>{html.escape(a.criticality)}</b>" if a.criticality else "") + "</p>"]
         if a.summary:
             parts.append(f"<p>{html.escape(a.summary)}</p>")
         for note in a.model_notes:
             parts.append(f"<p><i>Model:</i> {html.escape(note)}</p>")
+        if a.how_to_check:
+            parts.append(f"<p style='color:{theme.color('muted')}'><i>Nasıl doğrulanır:</i> "
+                         f"{html.escape(a.how_to_check)}</p>")
         if a.findings:
             items = []
             for f in a.findings:

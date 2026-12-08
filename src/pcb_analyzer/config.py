@@ -156,6 +156,12 @@ class DesignReviewSettings:
     disabled_questions: list[str] = field(default_factory=list)   # kapatılan soru kimlikleri (Q05…)
     question_texts: list[str] = field(default_factory=list)       # "Q05=yeni metin" (değiştirilmiş soru metni)
     custom_questions: list[str] = field(default_factory=list)     # kullanıcının eklediği sorular (modele gider)
+    # Soru listesi Excel'den (kullanıcı kararı, 2026-12-08: Excel tek kaynak). Her öğe: category, question,
+    # criticality, how_to_check, good_example, bad_example (question_sheet.py). Dosya yolu değil içerik saklanır.
+    question_list: list[dict] = field(default_factory=list)
+    question_list_file: str = ""            # yüklenen dosyanın yolu (yeniden yükleme ve bilgi için)
+    question_list_loaded_at: str = ""
+    unchecked_questions: list[str] = field(default_factory=list)  # işareti kaldırılan sorular (question_key)
 
 
 @dataclass
@@ -258,6 +264,9 @@ def _dataclass_from(cls, data: dict, default):
             value = float(value) if ok else value
         elif isinstance(current, int):
             ok = isinstance(value, int) and not isinstance(value, bool)
+        elif isinstance(current, list) and f.name == "question_list":
+            ok = isinstance(value, list) and all(isinstance(v, dict) and all(isinstance(x, str) for x in v.values())
+                                                 for v in value)
         elif isinstance(current, list):
             ok = isinstance(value, list) and all(isinstance(v, str) for v in value)
         else:

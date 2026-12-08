@@ -25,6 +25,8 @@ def window(app, tmp_path, monkeypatch):
     cfg.thresholds.make_test_plan = True        # sonuç ekranının plan sekmesi de sınanır
     cfg.thresholds.local_rail_max = 0         # eski blok yapısını sınayan testler (yerel ray ayrı testte)
     cfg.thresholds.dnp_without_part_number = False   # sentetik kartlarda part_number yok
+    from pcb_analyzer.question_sheet import template_rows
+    cfg.design_review.question_list = template_rows()   # tasarım kontrolü Excel listesiyle (2026-12-08)
     w = MainWindow(cfg)
     yield w
     w.run_page.unschedule(None)        # başarısız testte açık kalan zamanlama kapanışta onay penceresi açmasın
@@ -873,6 +875,13 @@ def test_review_page_netlist_only_all_questions_by_model(window, app, tmp_path):
     assert review.choose_datasheet_dir(str(ds)) and review.choose_netlist(str(nl))
     _wait_for_tasks(app)
     assert review.doc is None and "Analiz dosyası yok" in review.board_label.text()
+    saved = window.config.design_review.question_list          # Excel listesi yoksa başlatılamaz
+    window.config.design_review.question_list = []
+    review.refresh_models()
+    assert not review.start_button.isEnabled() and "Excel" in review.start_button.toolTip()
+    assert not review.start(client=AllReviewer()) and "Soru listesi yok" in review.status.text()
+    window.config.design_review.question_list = saved
+    review.refresh_models()
     rev = AllReviewer()
     assert review.start(client=rev)
     _wait_for_tasks(app)
@@ -881,6 +890,36 @@ def test_review_page_netlist_only_all_questions_by_model(window, app, tmp_path):
     assert any("varsayılan işaretli" in n for n in res.notes) and "Netlist" in res.source
     assert not any(a.status == "model_bekliyor" for a in res.answers)
     assert res.issues and review.table.rowCount() == len(res.answers) + len(res.issues)
+    assert len(res.answers) == 53 and res.answers[0].criticality == "Orta"     # Excel şablonundaki sorular
+    assert review.table.item(0, 3).text() == "Orta" and "Nasıl doğrulanır" in review.detail.toPlainText()
+    sent = [q for _, call in rev.calls for q in call["questions"]]
+    assert all(q.get("how_to_check") and q.get("criticality") for q in sent)
     review.filter_combo.setCurrentIndex(review.filter_combo.findData("issues"))
     assert review.table.rowCount() == len(res.issues) and "Datasheet:" in review.detail.toPlainText()
     review.filter_combo.setCurrentIndex(0)
+
+
+def test_settings_question_list_from_excel(window, app, tmp_path, monkeypatch):
+    """Kullanıcı kararı (2026-12-08): soru listesi Excel'den, tek kaynak; işaret soru metnine bağlı."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QMessageBox
+    from pcb_analyzer import design_review as dr
+    from pcb_analyzer.question_sheet import question_key
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.Ok)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.Ok)
+    page = window.settings_page
+    path = tmp_path / "sorular.xlsx"
+    assert page.save_question_template(str(path)) and path.exists()
+    assert page.load_question_file(str(path))
+    assert page.review_table.rowCount() == 53 and page.review_table.item(0, 4).text() == "Orta"
+    assert "sorular.xlsx" in page.review_source.text() and page.review_reload.isEnabled()
+    page.review_table.item(2, 0).setCheckState(Qt.Unchecked)
+    assert page.load_question_file(str(path))                        # yeniden yükleme işareti korur
+    assert page.review_table.item(2, 0).checkState() == Qt.Unchecked
+    assert not page.load_question_file(str(tmp_path / "yok.xlsx"))
+    assert page.save()
+    r = window.config.design_review
+    assert len(r.question_list) == 53 and r.question_list_file == str(path)
+    assert r.unchecked_questions == [question_key(r.question_list[2]["question"])]
+    qs = dr.excel_questions(r)
+    assert len(qs) == 52 and qs[2].qid == "Q04"

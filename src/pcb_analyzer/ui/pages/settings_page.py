@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import fields
+from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -412,8 +413,7 @@ class SettingsPage(QWidget):
         return w
 
     def _build_review(self) -> QWidget:
-        """Tasarım kontrolü (7. ekran) ayarları ve soru listesi (kullanıcı kararları 2026-12-07)."""
-        from ...design_review import QUESTIONS
+        """Tasarım kontrolü (7. ekran) ayarları ve Excel'den soru listesi (kullanıcı kararları 2026-12-07/08)."""
         w = QWidget()
         outer = QVBoxLayout(w)
         box = QGroupBox("Kurallar")
@@ -436,46 +436,161 @@ class SettingsPage(QWidget):
         form.addRow("Test noktası seri direnci", self.review_tp_ohm)
         form.addRow("Seri direnç parça numarası", self.review_tp_pn)
         form.addRow("Kritik sinyal desenleri", self.review_critical)
-        qbox = QGroupBox("Sorular (işareti kaldırılan soru sorulmaz; metin çift tıklanıp değiştirilebilir)")
+        qbox = QGroupBox("Soru listesi (Excel; işareti kaldırılan soru sorulmaz)")
         qlay = QVBoxLayout(qbox)
-        self.review_table = QTableWidget(len(QUESTIONS), 3)
-        self.review_table.setHorizontalHeaderLabels(["Kullan", "No", "Soru"])
+        buttons = QHBoxLayout()
+        load = QPushButton("Excel'den yükle…")
+        load.setToolTip("Sütunlar: Kategori, Kontrol sorusu, Kritiklik (Orta / Yüksek / Kritik), Nasıl doğrulanır, "
+                        "İyi örnek, Kötü örnek. Sütun sırası önemli değil, başlık adıyla tanınır.")
+        load.clicked.connect(lambda: self._choose_question_file())
+        self.review_reload = QPushButton("Yeniden yükle")
+        self.review_reload.setToolTip("Aynı Excel dosyasını yeniden okur (işaretler korunur).")
+        self.review_reload.clicked.connect(lambda: self.load_question_file(self._review_file))
+        template = QPushButton("Şablon Excel kaydet…")
+        template.setToolTip("Sütun başlıkları, sorular ve taslak doğrulama yöntemi / örneklerle dolu şablon.")
+        template.clicked.connect(lambda: self._choose_template_file())
+        for b in (load, self.review_reload, template):
+            buttons.addWidget(b)
+        buttons.addStretch(1)
+        qlay.addLayout(buttons)
+        self.review_source = QLabel()
+        self.review_source.setWordWrap(True)
+        qlay.addWidget(self.review_source)
+        self.review_table = QTableWidget(0, 5)
+        self.review_table.setHorizontalHeaderLabels(["Kullan", "No", "Kategori", "Soru", "Kritiklik"])
         self.review_table.verticalHeader().setVisible(False)
         self.review_table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.review_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        self.review_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.review_table.horizontalHeader().setStretchLastSection(True)
+        self.review_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        head = self.review_table.horizontalHeader()
+        for col in (0, 1, 2, 4):
+            head.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        head.setSectionResizeMode(3, QHeaderView.Stretch)
         self.review_table.setMinimumHeight(320)
-        for row, q in enumerate(QUESTIONS):
-            use = QTableWidgetItem()
-            use.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
-            self.review_table.setItem(row, 0, use)
-            qid = QTableWidgetItem(q.qid)
-            qid.setFlags(Qt.ItemIsEnabled)
-            self.review_table.setItem(row, 1, qid)
-            self.review_table.setItem(row, 2, QTableWidgetItem(q.text))
         qlay.addWidget(self.review_table)
-        reset = QPushButton("Soru metinlerini varsayılana döndür")
-        reset.clicked.connect(lambda: self._reset_review_texts())
-        qlay.addWidget(reset, 0, Qt.AlignLeft)
-        cbox = QGroupBox("Ek sorular (her satıra bir soru; seçili model diğer sorularla birlikte blok blok cevaplar)")
-        clay = QVBoxLayout(cbox)
-        self.review_custom = QPlainTextEdit()
-        self.review_custom.setFixedHeight(90)
-        clay.addWidget(self.review_custom)
+        check = QHBoxLayout()
+        all_on = QPushButton("Tümünü işaretle")
+        all_on.clicked.connect(lambda: self._check_all_questions(True))
+        all_off = QPushButton("İşaretleri kaldır")
+        all_off.clicked.connect(lambda: self._check_all_questions(False))
+        check.addWidget(all_on)
+        check.addWidget(all_off)
+        check.addStretch(1)
+        qlay.addLayout(check)
         outer.addWidget(box)
         outer.addWidget(qbox)
-        outer.addWidget(cbox)
         outer.addStretch(1)
+        self._review_questions: list[dict] = []
+        self._review_file = ""
+        self._review_loaded_at = ""
         return w
 
-    def _reset_review_texts(self) -> None:
-        from ...design_review import QUESTIONS
-        for row, q in enumerate(QUESTIONS):
-            self.review_table.item(row, 2).setText(q.text)
+    def _question_states(self) -> dict[str, bool]:
+        from ...question_sheet import question_key
+        out = {}
+        for row in range(self.review_table.rowCount()):
+            item = self.review_table.item(row, 0)
+            out[item.data(Qt.UserRole)] = item.checkState() == Qt.Checked
+        return out if out or not self._review_questions else {
+            question_key(q["question"]): True for q in self._review_questions}
+
+    def _fill_question_table(self, unchecked: set[str]) -> None:
+        from ...question_sheet import question_key
+        qs = self._review_questions
+        width = max(2, len(str(len(qs))))
+        self.review_table.setRowCount(len(qs))
+        for row, q in enumerate(qs):
+            use = QTableWidgetItem()
+            use.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
+            key = question_key(q.get("question", ""))
+            use.setData(Qt.UserRole, key)
+            use.setCheckState(Qt.Unchecked if key in unchecked else Qt.Checked)
+            self.review_table.setItem(row, 0, use)
+            tip = "\n\n".join(x for x in (
+                f"Nasıl doğrulanır: {q['how_to_check']}" if q.get("how_to_check") else "",
+                f"İyi örnek: {q['good_example']}" if q.get("good_example") else "",
+                f"Kötü örnek: {q['bad_example']}" if q.get("bad_example") else "") if x)
+            for col, text in enumerate((f"Q{row + 1:0{width}d}", q.get("category", ""), q.get("question", ""),
+                                        q.get("criticality", "")), start=1):
+                item = QTableWidgetItem(text)
+                item.setToolTip(tip or text)
+                self.review_table.setItem(row, col, item)
+        if not qs:
+            self.review_source.setText("Soru listesi yüklenmedi. Tasarım kontrolü için 'Excel'den yükle…' ile listeyi "
+                                       "yükleyin; 'Şablon Excel kaydet…' doldurulmuş bir şablon verir.")
+        else:
+            name = Path(self._review_file).name if self._review_file else "?"
+            self.review_source.setText(f"{name} · {len(qs)} soru · yüklendi: {self._review_loaded_at or '?'}"
+                                       " · Değişiklik Excel'den yapılır, sonra 'Yeniden yükle'. "
+                                       "Ayarlar 'Kaydet' ile saklanır.")
+        self.review_reload.setEnabled(bool(self._review_file))
+
+    def _check_all_questions(self, on: bool) -> None:
+        for row in range(self.review_table.rowCount()):
+            self.review_table.item(row, 0).setCheckState(Qt.Checked if on else Qt.Unchecked)
+
+    def _choose_question_file(self) -> None:
+        start = str(Path(self._review_file).parent) if self._review_file else str(Path.home())
+        path, _ = QFileDialog.getOpenFileName(self, "Soru listesi (Excel)", start, "Excel (*.xlsx);;Tüm dosyalar (*)")
+        if path:
+            self.load_question_file(path)
+
+    def _choose_template_file(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Şablon Excel kaydet", str(Path.home() / "tasarim_kontrol_sorulari.xlsx"),
+                                              "Excel (*.xlsx)")
+        if path:
+            self.save_question_template(path)
+
+    def save_question_template(self, path) -> bool:
+        from ...question_sheet import write_template
+        try:
+            write_template(path)
+        except OSError as exc:
+            QMessageBox.warning(self, "Şablon kaydedilemedi", f"{path}: {exc}")
+            return False
+        QMessageBox.information(self, "Şablon kaydedildi", f"{path}\n\nDoldurup 'Excel'den yükle…' ile yükleyin. "
+                                "Doğrulama yöntemi ve örnekler taslaktır; kendi kurallarınıza göre düzeltin.")
+        return True
+
+    def load_question_file(self, path, quiet: bool = False) -> bool:
+        """Excel'deki soru listesini okur; mevcut işaretler soru metniyle korunur, yeni sorular işaretli gelir."""
+        from datetime import datetime
+        from ...question_sheet import QuestionSheetError, compare_lists, read_question_sheet
+        if not path:
+            return False
+        try:
+            res = read_question_sheet(path)
+        except QuestionSheetError as exc:
+            if not quiet:
+                QMessageBox.warning(self, "Soru listesi yüklenemedi", str(exc))
+            return False
+        except Exception as exc:  # noqa: BLE001 - bozuk dosya kullanıcıya gösterilir, uygulama çökmez
+            if not quiet:
+                QMessageBox.warning(self, "Soru listesi yüklenemedi", f"{Path(path).name}: {exc}")
+            return False
+        states = self._question_states()
+        unchecked = {k for k, on in states.items() if not on}
+        added, removed = compare_lists(self._review_questions, res.questions) if self._review_questions else ([], [])
+        self._review_questions = res.questions
+        self._review_file = str(path)
+        self._review_loaded_at = datetime.now().strftime("%d.%m.%Y %H:%M")
+        self._fill_question_table(unchecked)
+        if not quiet:
+            lines = [f"{len(res.questions)} soru yüklendi ({Path(path).name}"
+                     + (f", sayfa '{res.sheet}'" if res.sheet else "") + ")."]
+            if added:
+                lines.append(f"Yeni ya da metni değişen ({len(added)}): " + "; ".join(x[:70] for x in added[:10])
+                             + (" …" if len(added) > 10 else ""))
+            if removed:
+                lines.append(f"Listeden çıkan ({len(removed)}): " + "; ".join(x[:70] for x in removed[:10])
+                             + (" …" if len(removed) > 10 else ""))
+            if res.warnings:
+                lines.append("Uyarılar:\n- " + "\n- ".join(res.warnings[:25])
+                             + (f"\n… ve {len(res.warnings) - 25} uyarı daha" if len(res.warnings) > 25 else ""))
+            lines.append("Saklamak için ayarları kaydedin.")
+            QMessageBox.information(self, "Soru listesi", "\n\n".join(lines))
+        return True
 
     def _load_review(self) -> None:
-        from ...design_review import QUESTIONS
         r = self.config.design_review
         self.review_prefixes.setText(", ".join(r.refdes_prefixes))
         self.review_digits.setValue(r.block_number_digits)
@@ -484,20 +599,13 @@ class SettingsPage(QWidget):
         self.review_tp_ohm.setValue(r.tp_series_ohm)
         self.review_tp_pn.setText(r.tp_series_part_number)
         self.review_critical.setPlainText("\n".join(r.critical_signals))
-        disabled = {x.upper() for x in r.disabled_questions}
-        texts = {}
-        for line in r.question_texts:
-            key, sep, text = line.partition("=")
-            if sep:
-                texts[key.strip().upper()] = text.strip()
-        for row, q in enumerate(QUESTIONS):
-            self.review_table.item(row, 0).setCheckState(Qt.Unchecked if q.qid in disabled else Qt.Checked)
-            self.review_table.item(row, 2).setText(texts.get(q.qid, q.text))
-        self.review_custom.setPlainText("\n".join(r.custom_questions))
+        self._review_questions = [dict(q) for q in r.question_list]
+        self._review_file = r.question_list_file
+        self._review_loaded_at = r.question_list_loaded_at
+        self._fill_question_table(set(r.unchecked_questions))
 
     def _store_review(self, cfg: AppConfig) -> None:
         import re
-        from ...design_review import QUESTIONS
         r = cfg.design_review
         r.refdes_prefixes = [x.strip().upper() for x in re.split(r"[,;\s]+", self.review_prefixes.text()) if x.strip()]
         r.block_number_digits = self.review_digits.value()
@@ -506,14 +614,10 @@ class SettingsPage(QWidget):
         r.tp_series_ohm = self.review_tp_ohm.value()
         r.tp_series_part_number = self.review_tp_pn.text().strip()
         r.critical_signals = [ln.strip() for ln in self.review_critical.toPlainText().splitlines() if ln.strip()]
-        r.disabled_questions, r.question_texts = [], []
-        for row, q in enumerate(QUESTIONS):
-            if self.review_table.item(row, 0).checkState() != Qt.Checked:
-                r.disabled_questions.append(q.qid)
-            text = " ".join(self.review_table.item(row, 2).text().split())
-            if text and text != q.text:
-                r.question_texts.append(f"{q.qid}={text}")
-        r.custom_questions = [ln.strip() for ln in self.review_custom.toPlainText().splitlines() if ln.strip()]
+        r.question_list = [dict(q) for q in self._review_questions]
+        r.question_list_file = self._review_file
+        r.question_list_loaded_at = self._review_loaded_at
+        r.unchecked_questions = sorted(k for k, on in self._question_states().items() if not on)
 
     def _update_weight_sum(self) -> None:
         total = sum(box.value() for box in self.weight_boxes.values())
