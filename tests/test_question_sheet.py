@@ -15,6 +15,27 @@ def test_template_round_trip(tmp_path):
     assert {q["criticality"] for q in res.questions} == {"Orta", "Yüksek", "Kritik"}
     assert all(q["how_to_check"] and q["good_example"] and q["bad_example"] for q in res.questions)
     assert res.questions[46]["question"].startswith("Test point kullanılan hatlarda")
+    assert {q["brs"] for q in res.questions} == {"Hayır"}
+
+
+def test_brs_column_yes_no_and_empty_is_no(tmp_path):
+    """Kullanıcı kararı (2026-12-09): "BRS Bağımlı Kurallar" sütunu Evet / Hayır; boş hücre Hayır."""
+    openpyxl = pytest.importorskip("openpyxl")
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Kategori", "Kontrol sorusu", "Kritiklik", "Nasıl doğrulanır", "BRS Bağımlı Kurallar"])
+    ws.append(["Güç", "Giriş gerilimi BRS'ye uygun mu?", "Kritik", "bak", "EVET"])
+    ws.append(["Güç", "Sigorta var mı?", "Orta", "bak", "hayır"])
+    ws.append(["Güç", "Dekuplaj var mı?", "Orta", "bak", None])
+    ws.append(["Güç", "Pull-up var mı?", "Orta", "bak", "belki"])
+    path = tmp_path / "brs.xlsx"
+    wb.save(path)
+    res = qs.read_question_sheet(path)
+    assert [q["brs"] for q in res.questions] == ["Evet", "Hayır", "Hayır", "Hayır"]
+    assert "Satır 5: BRS bağımlı kurallar 'belki' tanınmadı" in "\n".join(res.warnings)
+    assert not any("BRS" in w for w in res.warnings if "Bulunamayan" in w)
+    qsn = dr.review_questions(DesignReviewSettings(question_list=res.questions))
+    assert [q.brs for q in qsn] == [True, False, False, False]
 
 
 def test_excel_made_sheet_shared_strings_reordered_columns_and_warnings(tmp_path):

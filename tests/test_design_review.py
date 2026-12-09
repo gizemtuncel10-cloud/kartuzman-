@@ -380,3 +380,22 @@ def test_all_model_review_lists_analysis_discrepancies(analysed):
     built, _ = dr.board_document(board, AppConfig())
     res2 = dr.run_all_model_review(built, DesignReviewSettings(), board, client=AllReviewer(), budget_tokens=60_000)
     assert all(i.source == "model" for i in res2.issues)      # netlist'ten kurulan belgede analiz yok
+
+
+def test_brs_dependent_questions_are_not_sent_without_brs(analysed):
+    """Kullanıcı kararı (2026-12-09): "BRS Bağımlı Kurallar" Evet olan sorular BRS dosyasıyla değerlendirilecek;
+    BRS yüklenmeden modele sorulmaz, "Değerlendirilemedi" olur."""
+    from pcb_analyzer.question_sheet import template_rows
+    doc, board, _ = analysed
+    rows = template_rows()[:6]
+    rows[1] = {**rows[1], "brs": "Evet"}
+    s = DesignReviewSettings(question_list=rows)
+    rev = AllReviewer()
+    res = dr.run_all_model_review(doc, s, board, client=rev, budget_tokens=60_000)
+    sent = {q["id"] for _, task in rev.calls for q in task["questions"]}
+    assert "Q02" not in sent and {"Q01", "Q03"} <= sent
+    q2 = next(a for a in res.answers if a.qid == "Q02")
+    assert q2.brs and q2.status == dr.UNKNOWN and q2.summary == dr.BRS_MISSING
+    assert any("BRS" in n for n in res.notes)
+    row = next(r for r in dr.rows(res) if r["qid"] == "Q02")
+    assert row["brs"] == "Evet" and "BRS'ye bağımlı" in dr.markdown(res)

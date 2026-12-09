@@ -441,7 +441,7 @@ class SettingsPage(QWidget):
         buttons = QHBoxLayout()
         load = QPushButton("Excel'den yükle…")
         load.setToolTip("Sütunlar: Kategori, Kontrol sorusu, Kritiklik (Orta / Yüksek / Kritik), Nasıl doğrulanır, "
-                        "İyi örnek, Kötü örnek. Sütun sırası önemli değil, başlık adıyla tanınır.")
+                        "İyi örnek, Kötü örnek, BRS Bağımlı Kurallar (Evet / Hayır; boş = Hayır). Sütun sırası önemli değil, başlık adıyla tanınır.")
         load.clicked.connect(lambda: self._choose_question_file())
         self.review_reload = QPushButton("Yeniden yükle")
         self.review_reload.setToolTip("Aynı Excel dosyasını yeniden okur (işaretler korunur).")
@@ -456,13 +456,13 @@ class SettingsPage(QWidget):
         self.review_source = QLabel()
         self.review_source.setWordWrap(True)
         qlay.addWidget(self.review_source)
-        self.review_table = QTableWidget(0, 5)
-        self.review_table.setHorizontalHeaderLabels(["Kullan", "No", "Kategori", "Soru", "Kritiklik"])
+        self.review_table = QTableWidget(0, 6)
+        self.review_table.setHorizontalHeaderLabels(["Kullan", "No", "Kategori", "Soru", "Kritiklik", "BRS"])
         self.review_table.verticalHeader().setVisible(False)
         self.review_table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.review_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         head = self.review_table.horizontalHeader()
-        for col in (0, 1, 2, 4):
+        for col in (0, 1, 2, 4, 5):
             head.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         head.setSectionResizeMode(3, QHeaderView.Stretch)
         self.review_table.setMinimumHeight(320)
@@ -510,7 +510,7 @@ class SettingsPage(QWidget):
                 f"İyi örnek: {q['good_example']}" if q.get("good_example") else "",
                 f"Kötü örnek: {q['bad_example']}" if q.get("bad_example") else "") if x)
             for col, text in enumerate((f"Q{row + 1:0{width}d}", q.get("category", ""), q.get("question", ""),
-                                        q.get("criticality", "")), start=1):
+                                        q.get("criticality", ""), q.get("brs") or "Hayır"), start=1):
                 item = QTableWidgetItem(text)
                 item.setToolTip(tip or text)
                 self.review_table.setItem(row, col, item)

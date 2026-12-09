@@ -1,7 +1,7 @@
 """Tasarım kontrolü soru listesi Excel'den (kullanıcı kararları, 2026-12-08).
 
 Excel tek kaynaktır: sütunlar kategori, kontrol sorusu, kritiklik (Orta / Yüksek / Kritik), nasıl doğrulanır,
-iyi örnek, kötü örnek. "No" sütunu yoktur; numara satır sırasından (Q01…) verilir, soru ayarlarda metniyle
+iyi örnek, kötü örnek, BRS bağımlı kurallar (Evet / Hayır; boş = Hayır, kullanıcı kararı 2026-12-09). "No" sütunu yoktur; numara satır sırasından (Q01…) verilir, soru ayarlarda metniyle
 (``question_key``) tanınır. Kritiklik şimdilik yalnız bilgidir (modele ve rapora gider, sonucu etkilemez).
 
 .xlsx ek kütüphane olmadan okunur (zip + XML). Şablon ``write_template`` ile yazılır.
@@ -16,9 +16,13 @@ from xml.etree import ElementTree as ET
 
 from .text import fold
 
-FIELDS = ("category", "question", "criticality", "how_to_check", "good_example", "bad_example")
+FIELDS = ("category", "question", "criticality", "how_to_check", "good_example", "bad_example", "brs")
 HEADERS = {"category": "Kategori", "question": "Kontrol sorusu", "criticality": "Kritiklik",
-           "how_to_check": "Nasıl doğrulanır", "good_example": "İyi örnek", "bad_example": "Kötü örnek"}
+           "how_to_check": "Nasıl doğrulanır", "good_example": "İyi örnek", "bad_example": "Kötü örnek",
+           "brs": "BRS Bağımlı Kurallar"}
+YES, NO = "Evet", "Hayır"
+_YES = {"evet", "e", "yes", "y", "x", "1", "dogru", "true", "var"}
+_NO = {"hayir", "h", "no", "n", "0", "yanlis", "false", "yok", "-"}
 CRITICALITY = {"orta": "Orta", "yuksek": "Yüksek", "kritik": "Kritik"}
 _NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
        "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
@@ -45,6 +49,8 @@ def _header_field(text: str) -> str | None:
     t = " ".join(re.sub(r"[^0-9a-z]+", " ", fold(str(text or ""))).split())
     if not t:
         return None
+    if "brs" in t.split() or t.startswith("brs"):
+        return "brs"
     if "kotu" in t or "bad" in t or "yanlis" in t:
         return "bad_example"
     if "iyi" in t or "good" in t or "dogru ornek" in t:
@@ -57,6 +63,16 @@ def _header_field(text: str) -> str | None:
         return "question"
     if "kategori" in t or "category" in t or "grup" in t or "group" in t:
         return "category"
+    return None
+
+
+def brs_value(text: str) -> str | None:
+    """'BRS Bağımlı Kurallar' hücresi: Evet / Hayır; boş hücre Hayır. Tanınmayan değerde ``None``."""
+    t = " ".join(re.sub(r"[^0-9a-z-]+", " ", fold(str(text or ""))).split())
+    if not t or t in _NO:
+        return NO
+    if t in _YES:
+        return YES
     return None
 
 
@@ -148,7 +164,7 @@ def read_question_sheet(path) -> SheetResult:
                                  + ", ".join(HEADERS.values()) + ".")
     head, cols = found
     res = SheetResult(sheet=sheet)
-    missing = [HEADERS[f] for f in FIELDS if f not in cols]
+    missing = [HEADERS[f] for f in FIELDS if f not in cols and f != "brs"]
     if missing:
         res.warnings.append("Bulunamayan sütunlar: " + ", ".join(missing) + " (boş kabul edildi).")
     seen: dict[str, int] = {}
@@ -184,11 +200,17 @@ def read_question_sheet(path) -> SheetResult:
                                 "boş bırakıldı.")
         elif not crit_raw:
             res.warnings.append(f"Satır {line}: kritiklik boş.")
+        brs_raw = cell.get("brs", "")
+        brs = brs_value(brs_raw)
+        if brs is None:
+            res.warnings.append(f"Satır {line}: BRS bağımlı kurallar '{brs_raw}' tanınmadı (Evet veya Hayır olmalı), "
+                                "Hayır sayıldı.")
+            brs = NO
         if not cell.get("how_to_check"):
             res.warnings.append(f"Satır {line}: 'Nasıl doğrulanır' boş; model kendi yöntemini kullanır.")
         res.questions.append({"category": category, "question": q, "criticality": crit,
                               "how_to_check": cell.get("how_to_check", ""), "good_example": cell.get("good_example", ""),
-                              "bad_example": cell.get("bad_example", "")})
+                              "bad_example": cell.get("bad_example", ""), "brs": brs})
     if not res.questions:
         raise QuestionSheetError(f"{path.name}: hiç soru okunamadı.")
     return res
@@ -528,11 +550,11 @@ TEMPLATE: list[tuple[str, str, str, str, str, str]] = [
 
 
 def template_rows() -> list[dict]:
-    return [dict(zip(FIELDS, row)) for row in TEMPLATE]
+    return [dict(zip(FIELDS, row + (NO,))) for row in TEMPLATE]
 
 
 def write_template(path) -> Path:
     """Şablon .xlsx (kullanıcı listesi + taslak doğrulama yöntemi ve örnekler)."""
     from .pipeline.test_plan import write_xlsx
     return write_xlsx(template_rows(), Path(path), sheet_name="Sorular",
-                      columns=[(f, HEADERS[f]) for f in FIELDS], widths=[22, 60, 11, 80, 45, 45], wrap=True)
+                      columns=[(f, HEADERS[f]) for f in FIELDS], widths=[22, 60, 11, 80, 45, 45, 14], wrap=True)

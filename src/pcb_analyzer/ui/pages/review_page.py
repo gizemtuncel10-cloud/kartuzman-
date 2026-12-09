@@ -24,8 +24,8 @@ from .. import theme
 from ..widgets import PageHeader
 from ..workers import BackgroundTask
 
-COLUMNS = ["No", "Grup", "Soru", "Kritiklik", "Sonuç", "Kaynak", "Bulgu", "Özet"]
-RESULT_COL = 4
+COLUMNS = ["No", "Grup", "Soru", "Kritiklik", "BRS", "Sonuç", "Kaynak", "Bulgu", "Özet"]
+RESULT_COL = 5
 NO_QUESTIONS = ("Soru listesi yok: Ayarlar → Tasarım kontrolü → 'Excel'den yükle…' ile soru listesini yükleyin "
                 "(şablon aynı yerden kaydedilebilir).")
 STATUS_COLORS = {dr.OK: "success", dr.BAD: "danger", dr.PARTIAL: "warning", dr.UNKNOWN: "faint", dr.PENDING: "accent_text"}
@@ -133,7 +133,7 @@ class ReviewPage(QWidget):
         self.table.setWordWrap(False)
         self.table.setTextElideMode(Qt.ElideRight)
         header = self.table.horizontalHeader()
-        for i, w in enumerate((48, 130, 420, 70, 130, 90, 60)):
+        for i, w in enumerate((48, 130, 420, 70, 50, 130, 90, 60)):
             header.setSectionResizeMode(i, QHeaderView.Interactive)
             self.table.setColumnWidth(i, w)
         header.setStretchLastSection(True)
@@ -483,11 +483,11 @@ class ReviewPage(QWidget):
         self.table.setRowCount(len(self._shown))
         for row, a in enumerate(self._shown):
             if isinstance(a, dr.Issue):
-                values = [a.iid, dr.ISSUE_GROUP, a.kind, "", f"Önem: {dr.SEVERITY_LABELS.get(a.severity, a.severity)}",
+                values = [a.iid, dr.ISSUE_GROUP, a.kind, "", "", f"Önem: {dr.SEVERITY_LABELS.get(a.severity, a.severity)}",
                           "Model" if a.source == "model" else "Analiz", str(len(a.refs)), a.text]
                 color = SEVERITY_COLORS.get(a.severity, "text")
             else:
-                values = [a.qid, a.group, a.question, a.criticality, dr.STATUS_LABELS.get(a.status, a.status),
+                values = [a.qid, a.group, a.question, a.criticality, "Evet" if a.brs else "Hayır", dr.STATUS_LABELS.get(a.status, a.status),
                           dr.SOURCE_LABELS.get(a.method, a.method), str(len(a.findings)), a.summary]
                 color = STATUS_COLORS.get(a.status, "text")
             for col, text in enumerate(values):
@@ -527,7 +527,8 @@ class ReviewPage(QWidget):
         parts = [f"<p><b>{html.escape(a.qid)}. {html.escape(a.question)}</b></p>",
                  f"<p>Sonuç: <b style='color:{color}'>{html.escape(dr.STATUS_LABELS.get(a.status, a.status))}</b> "
                  f"· {html.escape(dr.SOURCE_LABELS.get(a.method, a.method))}"
-                 + (f" · Kritiklik: <b>{html.escape(a.criticality)}</b>" if a.criticality else "") + "</p>"]
+                 + (f" · Kritiklik: <b>{html.escape(a.criticality)}</b>" if a.criticality else "")
+                 + (" · BRS'ye bağımlı" if a.brs else "") + "</p>"]
         if a.summary:
             parts.append(f"<p>{html.escape(a.summary)}</p>")
         for note in a.model_notes:

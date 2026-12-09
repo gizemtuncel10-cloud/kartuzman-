@@ -51,6 +51,7 @@ class Question:
     how_to_check: str = ""
     good_example: str = ""
     bad_example: str = ""
+    brs: bool = False    # "BRS Bağımlı Kurallar" Evet: BRS dosyasıyla değerlendirilir (2026-12-09)
 
 
 QUESTIONS: list[Question] = [
@@ -140,7 +141,8 @@ def excel_questions(settings) -> list[Question]:
             continue
         out.append(Question(f"Q{i:0{width}d}", (row.get("category") or "").strip() or "Diğer", text, "model",
                             row.get("criticality") or "", row.get("how_to_check") or "",
-                            row.get("good_example") or "", row.get("bad_example") or ""))
+                            row.get("good_example") or "", row.get("bad_example") or "",
+                            (row.get("brs") or "") == "Evet"))
     return out
 
 
@@ -174,6 +176,7 @@ class Answer:
     evidence: list[dict] = field(default_factory=list)       # modele giden kanıt (dosyaya sayısı yazılır)
     criticality: str = ""                                    # Excel listesinden (yalnız bilgi)
     how_to_check: str = ""
+    brs: bool = False                                        # BRS'ye bağımlı soru
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -2714,6 +2717,9 @@ def _merge_all(parts: list[tuple[str, dict]]) -> tuple[str, bool]:
     return _merge_status(statuses), False
 
 
+BRS_MISSING = "BRS'ye bağımlı soru: BRS dosyası yüklenmediği için değerlendirilmedi."
+
+
 def run_all_model_review(doc: dict, settings, board=None, client=None, budget_tokens: int = 40_000,
                          chars_per_token: float = 3.0, max_rounds: int = 3, max_output_tokens: int = 8192,
                          progress=None, cancelled=None, source: str = "", model_name: str | None = None,
@@ -2723,7 +2729,13 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
     view = BoardView(doc, board, settings)
     questions = review_questions(settings)
     answers = [Answer(q.qid, q.group, q.text, "model", status=PENDING, source="model", criticality=q.criticality,
-                      how_to_check=q.how_to_check) for q in questions]
+                      how_to_check=q.how_to_check, brs=q.brs) for q in questions]
+    # BRS'ye bağımlı sorular BRS dosyasıyla değerlendirilecek (kullanıcı kararı, 2026-12-09; BRS biçimi henüz
+    # belli değil): şimdilik modele sorulmaz.
+    for a in answers:
+        if a.brs:
+            a.status, a.summary = UNKNOWN, BRS_MISSING
+    questions = [q for q in questions if not q.brs]
     result = ReviewResult(answers, (doc.get("meta") or {}).get("board_name") or "", source, model_name,
                           list(notes or []))
     result.notes.append("Yöntem: tüm sorular modelle (kod değerlendirmesi yok; kod yalnız netlist ve datasheet "
@@ -2735,6 +2747,9 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
     if added:
         result.notes.append(f"Datasheet klasöründen {len(added)} parçaya datasheet eklendi: {', '.join(added[:20])}"
                             + (" …" if len(added) > 20 else ""))
+    if any(a.brs for a in answers):
+        result.notes.append(f"{sum(a.brs for a in answers)} BRS'ye bağımlı soru modele sorulmadı (BRS dosyası "
+                            "yüklenmedi).")
     if client is None:
         mark_unanswered(answers, "Model seçilmediği için değerlendirilmedi.")
         return result
@@ -2795,10 +2810,11 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
 # Dosyalar
 # --------------------------------------------------------------------------------------------------------------
 
-COLUMNS = [("qid", "No"), ("group", "Grup"), ("question", "Soru"), ("criticality", "Kritiklik"), ("status", "Sonuç"),
+COLUMNS = [("qid", "No"), ("group", "Grup"), ("question", "Soru"), ("criticality", "Kritiklik"), ("brs", "BRS"),
+           ("status", "Sonuç"),
            ("source", "Kaynak"), ("summary", "Özet"), ("findings", "Bulgular"), ("refs", "İlgili parçalar"),
            ("model_notes", "Model gerekçesi"), ("how_to_check", "Nasıl doğrulanır")]
-WIDTHS = [6, 18, 60, 10, 16, 12, 50, 80, 30, 60, 60]
+WIDTHS = [6, 18, 60, 10, 7, 16, 12, 50, 80, 30, 60, 60]
 
 
 def rows(result: ReviewResult) -> list[dict]:
@@ -2810,6 +2826,7 @@ def rows(result: ReviewResult) -> list[dict]:
                 if r not in refs:
                     refs.append(r)
         out.append({"qid": a.qid, "group": a.group, "question": a.question, "criticality": a.criticality,
+                    "brs": "Evet" if a.brs else "Hayır",
                     "how_to_check": a.how_to_check, "status": STATUS_LABELS.get(a.status, a.status), "source": SOURCE_LABELS.get(a.source, a.source),
                     "summary": a.summary,
                     "findings": "\n".join(("[model] " if f.source == "model" else "") + (f"{f.block_id}: " if f.block_id else "") + f.text
@@ -2839,7 +2856,7 @@ def markdown(result: ReviewResult) -> str:
         if a.group != group:
             group = a.group
             lines += ["", f"## {group}"]
-        crit = f" · Kritiklik: {a.criticality}" if a.criticality else ""
+        crit = (f" · Kritiklik: {a.criticality}" if a.criticality else "") + (" · BRS'ye bağımlı" if a.brs else "")
         lines += ["", f"### {a.qid}. {a.question}", "",
                   f"**Sonuç: {STATUS_LABELS.get(a.status, a.status)}** ({SOURCE_LABELS.get(a.source, a.source)}){crit}", ""]
         if a.how_to_check:
