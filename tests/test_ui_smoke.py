@@ -890,13 +890,19 @@ def test_review_page_netlist_only_all_questions_by_model(window, app, tmp_path):
     assert any("varsayılan işaretli" in n for n in res.notes) and "Netlist" in res.source
     assert not any(a.status == "model_bekliyor" for a in res.answers)
     assert res.issues and review.table.rowCount() == len(res.answers) + len(res.issues)
-    assert len(res.answers) == 53 and res.answers[0].criticality == "Orta"     # Excel şablonundaki sorular
-    assert review.table.item(0, 3).text() == "Orta" and "Nasıl doğrulanır" in review.detail.toPlainText()
+    assert len(res.answers) == 53 and res.answers[0].criticality == "Tavsiye/Orta"     # Excel şablonundaki sorular
+    assert review.table.item(0, 3).text() == "Tavsiye/Orta" and "Nasıl doğrulanır" in review.detail.toPlainText()
     sent = [q for _, call in rev.calls for q in call["questions"]]
     assert all(q.get("how_to_check") and q.get("criticality") for q in sent)
     review.filter_combo.setCurrentIndex(review.filter_combo.findData("issues"))
     assert review.table.rowCount() == len(res.issues) and "Datasheet:" in review.detail.toPlainText()
     review.filter_combo.setCurrentIndex(0)
+    classes = res.classified()
+    if classes:                                                   # kritikliğe göre süzgeç (2026-12-09)
+        label, items = classes[0]
+        review.filter_combo.setCurrentIndex(review.filter_combo.findData("class:" + label))
+        assert review.table.rowCount() == len(items) and "Kritikliğe göre" in review.counts_label.text()
+        review.filter_combo.setCurrentIndex(0)
 
 
 def test_settings_question_list_from_excel(window, app, tmp_path, monkeypatch):
@@ -911,7 +917,7 @@ def test_settings_question_list_from_excel(window, app, tmp_path, monkeypatch):
     path = tmp_path / "sorular.xlsx"
     assert page.save_question_template(str(path)) and path.exists()
     assert page.load_question_file(str(path))
-    assert page.review_table.rowCount() == 53 and page.review_table.item(0, 4).text() == "Orta"
+    assert page.review_table.rowCount() == 53 and page.review_table.item(0, 4).text() == "Tavsiye/Orta"
     assert "sorular.xlsx" in page.review_source.text() and page.review_reload.isEnabled()
     page.review_table.item(2, 0).setCheckState(Qt.Unchecked)
     assert page.load_question_file(str(path))                        # yeniden yükleme işareti korur

@@ -12,7 +12,7 @@ def test_template_round_trip(tmp_path):
     path = qs.write_template(tmp_path / "sablon.xlsx")
     res = qs.read_question_sheet(path)
     assert len(res.questions) == len(qs.TEMPLATE) == 53 and not res.warnings
-    assert {q["criticality"] for q in res.questions} == {"Orta", "Yüksek", "Kritik"}
+    assert {q["criticality"] for q in res.questions} == {"Tavsiye/Orta", "Hata/Orta", "Hata/Yüksek", "Hata/Kritik"}
     assert all(q["how_to_check"] and q["good_example"] and q["bad_example"] for q in res.questions)
     assert res.questions[46]["question"].startswith("Test point kullanılan hatlarda")
     assert {q["brs"] for q in res.questions} == {"Hayır"}
@@ -62,7 +62,7 @@ def test_excel_made_sheet_shared_strings_reordered_columns_and_warnings(tmp_path
     assert second["category"] == "Güç" and second["criticality"] == "Yüksek"
     assert third["criticality"] == ""
     text = "\n".join(res.warnings)
-    assert "Satır 5: aynı soru satır 3" in text and "'Düşük' tanınmadı" in text
+    assert "Satır 5: aynı soru satır 3" in text and "'Düşük' tam tanınmadı" in text
     assert "Satır 7: kontrol sorusu boş" in text and "Satır 4: 'Nasıl doğrulanır' boş" in text
 
 
@@ -118,3 +118,26 @@ def test_question_list_saved_in_config(tmp_path):
     data["design_review"]["question_list"] = [{"question": 5}]         # bozuk kayıt: varsayılan (boş) kalır
     path.write_text(json.dumps(data), encoding="utf-8")
     assert load_config(path).design_review.question_list == []
+
+
+def test_criticality_kind_and_level_and_classified_output():
+    """Kullanıcı kararı (2026-12-09): Kritiklik sütununda "Tavsiye/Yüksek", "Hata/Kritik"; uygun olmayan sorular
+    çıktıda bu sınıflara göre gruplanır."""
+    assert qs.parse_criticality("Hata/Kritik") == ("Hata", "Kritik", True)
+    assert qs.parse_criticality("tavsiye - yüksek") == ("Tavsiye", "Yüksek", True)
+    assert qs.parse_criticality("Yüksek / HATA") == ("Hata", "Yüksek", True)
+    assert qs.parse_criticality("Orta") == ("", "Orta", True)
+    assert qs.parse_criticality("Hata/Düşük")[2] is False
+    mk = lambda qid, crit, status: dr.Answer(qid, "G", f"soru {qid}", "model", status=status, source="model",
+                                            criticality=crit)
+    res = dr.ReviewResult([mk("Q1", "Tavsiye/Yüksek", dr.BAD), mk("Q2", "Hata/Kritik", dr.PARTIAL),
+                           mk("Q3", "Hata/Kritik", dr.OK), mk("Q4", "Hata/Yüksek", dr.BAD), mk("Q5", "Orta", dr.BAD),
+                           mk("Q6", "Hata/Kritik", dr.BAD)], "KART")
+    got = [(label, [a.qid for a in items]) for label, items in res.classified()]
+    assert got == [("Hata/Kritik", ["Q2", "Q6"]), ("Hata/Yüksek", ["Q4"]), ("Tavsiye/Yüksek", ["Q1"]),
+                   ("Sınıfsız", ["Q5"])]
+    assert res.to_dict()["classified"]["Hata/Kritik"] == ["Q2", "Q6"]
+    rows = {r["qid"]: r for r in dr.rows(res)}
+    assert rows["Q2"]["finding_class"] == "Hata/Kritik" and rows["Q3"]["finding_class"] == ""
+    md = dr.markdown(res)
+    assert "## Kritikliğe göre uygunsuzluklar" in md and md.index("### Hata/Kritik (2)") < md.index("### Tavsiye/Yüksek (1)")

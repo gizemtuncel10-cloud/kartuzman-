@@ -30,7 +30,8 @@ NO_QUESTIONS = ("Soru listesi yok: Ayarlar → Tasarım kontrolü → 'Excel'den
                 "(şablon aynı yerden kaydedilebilir).")
 STATUS_COLORS = {dr.OK: "success", dr.BAD: "danger", dr.PARTIAL: "warning", dr.UNKNOWN: "faint", dr.PENDING: "accent_text"}
 FILTERS = [("Tümü", None), ("Uygun değil", dr.BAD), ("Kısmen", dr.PARTIAL), ("Değerlendirilemedi", dr.UNKNOWN),
-           ("Uygun", dr.OK), ("Model bekliyor", dr.PENDING), ("Sorular dışı uyumsuzluklar", "issues")]
+           ("Uygun", dr.OK), ("Model bekliyor", dr.PENDING), ("Sorular dışı uyumsuzluklar", "issues")] + [
+    (f"Uygunsuz: {label}", "class:" + label) for label in dr.CLASS_ORDER + [dr.UNCLASSIFIED]]
 SEVERITY_COLORS = {"high": "danger", "medium": "warning", "low": "muted", None: "faint"}
 
 
@@ -472,10 +473,15 @@ class ReviewPage(QWidget):
         self.counts_label.setText("  ·  ".join(
             f"<span style='color:{theme.color(STATUS_COLORS[s])}'><b>{dr.STATUS_LABELS[s]}</b>: {counts.get(s, 0)}</span>"
             for s in (dr.BAD, dr.PARTIAL, dr.UNKNOWN, dr.OK, dr.PENDING) if s != dr.PENDING or counts.get(s))
-            + (f"  ·  <b>Sorular dışı uyumsuzluk</b>: {len(self.result.issues)}" if self.result.issues else ""))
+            + (f"  ·  <b>Sorular dışı uyumsuzluk</b>: {len(self.result.issues)}" if self.result.issues else "")
+            + ("<br>Kritikliğe göre: " + "  ·  ".join(f"<b>{html.escape(label)}</b>: {len(items)}"
+                                                    for label, items in self.result.classified())
+               if self.result.classified() else ""))
         wanted = self.filter_combo.currentData()
         if wanted == "issues":
             self._shown = list(self.result.issues)
+        elif isinstance(wanted, str) and wanted.startswith("class:"):
+            self._shown = dict(self.result.classified()).get(wanted[6:], [])
         else:
             self._shown = [a for a in self.result.answers if wanted is None or a.status == wanted]
             if wanted is None:

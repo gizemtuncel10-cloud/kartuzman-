@@ -440,7 +440,8 @@ class SettingsPage(QWidget):
         qlay = QVBoxLayout(qbox)
         buttons = QHBoxLayout()
         load = QPushButton("Excel'den yükle…")
-        load.setToolTip("Sütunlar: Kategori, Kontrol sorusu, Kritiklik (Orta / Yüksek / Kritik), Nasıl doğrulanır, "
+        load.setToolTip("Sütunlar: Kategori, Kontrol sorusu, Kritiklik (Hata/Kritik, Tavsiye/Yüksek gibi: Hata veya Tavsiye + "
+                        "Orta / Yüksek / Kritik), Nasıl doğrulanır, "
                         "İyi örnek, Kötü örnek, BRS Bağımlı Kurallar (Evet / Hayır; boş = Hayır). Sütun sırası önemli değil, başlık adıyla tanınır.")
         load.clicked.connect(lambda: self._choose_question_file())
         self.review_reload = QPushButton("Yeniden yükle")

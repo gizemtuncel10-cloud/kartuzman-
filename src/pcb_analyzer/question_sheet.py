@@ -1,8 +1,10 @@
 """Tasarım kontrolü soru listesi Excel'den (kullanıcı kararları, 2026-12-08).
 
-Excel tek kaynaktır: sütunlar kategori, kontrol sorusu, kritiklik (Orta / Yüksek / Kritik), nasıl doğrulanır,
+Excel tek kaynaktır: sütunlar kategori, kontrol sorusu, kritiklik ("Hata/Kritik", "Tavsiye/Yüksek" gibi: tür Hata ya
+da Tavsiye, düzey Orta / Yüksek / Kritik; kullanıcı kararı 2026-12-09), nasıl doğrulanır,
 iyi örnek, kötü örnek, BRS bağımlı kurallar (Evet / Hayır; boş = Hayır, kullanıcı kararı 2026-12-09). "No" sütunu yoktur; numara satır sırasından (Q01…) verilir, soru ayarlarda metniyle
-(``question_key``) tanınır. Kritiklik şimdilik yalnız bilgidir (modele ve rapora gider, sonucu etkilemez).
+(``question_key``) tanınır. Kritiklik sonucu (uygun / uygun değil) değiştirmez; uygun olmayan sorular çıktıda
+kritikliğe göre gruplanır (Hata/Kritik, Hata/Yüksek …).
 
 .xlsx ek kütüphane olmadan okunur (zip + XML). Şablon ``write_template`` ile yazılır.
 """
@@ -24,6 +26,27 @@ YES, NO = "Evet", "Hayır"
 _YES = {"evet", "e", "yes", "y", "x", "1", "dogru", "true", "var"}
 _NO = {"hayir", "h", "no", "n", "0", "yanlis", "false", "yok", "-"}
 CRITICALITY = {"orta": "Orta", "yuksek": "Yüksek", "kritik": "Kritik"}
+KINDS = {"hata": "Hata", "tavsiye": "Tavsiye"}
+LEVELS = ("Kritik", "Yüksek", "Orta")
+
+
+def parse_criticality(text: str) -> tuple[str, str, bool]:
+    """'Hata/Kritik', 'tavsiye - yüksek', 'Yüksek/Hata', 'Orta' → (tür, düzey, tanındı mı). Boşta ('', '', True)."""
+    parts = [p for p in re.split(r"[^0-9a-z]+", fold(str(text or ""))) if p]
+    kind = level = ""
+    ok = True
+    for p in parts:
+        if p in KINDS and not kind:
+            kind = KINDS[p]
+        elif p in CRITICALITY and not level:
+            level = CRITICALITY[p]
+        else:
+            ok = False
+    return kind, level, ok
+
+
+def format_criticality(kind: str, level: str) -> str:
+    return f"{kind}/{level}" if kind and level else (kind or level)
 _NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
        "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
        "p": "http://schemas.openxmlformats.org/package/2006/relationships"}
@@ -194,12 +217,14 @@ def read_question_sheet(path) -> SheetResult:
             continue
         seen[key] = line
         crit_raw = cell.get("criticality", "")
-        crit = CRITICALITY.get(question_key(crit_raw), "")
-        if crit_raw and not crit:
-            res.warnings.append(f"Satır {line}: kritiklik '{crit_raw}' tanınmadı (Orta, Yüksek veya Kritik olmalı), "
-                                "boş bırakıldı.")
-        elif not crit_raw:
+        kind, level, ok = parse_criticality(crit_raw)
+        crit = format_criticality(kind, level)
+        if not crit_raw:
             res.warnings.append(f"Satır {line}: kritiklik boş.")
+        elif not ok or not (kind and level):
+            res.warnings.append(f"Satır {line}: kritiklik '{crit_raw}' tam tanınmadı (Hata/Kritik, Tavsiye/Yüksek gibi "
+                                "yazılmalı: tür Hata veya Tavsiye, düzey Orta, Yüksek veya Kritik)"
+                                + (f"; '{crit}' olarak alındı." if crit else ", boş bırakıldı."))
         brs_raw = cell.get("brs", "")
         brs = brs_value(brs_raw)
         if brs is None:
@@ -550,11 +575,17 @@ TEMPLATE: list[tuple[str, str, str, str, str, str]] = [
 
 
 def template_rows() -> list[dict]:
-    return [dict(zip(FIELDS, row + (NO,))) for row in TEMPLATE]
+    out = []
+    for row in TEMPLATE:
+        d = dict(zip(FIELDS, row + (NO,)))
+        # Taslak tür: isimlendirme soruları tavsiye, diğerleri hata (kullanıcı Excel'de düzeltir).
+        d["criticality"] = format_criticality("Tavsiye" if d["category"] == _I else "Hata", d["criticality"])
+        out.append(d)
+    return out
 
 
 def write_template(path) -> Path:
     """Şablon .xlsx (kullanıcı listesi + taslak doğrulama yöntemi ve örnekler)."""
     from .pipeline.test_plan import write_xlsx
     return write_xlsx(template_rows(), Path(path), sheet_name="Sorular",
-                      columns=[(f, HEADERS[f]) for f in FIELDS], widths=[22, 60, 11, 80, 45, 45, 14], wrap=True)
+                      columns=[(f, HEADERS[f]) for f in FIELDS], widths=[22, 60, 15, 80, 45, 45, 14], wrap=True)

@@ -174,7 +174,7 @@ class Answer:
     source: str = "code"
     model_notes: list[str] = field(default_factory=list)
     evidence: list[dict] = field(default_factory=list)       # modele giden kanıt (dosyaya sayısı yazılır)
-    criticality: str = ""                                    # Excel listesinden (yalnız bilgi)
+    criticality: str = ""                                    # Excel listesinden ("Hata/Kritik"…)
     how_to_check: str = ""
     brs: bool = False                                        # BRS'ye bağımlı soru
 
@@ -210,6 +210,18 @@ SEVERITY_LABELS = {"high": "Yüksek", "medium": "Orta", "low": "Düşük", None:
 ISSUE_GROUP = "Sorular dışı uyumsuzluk"
 
 
+UNCLASSIFIED = "Sınıfsız"
+CLASS_ORDER = [f"{k}/{lv}" for k in ("Hata", "Tavsiye") for lv in ("Kritik", "Yüksek", "Orta")]
+
+
+def answer_class(a) -> str:
+    """Sorunun sınıfı ("Hata/Kritik"…); tür ya da düzey eksikse "Sınıfsız"."""
+    from .question_sheet import format_criticality, parse_criticality
+    kind, level, _ok = parse_criticality(a.criticality)
+    label = format_criticality(kind, level)
+    return label if label in CLASS_ORDER else UNCLASSIFIED
+
+
 @dataclass
 class ReviewResult:
     answers: list[Answer]
@@ -226,9 +238,20 @@ class ReviewResult:
             c[a.status] += 1
         return dict(c)
 
+    def classified(self) -> list[tuple[str, list[Answer]]]:
+        """Uygun değil / kısmen çıkan sorular kritikliğe göre (kullanıcı isteği, 2026-12-09): Hata/Kritik,
+        Hata/Yüksek, Hata/Orta, Tavsiye/Kritik … ; kritikliği eksik olanlar en sonda "Sınıfsız"."""
+        groups: dict[str, list[Answer]] = {label: [] for label in CLASS_ORDER}
+        for a in self.answers:
+            if a.status in (BAD, PARTIAL):
+                label = answer_class(a)
+                groups.setdefault(label, []).append(a)
+        return [(label, items) for label, items in groups.items() if items]
+
     def to_dict(self) -> dict:
         return {"board": self.board_name, "source": self.source, "model": self.model, "model_calls": self.calls,
-                "counts": self.counts(), "notes": self.notes, "answers": [a.to_dict() for a in self.answers],
+                "counts": self.counts(), "notes": self.notes,
+                "classified": {label: [a.qid for a in items] for label, items in self.classified()}, "answers": [a.to_dict() for a in self.answers],
                 "other_issues": [i.to_dict() for i in self.issues]}
 
 
@@ -2520,7 +2543,8 @@ not repeat question findings. A question may carry "how_to_check" (the reviewer'
 step by step and say in the reasoning what you checked by it; it guides you, it does not limit you, so report other \
 problems you see for the question too), "good_example" / "bad_example" (they only illustrate the pass/fail \
 criterion with generic names: never search the board for those names or copy them into findings) and "criticality" \
-(how important the question is; information only, it does not change the status rules). All text values in \
+("Hata/Kritik", "Tavsiye/Yüksek"…: whether a failure is a design error (Hata) or a recommendation (Tavsiye) and how \
+serious it is; keep it in mind when you write the risk, but it does not change the status rules). All text values in \
 Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
 
 OTHER_ISSUES_TEMPLATE = [{"kind": "pin_function_mismatch | pin_count_mismatch | type_mismatch | supply_out_of_range | "
@@ -2811,10 +2835,11 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
 # --------------------------------------------------------------------------------------------------------------
 
 COLUMNS = [("qid", "No"), ("group", "Grup"), ("question", "Soru"), ("criticality", "Kritiklik"), ("brs", "BRS"),
+           ("finding_class", "Bulgu sınıfı"),
            ("status", "Sonuç"),
            ("source", "Kaynak"), ("summary", "Özet"), ("findings", "Bulgular"), ("refs", "İlgili parçalar"),
            ("model_notes", "Model gerekçesi"), ("how_to_check", "Nasıl doğrulanır")]
-WIDTHS = [6, 18, 60, 10, 7, 16, 12, 50, 80, 30, 60, 60]
+WIDTHS = [6, 18, 60, 14, 7, 14, 16, 12, 50, 80, 30, 60, 60]
 
 
 def rows(result: ReviewResult) -> list[dict]:
@@ -2827,6 +2852,7 @@ def rows(result: ReviewResult) -> list[dict]:
                     refs.append(r)
         out.append({"qid": a.qid, "group": a.group, "question": a.question, "criticality": a.criticality,
                     "brs": "Evet" if a.brs else "Hayır",
+                    "finding_class": answer_class(a) if a.status in (BAD, PARTIAL) else "",
                     "how_to_check": a.how_to_check, "status": STATUS_LABELS.get(a.status, a.status), "source": SOURCE_LABELS.get(a.source, a.source),
                     "summary": a.summary,
                     "findings": "\n".join(("[model] " if f.source == "model" else "") + (f"{f.block_id}: " if f.block_id else "") + f.text
@@ -2851,6 +2877,14 @@ def markdown(result: ReviewResult) -> str:
         lines.append(f"| {STATUS_LABELS[s]} | {c.get(s, 0)} |")
     if result.notes:
         lines += ["", "## Notlar", ""] + [f"- {n}" for n in result.notes]
+    classes = result.classified()
+    if classes:
+        lines += ["", "## Kritikliğe göre uygunsuzluklar", "",
+                  "Uygun değil ve kısmen çıkan sorular, Excel'deki kritikliğe göre.", ""]
+        for label, items in classes:
+            lines += [f"### {label} ({len(items)})", ""]
+            lines += [f"- {a.qid} [{STATUS_LABELS.get(a.status, a.status)}] {a.question}" for a in items]
+            lines.append("")
     group = None
     for a in result.answers:
         if a.group != group:
