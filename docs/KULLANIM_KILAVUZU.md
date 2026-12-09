@@ -15,6 +15,7 @@ Kısa akış: **Ayarlar → Girdi → Ray onayı → Blok önizleme → Çalış
 - Ayarlar her kullanıcı için `%APPDATA%\pcb_analyzer\` altında tutulur. API anahtarları Windows Kimlik Bilgisi Yöneticisi'ne kaydedilir.
 - SSL doğrulama "Açık" iken Windows'un sertifika deposu kullanılır. Şirket kök sertifikası orada kayıtlıysa ek ayar gerekmez.
 - Uygulama açılmazsa hata ayrıntısı `%APPDATA%\pcb_analyzer\baslatma_hatasi.log` dosyasına yazılır.
+- Uygulama kendiliğinden kapanırsa yeniden açmadan önce ya da sonra `%APPDATA%\pcb_analyzer\baslatma_gunlugu_onceki.log` (yeniden açıldıysa) veya `baslatma_gunlugu.log` dosyasına bakın; çökme dökümü (faulthandler) buradadır.
 
 Exe, depodaki "Windows exe" GitHub Actions iş akışıyla Windows sunucusunda derlenir (`packaging/pcb_analyzer.spec`). Elle derlemek için: `pip install pyinstaller` ve `pyinstaller packaging/pcb_analyzer.spec`.
 

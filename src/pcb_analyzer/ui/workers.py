@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 import traceback
+from collections import deque
 from typing import Any, Callable
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal, Slot
@@ -33,6 +34,9 @@ class TaskSignals(QObject):
 # eskisini bıraksa, iş çok hızlı bitse (sorulacak parça kalmadığında tür tamamlama anında döner) ya da
 # pencere kapansa bile "Signal source has been deleted" ile program çökmez (kullanıcı bildirimi 2026-11-02).
 _RUNNING: set["BackgroundTask"] = set()
+# Biten işler bir süre daha tutulur: "done" bildirimi işin run() metodu henüz dönmeden gelir; son başvuru o an
+# bırakılırsa nesne (QRunnable + sinyal nesnesi) iş parçacığı hâlâ içindeyken ya da o iş parçacığında silinebilir.
+_FINISHED: deque["BackgroundTask"] = deque(maxlen=16)
 
 
 class _Dispatcher(QObject):
@@ -42,6 +46,7 @@ class _Dispatcher(QObject):
     def deliver(self, task: "BackgroundTask", name: str, args: tuple) -> None:
         if name == "done":
             _RUNNING.discard(task)
+            _FINISHED.append(task)
             return
         try:
             getattr(task.signals, name).emit(*args)

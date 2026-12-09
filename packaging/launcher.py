@@ -107,14 +107,23 @@ def _pipeline_check() -> bool:
 def _start_trace():
     """Her açılışta ayar klasörüne ``baslatma_gunlugu.log`` yazılır: hangi aşamaya kadar gelindiği ve
     Python'un yakalayamadığı çökmeler (Qt/sürücü kaynaklı) ile 60 sn'yi aşan donmalarda iş parçacığı
-    dökümü (faulthandler). Dosya yoksa .exe hiç çalışmamıştır (virüs koruması, SmartScreen)."""
+    dökümü (faulthandler). Dosya yoksa .exe hiç çalışmamıştır (virüs koruması, SmartScreen). Önceki açılışın
+    günlüğü ``baslatma_gunlugu_onceki.log`` olarak saklanır."""
     import faulthandler
     import time
     try:
         from pcb_analyzer.config import config_dir
         folder = config_dir()
         folder.mkdir(parents=True, exist_ok=True)
-        log = open(folder / "baslatma_gunlugu.log", "w", encoding="utf-8", buffering=1)  # noqa: SIM115
+        path = folder / "baslatma_gunlugu.log"
+        # Program kendiliğinden kapandıktan sonra yeniden açılınca çökmenin kaydı silinmesin
+        # (kullanıcı bildirimi, 2026-12-09): önceki açılışın günlüğü ayrı dosyada kalır.
+        try:
+            if path.exists():
+                path.replace(folder / "baslatma_gunlugu_onceki.log")
+        except OSError:
+            pass
+        log = open(path, "w", encoding="utf-8", buffering=1)  # noqa: SIM115
     except Exception:  # noqa: BLE001
         return lambda msg: None
     faulthandler.enable(log, all_threads=True)
