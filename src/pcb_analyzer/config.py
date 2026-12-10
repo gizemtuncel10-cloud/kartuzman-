@@ -147,7 +147,6 @@ class DesignReviewSettings:
     derating_percent: float = 50.0          # gerilim/güç en fazla anma değerinin bu yüzdesi
     max_ambient_c: float = 85.0             # en yüksek ortam sıcaklığı
     tp_series_ohm: float = 10_000.0         # test noktası hattındaki seri direnç (değerden okunur)
-    tp_series_part_number: str = "10023677-457"
     # Kritik sinyal adları (regex parçası; net adında sözcük başında aranır, büyük/küçük harf duyarsız).
     critical_signals: list[str] = field(default_factory=lambda: [
         r"CLK|CLOCK", r"RST|RESET", r"PG|PGOOD|POWER_?GOOD", r"SDA|SCL", r"UART|TXD?|RXD?", r"CS",
@@ -210,6 +209,7 @@ class AppConfig:
             cfg.design_review.refdes_prefixes = fresh_review.refdes_prefixes
         if cfg.design_review.critical_signals == _LEGACY_CRITICAL_SIGNALS:   # eski varsayılan: RS-232/UART eklenir
             cfg.design_review.critical_signals = fresh_review.critical_signals
+        _drop_tp_part_number(cfg.design_review)
         for name in ("last_netlist_path", "last_datasheet_dir", "output_dir"):
             if isinstance(data.get(name), str):
                 setattr(cfg, name, data[name])
@@ -246,6 +246,32 @@ def _upgrade_default_patterns(patterns: "Patterns") -> None:
     for name, olds in _LEGACY_PATTERN_DEFAULTS.items():
         if getattr(patterns, name) in olds:
             setattr(patterns, name, getattr(fresh, name))
+
+
+_TP_PART_NUMBER_TEXT = (       # eski şablonun TP seri direnç parça numarası (kullanıcı isteğiyle kaldırıldı, 2026-12-10)
+    ("ve parça numarasını (tp_series_part_number) ", ""), (" ya da farklı parça numarası", ""),
+    (" (10023677-457)", ""), ("(10023677-457) ", ""), ("10023677-457", ""),
+)
+
+
+def _drop_tp_part_number(review: "DesignReviewSettings") -> None:
+    """Kayıtlı soru listesinden eski şablonun TP seri direnç parça numarası çıkarılır (yalnız 10 kΩ sorulur).
+    Metni değişen sorunun 'kullanma' işareti korunur."""
+    from .question_sheet import question_key
+    unchecked = set(review.unchecked_questions)
+    for row in review.question_list:
+        old_key = question_key(row.get("question", ""))
+        for k, v in list(row.items()):
+            for a, b in _TP_PART_NUMBER_TEXT:
+                v = v.replace(a, b)
+            row[k] = " ".join(v.split()) if k == "question" else v
+        new_key = question_key(row.get("question", ""))
+        if old_key != new_key and old_key in unchecked:
+            unchecked.discard(old_key)
+            unchecked.add(new_key)
+    if unchecked != set(review.unchecked_questions):
+        review.unchecked_questions = [k for k in review.unchecked_questions if k in unchecked] + \
+            sorted(unchecked - set(review.unchecked_questions))
 
 
 def _dataclass_from(cls, data: dict, default):

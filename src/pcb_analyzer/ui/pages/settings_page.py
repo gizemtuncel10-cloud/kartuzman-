@@ -425,7 +425,6 @@ class SettingsPage(QWidget):
         self.review_derating = _dspin(1.0, 100.0, 5.0, 0, " %")
         self.review_ambient = _dspin(-55.0, 200.0, 5.0, 0, " °C")
         self.review_tp_ohm = _dspin(0.0, 1e7, 1000.0, 0, " Ω")
-        self.review_tp_pn = QLineEdit()
         self.review_critical = QPlainTextEdit()
         self.review_critical.setFixedHeight(90)
         self.review_critical.setToolTip("Her satıra bir desen (regex). Net adında sözcük başında aranır.")
@@ -434,7 +433,6 @@ class SettingsPage(QWidget):
         form.addRow("Derating (anma değerinin en fazla)", self.review_derating)
         form.addRow("En yüksek ortam sıcaklığı", self.review_ambient)
         form.addRow("Test noktası seri direnci", self.review_tp_ohm)
-        form.addRow("Seri direnç parça numarası", self.review_tp_pn)
         form.addRow("Kritik sinyal desenleri", self.review_critical)
         qbox = QGroupBox("Soru listesi (Excel; işareti kaldırılan soru sorulmaz)")
         qlay = QVBoxLayout(qbox)
@@ -598,7 +596,6 @@ class SettingsPage(QWidget):
         self.review_derating.setValue(r.derating_percent)
         self.review_ambient.setValue(r.max_ambient_c)
         self.review_tp_ohm.setValue(r.tp_series_ohm)
-        self.review_tp_pn.setText(r.tp_series_part_number)
         self.review_critical.setPlainText("\n".join(r.critical_signals))
         self._review_questions = [dict(q) for q in r.question_list]
         self._review_file = r.question_list_file
@@ -613,7 +610,6 @@ class SettingsPage(QWidget):
         r.derating_percent = self.review_derating.value()
         r.max_ambient_c = self.review_ambient.value()
         r.tp_series_ohm = self.review_tp_ohm.value()
-        r.tp_series_part_number = self.review_tp_pn.text().strip()
         r.critical_signals = [ln.strip() for ln in self.review_critical.toPlainText().splitlines() if ln.strip()]
         r.question_list = [dict(q) for q in self._review_questions]
         r.question_list_file = self._review_file

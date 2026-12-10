@@ -524,12 +524,12 @@ TEMPLATE: list[tuple[str, str, str, str, str, str]] = [
      "+1V0: U1 çıkışı → R5 0 Ω → FPGA; R6 10 mΩ şönt +5V'de.",
      "+3V3 doğrudan bütün tüketicilere; ayırma noktası yok."),
     (_T, "Test point kullanılan hatlarda, ölçüm sırasında yanlış kısa devre riskini azaltmak için 10 kΩ seri direnç "
-         "(10023677-457) kullanılmış mı?", "Orta",
+         "kullanılmış mı?", "Orta",
      "Her sinyal test noktasından hatta yürü: test noktası doğrudan sinyal net'inde mi, yoksa tp_series_ohm "
-     "değerindeki direncin arkasında mı; direncin değerini ve parça numarasını (tp_series_part_number) kontrol et. "
+     "değerindeki direncin arkasında mı; direncin değerini kontrol et. "
      "Güç rayı ve toprak test noktaları istisnadır.",
-     "TP20 → R120 10k (10023677-457) → ADC_CLK.",
-     "TP20 doğrudan ADC_CLK'da; R120 1k ya da farklı parça numarası."),
+     "TP20 → R120 10k → ADC_CLK.",
+     "TP20 doğrudan ADC_CLK'da; R120 1k."),
     (_D, "Kullanılan entegrenin datsheeti referans alındığında, kart üzerinde anlamlı ve doğru kulanılmış mı? "
          "Devrede kullanılma şekline göre entegrenin fonksiyonel yapısı hedeflenen amaç için uygun mu?", "Kritik",
      "Her datasheet'li entegrede datasheet'in 'ne işe yarar' ve uygulama notlarını kartta bağlanma şekliyle "

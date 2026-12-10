@@ -164,3 +164,14 @@ def test_detailed_fields_in_board_info(tmp_path):
     # Pasiflerde pin kaydı yalnız bağlantı (kullanıcı kararı 2026-11-03).
     assert all(set(p) == {"pin", "net", "pintype", "board_connection"} for p in r1["pins"])
     assert r1["pins"][0]["board_connection"]
+
+
+def test_values_from_comma_separated_descriptions():
+    """Kullanıcı bildirimi (2026-12-10): "RES,10K,1%" biçimli tanımlardan değer okunmuyordu."""
+    from pcb_analyzer.circuit import parse_capacitance, parse_resistance
+    assert parse_resistance("RES,10K,1%,0.1W,0603") == 10_000
+    assert parse_resistance("RES,4K7,1%") == 4_700
+    assert parse_resistance("4,7K") == 4_700                   # rakamlar arası virgül ondalık
+    assert parse_resistance("RESISTOR,10.0K,1%") == 10_000
+    assert abs(parse_capacitance("CAP,330PF(50V),C0G") - 330e-12) < 1e-18
+    assert abs(parse_capacitance("4,7uF 16V") - 4.7e-6) < 1e-12

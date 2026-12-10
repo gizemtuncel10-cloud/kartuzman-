@@ -38,9 +38,12 @@ _R_MULT = {"": 1.0, "R": 1.0, "Ω": 1.0, "OHM": 1.0, "K": 1e3, "M": 1e6, "MEG": 
 _C_VALUE = re.compile(r"^(\d+(?:[.,]\d+)?)([pnum])(\d+)?F?$|^(\d+(?:[.,]\d+)?)F$", re.IGNORECASE)
 _C_MULT = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3}
 # Değerin ardından gelebilen tolerans, gerilim, kılıf ve tür sözcükleri: "10K 1% 0402", "4.7uF/16V X7R".
-_SPLIT = re.compile(r"[\s/;]+")
+# Virgül ve parantez de ayırıcıdır ("RES,10K,1%", "CAP,330PF(50V)"; kullanıcı bildirimi, 2026-12-10); iki rakam
+# arasındaki virgül ondalıktır ("4,7uF").
+_SPLIT = re.compile(r"(?:[\s/;()\[\]]|,(?!\d)|(?<!\d),)+")
 _LEAD_WORDS = {"RES", "RESISTOR", "CAP", "CAPACITOR", "CER", "CERAMIC", "MLCC", "SMD", "THICK", "THIN", "FILM",
-               "TANT", "TANTALUM", "ELEC", "CHIP"}
+               "TANT", "TANTALUM", "ELEC", "CHIP", "RES.", "CAP.", "FIX", "FIXED", "METAL", "OXIDE", "GEN", "GENERAL",
+               "PURPOSE", "PRECISION"}
 
 
 def _normalize(text: str) -> str:
@@ -59,6 +62,8 @@ def _candidates(text: str):
             yield w
             if i + 1 < len(words):
                 yield w + words[i + 1]
+            if "," in w:                      # "4K7,1%": rakamlar arasındaki virgül burada ayırıcı
+                yield w.split(",")[0]
             return
         if w.upper() not in _LEAD_WORDS:      # "DNP 0402": değer değil, kılıf
             return

@@ -54,7 +54,7 @@ def test_block_numbering_prefixes_and_tp_series_resistor():
         comp("R487", "passive", {1: "X", 2: "Y"}, "B02", typ="Resistor", value="10K", mpn="10023677-457"),
         comp("TP488", "test_point", {1: "Y"}, "B02", typ="TestPoint"),
         comp("TP489", "test_point", {1: "X"}, "B02", typ="TestPoint"),
-        comp("R488", "passive", {1: "X", 2: "Z"}, "B02", typ="Resistor", value="10k", mpn="BASKA-PN"),
+        comp("R488", "passive", {1: "X", 2: "Z"}, "B02", typ="Resistor", value="1k", mpn="BASKA-PN"),
         comp("TP490", "test_point", {1: "Z"}, "B02", typ="TestPoint"),
         comp("XY1", "passive", {1: "X", 2: "GND"}, "B02", typ="Capacitor", value="100n"),
     ]
@@ -65,9 +65,9 @@ def test_block_numbering_prefixes_and_tp_series_resistor():
     q05 = " ".join(f.text for f in a["Q05"].findings)
     assert a["Q05"].status == dr.BAD and "'XY'" in q05 and "'TR'" not in q05      # TR transistör (kullanıcı, 2026-12-07)
     q48 = {f.refs[0]: f.text for f in a["Q48"].findings}
-    assert "TP488" not in q48                                  # 10K + doğru parça numarası
+    assert "TP488" not in q48                                  # 10K (parça numarasına bakılmaz, 2026-12-10)
     assert "TP489" in q48 and "seri 10 kΩ direnç yok" in q48["TP489"]
-    assert "BASKA-PN" in q48["TP490"] and "10023677-457" in q48["TP490"]
+    assert "1k" in q48["TP490"] and "10023677-457" not in q48["TP490"]
     assert a["Q48"].status == dr.PARTIAL
 
 
@@ -124,7 +124,7 @@ def test_settings_disable_rename_and_custom_questions():
     qs = {q.qid: q for q in dr.active_questions(s)}
     assert "Q01" not in qs and "Q02" not in qs and qs["Q03"].text == "Raylar tutarlı mı?"
     assert qs["E01"].method == "model" and qs["E01"].group == "Ek sorular"
-    assert "10023677-457" in qs["Q48"].text
+    assert "10 kΩ" in qs["Q48"].text and "10023677" not in qs["Q48"].text
     cfg = AppConfig.from_dict(json.loads(json.dumps(AppConfig(design_review=s).to_dict())))
     assert cfg.design_review == s
     assert AppConfig.from_dict({"design_review": {"block_number_digits": "x"}}).design_review.block_number_digits == 2
@@ -399,3 +399,73 @@ def test_brs_dependent_questions_are_not_sent_without_brs(analysed):
     assert any("BRS" in n for n in res.notes)
     row = next(r for r in dr.rows(res) if r["qid"] == "Q02")
     assert row["brs"] == "Evet" and "BRS'ye bağımlı" in dr.markdown(res)
+
+
+def test_thinking_model_out_of_tokens_splits_questions(analysed):
+    """Kullanıcı bildirimi (2026-12-10): düşünen model 27 soruluk grupta 32.256 çıktı token'ını düşünmeye harcadı,
+    cevap yazmadı. Çağrı başına soru sınırlı; yine sığmazsa sorular ikiye bölünüp yeniden sorulur."""
+    doc, board, _ = analysed
+
+    class Thinker(AllReviewer):
+        def chat(self, messages, json_mode=True, max_tokens=None):
+            task = json.loads(messages[1]["content"])
+            if len(task["questions"]) > 3:
+                self.calls.append((messages[0]["content"], task))
+                res = FakeResult("", finish="length", completion=32_256)
+                res.reasoning = "düşünce " * 1000
+                return res
+            return super().chat(messages, json_mode, max_tokens)
+
+    rev = Thinker()
+    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000,
+                                  max_output_tokens=32_256)
+    sizes = [len(t["questions"]) for _s, t in rev.calls]
+    assert max(sizes) <= dr.MAX_QUESTIONS_PER_CALL
+    assert not any(a.status == dr.PENDING for a in res.answers)
+    assert sum(a.status == dr.UNKNOWN for a in res.answers) == 0      # bölünen sorular cevaplandı
+    assert any("ikiye bölünüp" in n for n in res.notes)
+    assert not any("cevap metni yazmadı" in n for n in res.notes)
+    issues_calls = [t for _s, t in rev.calls if t["report_other_issues"] and len(t["questions"]) <= 3]
+    assert len(issues_calls) == len(doc["blocks"])                   # sorular dışı liste blok başına bir kez
+
+
+def test_passive_value_from_description_and_card_scope_note(analysed):
+    """Kullanıcı bildirimi (2026-12-10): değer alanı boş, tanımda 10K yazan dirençler için model "direnç değerleri
+    verilmemiş" dedi. Değer tanımdan okunup modele açık yazılır; KART kapsamında parça değeri olmadığı söylenir."""
+    import copy
+    doc, board, _ = analysed
+    cut = copy.deepcopy(doc)
+    r = next(c for c in cut["components"] if c.get("type") == "Resistor" and len(c["pins"]) == 2)
+    c = next(c for c in cut["components"] if c.get("type") == "Capacitor" and len(c["pins"]) == 2)
+    r["value"], r["description"] = None, "RES,10K,1%,0.1W,0603"
+    c["value"], c["description"] = None, "CAP,330PF,50V,C0G,0603"
+    view = dr.BoardView(cut, None, DesignReviewSettings())
+    e = dr._component_entry(view, r["refdes"])
+    assert e["value"] == "10kΩ" and e["value_source"] == "description"
+    assert dr._component_entry(view, c["refdes"])["value"] == "330 pF"
+    net = r["pins"][0]["net"]
+    other = next(x for x, _p in view.others(net, r["refdes"]))
+    line = next(p for p in dr._component_entry(view, other)["pins"] if p.get("net") == net)
+    if not view.is_rail(net):
+        assert any(f"{r['refdes']}." in x and "(10kΩ)" in x for x in line["connection"])
+    assert "uygulanmaz" in dr._card_scope(view)["note"]
+
+
+def test_old_tp_part_number_removed_from_saved_question_list():
+    """Kullanıcı isteği (2026-12-10): TP seri direnç sorusunda parça numarası olmayacak, yalnız 10 kΩ."""
+    from pcb_analyzer.question_sheet import question_key
+    old_q = ("Test point kullanılan hatlarda, ölçüm sırasında yanlış kısa devre riskini azaltmak için 10 kΩ seri "
+             "direnç (10023677-457) kullanılmış mı?")
+    data = {"design_review": {"tp_series_part_number": "10023677-457", "unchecked_questions": [question_key(old_q)],
+                              "question_list": [{"category": "Test", "question": old_q, "criticality": "Hata/Orta",
+                                                 "how_to_check": "direncin değerini ve parça numarasını "
+                                                                 "(tp_series_part_number) kontrol et.",
+                                                 "good_example": "TP20 → R120 10k (10023677-457) → ADC_CLK."}]}}
+    r = AppConfig.from_dict(data).design_review
+    row = r.question_list[0]
+    assert "10023677" not in json.dumps(row, ensure_ascii=False) and "parça numarası" not in row["how_to_check"]
+    assert row["question"].endswith("10 kΩ seri direnç kullanılmış mı?")
+    assert r.unchecked_questions == [question_key(row["question"])]
+    assert not hasattr(r, "tp_series_part_number")
+    from pcb_analyzer.question_sheet import template_rows
+    assert "10023677" not in json.dumps(template_rows(), ensure_ascii=False)

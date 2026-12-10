@@ -24,7 +24,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .circuit import parse_capacitance, parse_resistance
+from .circuit import format_ohm, parse_capacitance, parse_resistance
 from .text import fold, natural_key, norm_token, refdes_prefix
 
 OK, BAD, PARTIAL, UNKNOWN, PENDING = "uygun", "uygun_degil", "kismen", "degerlendirilemedi", "model_bekliyor"
@@ -102,7 +102,7 @@ QUESTIONS: list[Question] = [
     Question("Q45", "Test erişimi", "Test noktaları anlamlı isim ve referansla etiketlenmiş mi?", "code"),
     Question("Q46", "Test erişimi", "JTAG zinciri sırası, TDI/TDO yönü, TMS/TRST pull'ları ve seviye uyumu doğru mu; BSDL dosyaları mevcut mu?", "code"),
     Question("Q47", "Test erişimi", "Güç raylarının akımı ölçülebiliyor veya ray ayrılabiliyor mu (0 Ω link, düşük değerli şönt, jumper)?", "code"),
-    Question("Q48", "Test erişimi", "Test point kullanılan hatlarda, ölçüm sırasında yanlış kısa devre riskini azaltmak için 10 kΩ seri direnç ({pn}) kullanılmış mı?", "code"),
+    Question("Q48", "Test erişimi", "Test point kullanılan hatlarda, ölçüm sırasında yanlış kısa devre riskini azaltmak için 10 kΩ seri direnç kullanılmış mı?", "code"),
 ]
 
 
@@ -115,11 +115,10 @@ def active_questions(settings) -> list[Question]:
         if sep and text.strip():
             texts[key.strip().upper()] = text.strip()
     out = []
-    pn = getattr(settings, "tp_series_part_number", "") or "parça numarası ayarlarda"
     for q in QUESTIONS:
         if q.qid in disabled:
             continue
-        text = texts.get(q.qid, q.text).replace("{pn}", pn)
+        text = texts.get(q.qid, q.text)
         out.append(Question(q.qid, q.group, text, q.method))
     for i, text in enumerate(getattr(settings, "custom_questions", []) or [], start=1):
         qid = f"E{i:02d}"
@@ -379,6 +378,24 @@ class BoardView:
     def value_text(self, r: str) -> str:
         c = self.comps.get(r) or {}
         return str(c.get("value") or c.get("description") or "değer yok")
+
+    def value_short(self, r: str) -> str | None:
+        """Pasif değeri kısa: ``value`` yoksa tanımdan okunur (kullanıcı bildirimi, 2026-12-10: model tanımdaki
+        direnç değerlerini görmeyip "direnç değerleri verilmemiş" dedi)."""
+        c = self.comps.get(r) or {}
+        if c.get("value"):
+            return str(c["value"])
+        nc = self.board.netlist.components.get(r) if self.board is not None else None
+        if nc is not None and nc.value:                  # Girdi ekranındaki değer (aynı kartın netlist'i)
+            return str(nc.value)
+        k = self.kind(r)
+        ohm = self.ohm(r) if k == "resistor" else None
+        if ohm is not None:
+            text = format_ohm(ohm)
+            return text if text.endswith("Ω") else text + "Ω"
+        if k == "capacitor" and self.farad(r) is not None:
+            return format_farad(self.farad(r))
+        return None
 
     def pin(self, r: str, pin: str) -> dict:
         for p in (self.comps.get(r) or {}).get("pins") or []:
@@ -2019,7 +2036,6 @@ class _Checks:
         if not tps:
             return self.done(a, UNKNOWN, "Test noktası yok.")
         target = float(getattr(self.s, "tp_series_ohm", 10_000.0) or 10_000.0)
-        pn = (getattr(self.s, "tp_series_part_number", "") or "").strip().upper()
         findings, ok = [], 0
         for r in tps:
             nets = v.nets_of(r)
@@ -2030,15 +2046,8 @@ class _Checks:
             if len(others) == 1 and v.is_resistor(others[0]):
                 res = others[0]
                 ohm = v.ohm(res)
-                part = None
-                if v.board is not None and v.board.netlist.components.get(res):
-                    part = v.board.netlist.components[res].part_number
-                part = (part or v.comps[res].get("mpn") or "").strip().upper()
                 if ohm is not None and abs(ohm - target) <= target * 0.01:
-                    if pn and part and part != pn:
-                        findings.append(self.f(f"{r}: seri {res} {v.value_text(res)} doğru değerde, parça numarası {part} (beklenen {pn}).", [r, res]))
-                    else:
-                        ok += 1
+                    ok += 1
                 else:
                     findings.append(self.f(f"{r}: seri direnç {res} {v.value_text(res)} (beklenen {target / 1000:g} kΩ).", [r, res]))
             else:
@@ -2248,7 +2257,8 @@ def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, di
 
 
 def ask_model(payload: dict, client, refdes: set[str], max_rounds: int = 3,
-              system: str | None = None, issues_out: list | None = None) -> tuple[dict[str, dict], str | None]:
+              system: str | None = None, issues_out: list | None = None,
+              flags: dict | None = None) -> tuple[dict[str, dict], str | None]:
     """Bir istek: (soru → cevap, sorun notu). Eksik cevaplar düzeltme turunda istenir; turlar bitince alınanlar kalır."""
     from .llm.client import JSONParseError, empty_answer_note, parse_json_response
     from .llm.prompts import correction_message
@@ -2265,6 +2275,8 @@ def ask_model(payload: dict, client, refdes: set[str], max_rounds: int = 3,
         if not text.strip():
             problem = empty_answer_note(res)
             if res.reasoning or res.finish_reason == "length":
+                if flags is not None and res.finish_reason == "length":
+                    flags["exhausted"] = True       # çıktı sınırı düşünmeye harcandı: daha az soruyla denenebilir
                 break
             continue
         try:
@@ -2574,7 +2586,7 @@ def _pin_line(view: BoardView, r: str, p: str, n: str | None, ds_fn: bool) -> di
     elif n:
         out["net"] = n
         others = view.others(n, r)
-        out["connection"] = [f"{x}.{q}" + (f" ({view.value_text(x)})" if view.cat(x) == "passive" and view.value_text(x) else "")
+        out["connection"] = [f"{x}.{q}" + (f" ({view.value_short(x) or view.value_text(x)})" if view.cat(x) == "passive" else "")
                              for x, q in others[:10]] + ([f"+{len(others) - 10}"] if len(others) > 10 else [])
         if not others:
             out["connection"] = "net'te başka dizili parça yok"
@@ -2584,9 +2596,20 @@ def _pin_line(view: BoardView, r: str, p: str, n: str | None, ds_fn: bool) -> di
     return out
 
 
+def format_farad(value: float) -> str:
+    for limit, suffix in ((1e-6, "µF"), (1e-9, "nF"), (1e-12, "pF")):
+        if value >= limit * 0.999:
+            return f"{value / limit:.4g} {suffix}"
+    return f"{value:g} F"
+
+
 def _component_entry(view: BoardView, r: str) -> dict:
     c = view.comps.get(r) or {}
     out = dict(view.brief(r))
+    if not c.get("value") and view.value_short(r):
+        nc = view.board.netlist.components.get(r) if view.board is not None else None
+        out["value"] = view.value_short(r)
+        out["value_source"] = "netlist" if nc is not None and nc.value else "description"
     if c.get("populated") is False:
         out["populated"] = False
     ds_fn = c.get("datasheet_status") == "found" and view.cat(r) != "passive"
@@ -2623,6 +2646,9 @@ def _card_scope(view: BoardView) -> dict:
     nets = sorted({n for n in view.all_members}, key=natural_key)
     return {
         "scope": "kart", "board": (view.doc.get("meta") or {}).get("board_name"),
+        "note": ("Board-wide overview only: component values, pins and datasheets are NOT in this scope, they are "
+                 "given in the block scopes. For a question that needs them (values, pin connections, datasheet "
+                 "limits) answer \"uygulanmaz\" here instead of \"degerlendirilemedi\"."),
         "converter_warnings": ((view.doc.get("meta") or {}).get("converter_warnings") or [])[:40],
         "blocks": [{"block_id": b, "name": x.get("name"), "components": list(x.get("components") or [])}
                    for b, x in view.blocks.items()],
@@ -2657,19 +2683,23 @@ def _question_entry(q: Question) -> dict:
     return out
 
 
+MAX_QUESTIONS_PER_CALL = 10
+
+
 def build_all_model_requests(view: BoardView, questions: list[Question], settings, budget_tokens: int,
                              chars_per_token: float = 3.0, max_output_tokens: int = 8192, board=None) -> list[dict]:
     """Her blok (ve KART) için bütün sorular; soru grupları çıktı sınırına, parça grupları girdi bütçesine göre."""
     from .tokens import estimate_tokens
-    # Ayrıntılı gerekçe (kullanıcı isteği, 2026-12-07): soru başına ~700 token cevap payı.
-    per_call = max(3, min(len(questions) or 1, int(max_output_tokens * 0.6 / 700)))
+    # Ayrıntılı gerekçe (kullanıcı isteği, 2026-12-07): soru başına ~700 token cevap payı. Düşünen modeller çıktı
+    # sınırını düşünmeye harcadığı için (kullanıcı bildirimi, 2026-12-10: 27 soruluk grupta 32.256 token'ın tamamı
+    # düşünmeye gitti) çağrı başına en fazla MAX_QUESTIONS_PER_CALL soru.
+    per_call = max(3, min(len(questions) or 1, int(max_output_tokens * 0.6 / 700), MAX_QUESTIONS_PER_CALL))
     batches = [questions[i:i + per_call] for i in range(0, len(questions), per_call)]
     rules = {"derating_percent": getattr(settings, "derating_percent", 50.0),
              "max_ambient_c": getattr(settings, "max_ambient_c", 85.0),
              "refdes_prefixes": list(getattr(settings, "refdes_prefixes", []) or []),
              "block_number_digits": getattr(settings, "block_number_digits", 2),
              "tp_series_ohm": getattr(settings, "tp_series_ohm", 10_000.0),
-             "tp_series_part_number": getattr(settings, "tp_series_part_number", ""),
              "critical_signal_patterns": list(getattr(settings, "critical_signals", []) or []),
              "status_values": list(STATUSES) + [NA]}
     rails = [{"net": n, "type": r.get("type"), "voltage": r.get("nominal_voltage"), "ground_kind": r.get("ground_kind")}
@@ -2782,20 +2812,37 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
     report = progress or (lambda *_: None)
     by_q: dict[str, list[tuple[str, dict]]] = defaultdict(list)
     seen_issues: set = set()
-    for i, req in enumerate(requests):
+    queue = list(requests)
+    done = 0
+    while queue:
+        req = queue.pop(0)
         if cancelled and cancelled():
             result.notes.append("Kullanıcı durdurdu; kalan çağrılar yapılmadı.")
             break
         group = req["group"]
-        qs = [q["id"] for q in req["payload"]["questions"]]
-        report(i, len(requests), f"{group}: {qs[0]}–{qs[-1]}")
+        asked = req["payload"]["questions"]
+        qs = [q["id"] for q in asked]
+        report(done, done + 1 + len(queue), f"{group}: {qs[0]}–{qs[-1]}")
+        done += 1
         found: list[dict] = []
+        flags: dict = {}
         try:
             got, problem = ask_model(req["payload"], client, view.refdes, max_rounds, system=SYSTEM_REVIEW_ALL,
-                                     issues_out=found)
+                                     issues_out=found, flags=flags)
         except Exception as exc:          # noqa: BLE001 - bir isteğin hatası diğerlerini durdurmasın
             got, problem = {}, f"{type(exc).__name__}: {exc}"
         result.calls += 1
+        if flags.get("exhausted") and not got and len(asked) > 1:
+            # Düşünen model çıktı sınırını düşünmeye harcadı: sorular ikiye bölünüp yeniden sorulur.
+            half = (len(asked) + 1) // 2
+            first, second = asked[:half], asked[half:]
+            queue[:0] = [{"group": group, "payload": dict(req["payload"], questions=first)},
+                         {"group": group, "payload": dict(req["payload"], questions=second, report_other_issues=False,
+                                                          response_template=RESPONSE_TEMPLATE_ALL)}]
+            result.notes.append(f"{group} ({qs[0]}–{qs[-1]}): model çıktı sınırını düşünmeye harcadı; sorular "
+                                f"ikiye bölünüp yeniden soruldu ({first[0]['id']}–{first[-1]['id']}, "
+                                f"{second[0]['id']}–{second[-1]['id']}).")
+            continue
         if problem:
             result.notes.append(f"{group} ({qs[0]}–{qs[-1]}): {problem}")
         for qid, ans in got.items():
@@ -2808,7 +2855,7 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
             result.issues.append(Issue(f"M{len(result.issues) + 1:03d}", it["kind"], it["text"], it["refs"],
                                        None if group == CARD else group, it["datasheet_claim"], it["netlist_evidence"],
                                        it["reasoning"], it["severity"], "model"))
-    report(len(requests), len(requests), "Tamamlandı")
+    report(done, done, "Tamamlandı")
     for a in answers:
         parts = by_q.get(a.qid) or []
         if not parts:
