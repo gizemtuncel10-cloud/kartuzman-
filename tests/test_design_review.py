@@ -469,3 +469,24 @@ def test_old_tp_part_number_removed_from_saved_question_list():
     assert not hasattr(r, "tp_series_part_number")
     from pcb_analyzer.question_sheet import template_rows
     assert "10023677" not in json.dumps(template_rows(), ensure_ascii=False)
+
+
+def test_dnp_parts_shown_to_model_but_marked(analysed):
+    """Kullanıcı isteği (2026-12-11): dizili olmayan parçalar hesaba katılmaz ama modele gösterilir ve
+    cevapta belirtilir (10 paralel kondansatörden 2'si dizili değilse)."""
+    doc, board, _ = analysed
+    dnp = {c["refdes"] for c in doc["components"] if c.get("populated") is False}
+    assert dnp
+    rev = AllReviewer()
+    dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    system = rev.calls[0][0]
+    assert "DNP" in system and "parallel capacitance" in system
+    blocks = [t["scope"] for _s, t in rev.calls if t["scope"]["scope"] == "blok"]
+    shown = {d["refdes"] for sc in blocks for d in sc.get("dnp_parts", [])}
+    assert shown and shown <= dnp
+    assert all(d.get("populated") is False for sc in blocks for d in sc.get("dnp_parts", []))
+    marks = [x for sc in blocks for c in sc["components"] for p in c["pins"] for x in p.get("dnp_on_net", [])]
+    assert marks and all("[DNP, dizili değil]" in x for x in marks)
+    conns = [x for sc in blocks for c in sc["components"] for p in c["pins"]
+             if isinstance(p.get("connection"), list) for x in p["connection"]]
+    assert not any(x.split(".")[0] in dnp for x in conns)       # hesaba girecek listede DNP yok

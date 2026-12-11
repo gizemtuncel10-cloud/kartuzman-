@@ -2541,7 +2541,11 @@ The connectivity (component pins and the nets they are on, the other parts on ea
 is exact. Datasheet data may contain errors; if a datasheet contradicts the netlist, say so. Check each question \
 yourself against the given data: e.g. compare every datasheet pin (enable, select, address, NC, supply…) with how \
 it is connected on the board; a datasheet pin listed under "pins_not_in_netlist" is not connected on the board. \
-Use only the given data; never invent part numbers, values, currents or limits. Status per question: "uygun", \
+Use only the given data; never invent part numbers, values, currents or limits. Parts marked DNP \
+("populated": false, "dnp_parts", "dnp_on_net", "[DNP, dizili değil]") are NOT mounted: leave them out of every \
+calculation (parallel capacitance, dividers, filters, pull-ups, loads), but mention them in the reasoning (e.g. \
+"10 paralel kondansatörden C5 ve C6 dizili değil, toplam 8 × 100 nF = 800 nF") and report as a finding when their \
+absence causes a problem (a floating input whose pull-up is DNP, a missing termination, a divider half not mounted…). Status per question: "uygun", \
 "uygun_degil", "kismen", "degerlendirilemedi" (data not enough: say exactly what is missing) or "uygulanmaz" \
 (this scope has nothing the question is about). Give findings with refs (REFDES or REFDES.PIN) for every problem. \
 Write a DETAILED reasoning for every question, like a senior engineer's review note: which parts, pins, \
@@ -2590,6 +2594,12 @@ def _pin_line(view: BoardView, r: str, p: str, n: str | None, ds_fn: bool) -> di
                              for x, q in others[:10]] + ([f"+{len(others) - 10}"] if len(others) > 10 else [])
         if not others:
             out["connection"] = "net'te başka dizili parça yok"
+        # Dizili olmayanlar ayrı listede (kullanıcı isteği, 2026-12-11): model hesaba katmaz ama görür ve yazar.
+        dnp = [(x, q) for x, q in view.all_members.get(n, []) if x != r and x not in view.pop]
+        if dnp:
+            out["dnp_on_net"] = [f"{x}.{q}" + (f" ({view.value_short(x) or view.value_text(x)})"
+                                               if view.cat(x) == "passive" else "") + " [DNP, dizili değil]"
+                                 for x, q in dnp[:10]] + ([f"+{len(dnp) - 10}"] if len(dnp) > 10 else [])
     else:
         out["net"] = None
         out["connection"] = "bağlantısız"
@@ -2722,6 +2732,11 @@ def build_all_model_requests(view: BoardView, questions: list[Question], setting
                 "interface_nets": sorted({x.get("net") for k in ("inputs", "outputs", "control", "unknown")
                                           for x in (b.get("interfaces") or {}).get(k) or [] if x.get("net")},
                                          key=natural_key)}
+        # Bloğun ray dışı net'lerine dokunan dizili olmayan parçalar (bloklarda yoklar; kullanıcı isteği, 2026-12-11).
+        block_nets = {n for r in refs for n in view.nets_of(r) if not view.is_rail(n)}
+        head["dnp_parts"] = [_component_entry(view, x) for x in view.sorted(view.refdes)
+                             if x not in view.pop and x not in refs
+                             and any(n in block_nets for n in view.nets_of(x))][:40]
         head = {k: v for k, v in head.items() if v not in (None, "", [])}
         order = sorted(refs, key=lambda r: ({"ic": 0, "discrete": 1, "connector": 2, "test_point": 3}.get(view.cat(r), 4),
                                             natural_key(r)))
