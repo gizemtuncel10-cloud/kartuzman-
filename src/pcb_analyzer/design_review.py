@@ -2545,7 +2545,13 @@ Use only the given data; never invent part numbers, values, currents or limits. 
 ("populated": false, "dnp_parts", "dnp_on_net", "[DNP, dizili değil]") are NOT mounted: leave them out of every \
 calculation (parallel capacitance, dividers, filters, pull-ups, loads), but mention them in the reasoning (e.g. \
 "10 paralel kondansatörden C5 ve C6 dizili değil, toplam 8 × 100 nF = 800 nF") and report as a finding when their \
-absence causes a problem (a floating input whose pull-up is DNP, a missing termination, a divider half not mounted…). Status per question: "uygun", \
+absence causes a problem (a floating input whose pull-up is DNP, a missing termination, a divider half not mounted…). \
+"paths" of a pin are traced by code over the WHOLE board (not only this block) through two-pin series parts \
+(resistor, inductor, ferrite, 0 Ω, jumper; DNP parts included and marked): "→ R12 (0Ω) [B04] [DNP, dizili değil] → \
+OSC_OUT: Y1.3 (OUT) [B07]" means that pin reaches Y1.3 in block B07 only through the unmounted R12. [Bxx] is the \
+block of a part. Use them to judge where a signal comes from or goes to; do not say a connection "cannot be \
+determined from this block's data" when the paths show it, and if no path or neighbour gives a source, say the \
+board has none. Status per question: "uygun", \
 "uygun_degil", "kismen", "degerlendirilemedi" (data not enough: say exactly what is missing) or "uygulanmaz" \
 (this scope has nothing the question is about). Give findings with refs (REFDES or REFDES.PIN) for every problem. \
 Write a DETAILED reasoning for every question, like a senior engineer's review note: which parts, pins, \
@@ -2574,6 +2580,68 @@ RESPONSE_TEMPLATE_ALL = {"answers": [{"id": "Q33", "status": "uygun | uygun_degi
                                       "findings": [{"text": "Türkçe bulgu", "refs": ["U3.3"]}]}]}
 
 
+MAX_TRACE_STEPS, MAX_TRACE_PATHS = 4, 4
+_SERIES_KINDS = {"resistor", "inductor", "ferrite", "jumper"}
+
+
+def _part_label(view: BoardView, x: str, pin: str | None = None) -> str:
+    c = view.comps.get(x) or {}
+    label = f"{x}.{pin}" if pin else x
+    name = view.pin(x, pin).get("datasheet_name") if pin else None
+    what = name if name and name != pin else (view.value_short(x) or c.get("type") if view.cat(x) == "passive" else None)
+    if what:
+        label += f" ({what})"
+    if c.get("block_id"):
+        label += f" [{c['block_id']}]"
+    if x not in view.pop:
+        label += " [DNP, dizili değil]"
+    return label
+
+
+def _trace_end(view: BoardView, net: str, skip: set[str]) -> str | None:
+    if view.is_rail(net):
+        v = view.rail_v(net)
+        return f"{net} (ray {view.rail_type(net)}" + (f", {v:g} V)" if v is not None else ")")
+    ends = [_part_label(view, x, q) for x, q in view.all_members.get(net, [])
+            if x not in skip and view.cat(x) in ("ic", "discrete", "connector", "test_point")]
+    if ends:
+        return f"{net}: " + ", ".join(ends[:4]) + (f" (+{len(ends) - 4})" if len(ends) > 4 else "")
+    return None
+
+
+def board_paths(view: BoardView, r: str, net: str) -> list[str]:
+    """Pinin net'inden kartın tamamında iki pinli seri parçalar (direnç, bobin, ferrit, jumper) üzerinden yollar
+    (kullanıcı bildirimi, 2026-12-11: saat girişi DNP bir direncin arkasında kaldı, model öbür ucu blok verisinde
+    göremedi). Blok sınırında durmaz; DNP parçanın öbür ucuna da geçer ve işaretler. Bobin/ferrit/0 Ω/jumper'da devam
+    eder, dirençte durup öbür ucunu yazar; kondansatörden geçmez; entegre/ayrık/konnektör/test noktası ya da rayda
+    durur."""
+    paths: list[str] = []
+
+    def walk(cur: str, steps: list[str], seen_nets: set[str], seen_parts: set[str]) -> None:
+        for x, _q in view.all_members.get(cur, []):
+            if len(paths) >= MAX_TRACE_PATHS:
+                return
+            if x in seen_parts or view.kind(x) not in _SERIES_KINDS:
+                continue
+            nets = [m for _p, m in view.pins_of(x) if m]
+            if len(nets) != 2 or cur not in nets:
+                continue
+            other = nets[1] if nets[0] == cur else nets[0]
+            if other in seen_nets:
+                continue
+            chain = steps + [_part_label(view, x)]
+            end = _trace_end(view, other, seen_parts | {x, r})
+            short = view.kind(x) != "resistor" or view.ohm(x) == 0
+            if not short or end is not None or len(chain) >= MAX_TRACE_STEPS:
+                paths.append(" → ".join(chain + [end or other]))
+                continue
+            walk(other, chain, seen_nets | {other}, seen_parts | {x})
+
+    if net and not view.is_rail(net):
+        walk(net, [], {net}, {r})
+    return ["→ " + x for x in paths]
+
+
 def _pin_line(view: BoardView, r: str, p: str, n: str | None, ds_fn: bool) -> dict:
     pin = view.pin(r, p)
     out = {"pin": p}
@@ -2600,6 +2668,10 @@ def _pin_line(view: BoardView, r: str, p: str, n: str | None, ds_fn: bool) -> di
             out["dnp_on_net"] = [f"{x}.{q}" + (f" ({view.value_short(x) or view.value_text(x)})"
                                                if view.cat(x) == "passive" else "") + " [DNP, dizili değil]"
                                  for x, q in dnp[:10]] + ([f"+{len(dnp) - 10}"] if len(dnp) > 10 else [])
+        if view.cat(r) != "passive":
+            paths = board_paths(view, r, n)
+            if paths:
+                out["paths"] = paths
     else:
         out["net"] = None
         out["connection"] = "bağlantısız"

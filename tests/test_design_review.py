@@ -490,3 +490,26 @@ def test_dnp_parts_shown_to_model_but_marked(analysed):
     conns = [x for sc in blocks for c in sc["components"] for p in c["pins"]
              if isinstance(p.get("connection"), list) for x in p["connection"]]
     assert not any(x.split(".")[0] in dnp for x in conns)       # hesaba girecek listede DNP yok
+
+
+def test_pin_paths_cross_blocks_and_dnp_parts():
+    """Kullanıcı bildirimi (2026-12-11): saat girişi DNP bir 0 Ω'un arkasında, kaynağı başka blokta; model "blok
+    verisiyle kesinleştirilemez" dedi. Pin yolları kartın tamamında, DNP parçanın öbür ucuna da geçer."""
+    parts = [
+        comp("U1", "ic", {1: "CLK_IN", 2: "+3V3", 3: "GND"}, "B01"),
+        comp("R1", "passive", {1: "CLK_IN", 2: "OSC_A"}, None, typ="Resistor", value="0R", populated=False),
+        comp("R2", "passive", {1: "CLK_IN", 2: "OSC_B"}, "B01", typ="Resistor", value="33"),
+        comp("Y1", "discrete", {1: "OSC_A", 2: "+3V3", 3: "GND"}, "B05"),
+        comp("U9", "ic", {1: "OSC_B", 2: "+3V3", 3: "GND"}, "B06"),
+    ]
+    doc = doc_of(parts, RAILS)
+    view = dr.BoardView(doc, None, DesignReviewSettings())
+    paths = dr.board_paths(view, "U1", "CLK_IN")
+    text = " | ".join(paths)
+    assert "R1" in text and "[DNP, dizili değil]" in text and "Y1.1" in text and "[B05]" in text
+    assert "R2" in text and "U9.1" in text and "[B06]" in text
+    entry = dr._component_entry(view, "U1")
+    pin1 = next(p for p in entry["pins"] if p["pin"] == "1")
+    assert pin1["paths"] == paths and "R1.1" in pin1["dnp_on_net"][0]
+    assert dr.board_paths(view, "U1", "+3V3") == []                 # raylar izlenmez
+    assert "WHOLE board" in dr.SYSTEM_REVIEW_ALL
