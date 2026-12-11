@@ -272,9 +272,19 @@ class AllReviewer:
     """Tüm sorular modelle: bloklarda Q33 için boşta pinleri kendisi arar; KART dışında Q05 uygulanmaz."""
     def __init__(self):
         self.calls = []
+        self.board_calls = []
 
     def chat(self, messages, json_mode=True, max_tokens=None):
         task = json.loads(messages[1]["content"])
+        if "board_netlist" in task:                  # 2. aşama (kart geneli): 1. aşamanın en kötü sonucunu korur
+            self.board_calls.append((messages[0]["content"], task))
+            out = []
+            for q in task["questions"]:
+                st = [s["status"] for s in q["stage1"]] or ["degerlendirilemedi"]
+                worst = next((x for x in ("uygun_degil", "kismen", "degerlendirilemedi") if x in st), "uygun")
+                out.append({"id": q["id"], "status": worst, "reasoning": "kart geneli",
+                            "findings": [f for s in q["stage1"] for f in s["findings"]]})
+            return FakeResult(json.dumps({"answers": out}, ensure_ascii=False))
         self.calls.append((messages[0]["content"], task))
         scope = task["scope"]
         out = []
@@ -409,7 +419,7 @@ def test_thinking_model_out_of_tokens_splits_questions(analysed):
     class Thinker(AllReviewer):
         def chat(self, messages, json_mode=True, max_tokens=None):
             task = json.loads(messages[1]["content"])
-            if len(task["questions"]) > 3:
+            if "board_netlist" not in task and len(task["questions"]) > 3:
                 self.calls.append((messages[0]["content"], task))
                 res = FakeResult("", finish="length", completion=32_256)
                 res.reasoning = "düşünce " * 1000
@@ -513,3 +523,149 @@ def test_pin_paths_cross_blocks_and_dnp_parts():
     assert pin1["paths"] == paths and "R1.1" in pin1["dnp_on_net"][0]
     assert dr.board_paths(view, "U1", "+3V3") == []                 # raylar izlenmez
     assert "WHOLE board" in dr.SYSTEM_REVIEW_ALL
+
+
+class StageReviewer(AllReviewer):
+    """1. aşamada Q01 belirsiz ("başka blokta olabilir") ama uygun, Q02 kısmen; 2. aşamada ikisi de uygun.
+    ``need`` verilirse 2. aşamanın ilk çağrısında o parçanın datasheet'i istenir."""
+    def __init__(self, need=None, stage2=None):
+        super().__init__()
+        self.need = need
+        self.stage2 = stage2 or {}
+
+    def chat(self, messages, json_mode=True, max_tokens=None):
+        task = json.loads(messages[1]["content"])
+        if "board_netlist" in task:
+            self.board_calls.append((messages[0]["content"], task))
+            body = {"answers": [{"id": q["id"], "status": self.stage2.get(q["id"], "uygun"),
+                                 "reasoning": "kart geneli: kaynak bulundu", "findings": []} for q in task["questions"]]}
+            if self.need and len(self.board_calls) == 1:
+                body["need_datasheets"] = [self.need, "QQ99"]
+            return FakeResult(json.dumps(body, ensure_ascii=False))
+        self.calls.append((messages[0]["content"], task))
+        out = []
+        for q in task["questions"]:
+            if q["id"] == "Q01" and task["scope"].get("block_id"):
+                out.append({"id": "Q01", "status": "uygun", "findings": [],
+                            "reasoning": "Saat kaynağının başka blokta olup olmadığı bu blok verisiyle belirlenemez."})
+            elif q["id"] == "Q02" and task["scope"].get("block_id"):
+                out.append({"id": "Q02", "status": "kismen", "reasoning": "eksik", "findings": [
+                    {"text": "kaynak görünmüyor", "refs": [self.ref]}]})
+            else:
+                out.append({"id": q["id"], "status": "uygun", "reasoning": "tamam", "findings": []})
+        return FakeResult(json.dumps({"answers": out}, ensure_ascii=False))
+
+
+def _ds_refs(doc):
+    return [c["refdes"] for c in doc["components"] if c.get("datasheet_status") == "found"
+            and c.get("category") != "passive"]
+
+
+def test_board_stage_reasks_uncertain_questions_with_whole_board(analysed):
+    """Kullanıcı kararı (2026-12-11): "uygun değil"/"kısmen"/"değerlendirilemedi" ya da "başka blokta olabilir"
+    diyen sorular kartın tamamıyla bir kez daha sorulur; karar 1. aşamanın yerine geçer."""
+    doc, board, _ = analysed
+    refs = _ds_refs(doc)
+    rev = StageReviewer()
+    rev.ref = refs[0]
+    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    asked = {q["id"] for _s, t in rev.board_calls for q in t["questions"]}
+    assert asked == {"Q01", "Q02"}                       # uygun ve kesin olanlar yeniden sorulmaz
+    task = rev.board_calls[0][1]
+    bn = task["board_netlist"]
+    assert set(bn["parts"]) == {c["refdes"] for c in doc["components"]}          # kartın tamamı
+    dnp = next(c["refdes"] for c in doc["components"] if c.get("populated") is False)
+    assert "[DNP, dizili değil]" in bn["parts"][dnp]
+    pins = sum(len(v.split()) for v in bn["nets"].values()) + sum(len(r["pins"].split()) for r in bn["rails"].values())
+    assert pins == sum(1 for c in doc["components"] for p in c["pins"] if p.get("net"))   # hiçbir bağlantı kırpılmaz
+    assert {d["mpn"] for d in task["datasheet_digests"]} >= {doc_c["mpn"] for doc_c in doc["components"]
+                                                          if doc_c["refdes"] in refs and doc_c.get("mpn")}
+    q2 = next(q for _s, t in rev.board_calls for q in t["questions"] if q["id"] == "Q02")
+    assert q2["stage1"] and all(s["status"] != "uygulanmaz" for s in q2["stage1"])
+    sent = {r for _s, t in rev.board_calls for d in t["datasheets"] for r in d["refdes"]}
+    assert rev.ref in sent                               # 1. aşama bulgusundaki parçanın tam datasheet'i
+    assert "kartta yok" in rev.board_calls[0][0]
+    a = {x.qid: x for x in res.answers}
+    assert a["Q02"].status == dr.OK and "1. aşama: Kısmen" in a["Q02"].summary
+    assert a["Q02"].model_notes[0].startswith("Kart geneli") and any(n.startswith("1. aşama") for n in a["Q02"].model_notes)
+    assert not a["Q02"].findings
+    assert any("Q02: Kısmen → Uygun" in n for n in res.notes)
+    # Kapatılabilir (kütüphane): 2. aşama yok.
+    off = StageReviewer()
+    off.ref = refs[0]
+    res2 = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=off, budget_tokens=60_000,
+                                   whole_board=False)
+    assert not off.board_calls and {x.qid: x for x in res2.answers}["Q02"].status == dr.PARTIAL
+
+
+def test_board_stage_model_requests_datasheet(analysed):
+    """Model eksik datasheet'i ``need_datasheets`` ile ister; kod ekleyip yeniden sorar."""
+    doc, board, _ = analysed
+    refs = _ds_refs(doc)
+    mpn = {c["refdes"]: c.get("mpn") for c in doc["components"]}
+    need = next(r for r in refs if mpn[r] != mpn[refs[0]])
+    rev = StageReviewer(need=need)
+    rev.ref = refs[0]
+    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    first = {r for d in rev.board_calls[0][1]["datasheets"] for r in d["refdes"]}
+    later = {r for _s, t in rev.board_calls[1:] for d in t["datasheets"] for r in d["refdes"]}
+    assert need not in first and need in later and any("datasheet istedi, eklenip" in n for n in res.notes)
+    assert any("QQ99" not in n for n in res.notes)
+    assert {x.qid: x for x in res.answers}["Q02"].status == dr.OK
+
+
+def test_board_stage_splits_datasheets_and_skips_when_board_too_big(analysed, monkeypatch):
+    doc, board, _ = analysed
+    refs = _ds_refs(doc)
+    view = dr.BoardView(doc, board, DesignReviewSettings())
+    st = dr._BoardStage(view, DesignReviewSettings(), board, 60_000, 3.0, 8192, {}, [])
+    keys = {st.ds_key[r] for r in refs}
+    sizes = sorted(st.est(st.ds(k)) for k in keys)
+    assert len(sizes) >= 2
+    # Bütçe: kart + soru + en büyük datasheet sığar, hepsi birden sığmaz → datasheet'ler çağrılara bölünür.
+    item = {"id": "Q01", "question": "?", "stage1": []}
+    budget = st.base_tokens + st.est([item]) + 500 + sizes[-1] + 10
+    st.budget = budget
+    calls = st.plan([(item, keys)])
+    assert len(calls) > 1 and all(c["part"] for c in calls)
+    assert sorted(k for c in calls for k in c["keys"]) == sorted(keys)        # hiçbir datasheet kaybolmaz
+    assert any("çağrıya bölündü" in n for n in st.notes)
+    # Tek başına sığmayan datasheet: gönderilemedi diye yazılır.
+    st.notes, st.budget = [], st.base_tokens + st.est([item]) + 500 + sizes[0] + 5
+    calls = st.plan([(item, keys)])
+    assert calls[0]["not_sent"] and any("gönderilemedi" in n for n in st.notes)
+    # "uygun" çıkıp gönderilemeyen datasheet'e dayanan soru "kısmen" olur; en kötü durum birleşir.
+    assert dr._stage2_status([{"status": "uygun"}, {"status": "uygun_degil"}]) == dr.BAD
+    # Kart girdi bütçesine sığmazsa 2. aşama yapılmaz.
+    monkeypatch.setattr(dr, "BOARD_NETLIST_SHARE", 0.001)
+    rev = StageReviewer()
+    rev.ref = refs[0]
+    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    assert not rev.board_calls and any("2. aşama) yapılmadı" in n for n in res.notes)
+
+
+def test_board_stage_downgrades_ok_based_on_unsent_datasheet(analysed, monkeypatch):
+    doc, board, _ = analysed
+    refs = _ds_refs(doc)
+    rev = StageReviewer()
+    rev.ref = refs[0]
+
+    def plan(self, entries, depth=0):
+        return [{"items": [it], "keys": [], "depth": depth, "not_sent": [refs[0]], "part": None} for it, _k in entries]
+    monkeypatch.setattr(dr._BoardStage, "plan", plan)
+    orig = rev.chat
+
+    def chat(messages, json_mode=True, max_tokens=None):
+        res = orig(messages, json_mode, max_tokens)
+        task = json.loads(messages[1]["content"])
+        if "board_netlist" in task:
+            assert task["datasheets_not_sent"] == [refs[0]]
+            body = json.loads(res.content)
+            for x in body["answers"]:
+                x["reasoning"] = f"{refs[0]} beslemesi uygun"
+            return FakeResult(json.dumps(body, ensure_ascii=False))
+        return res
+    rev.chat = chat
+    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    q = {x.qid: x for x in res.answers}["Q02"]
+    assert q.status == dr.PARTIAL and "Gönderilemeyen datasheet" in q.summary

@@ -2258,7 +2258,7 @@ def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, di
 
 def ask_model(payload: dict, client, refdes: set[str], max_rounds: int = 3,
               system: str | None = None, issues_out: list | None = None,
-              flags: dict | None = None) -> tuple[dict[str, dict], str | None]:
+              flags: dict | None = None, need_out: list | None = None) -> tuple[dict[str, dict], str | None]:
     """Bir istek: (soru → cevap, sorun notu). Eksik cevaplar düzeltme turunda istenir; turlar bitince alınanlar kalır."""
     from .llm.client import JSONParseError, empty_answer_note, parse_json_response
     from .llm.prompts import correction_message
@@ -2283,6 +2283,8 @@ def ask_model(payload: dict, client, refdes: set[str], max_rounds: int = 3,
             obj = parse_json_response(text)
             got, errors = _parse_answers(obj, asked, refdes)
             found = _parse_issues(obj, refdes)
+            if need_out is not None and isinstance(obj, dict) and isinstance(obj.get("need_datasheets"), list):
+                need_out[:] = [str(x).strip() for x in obj["need_datasheets"] if isinstance(x, (str, int))]
             if found or not issues:
                 issues = found        # son geçerli turun listesi (turlar arası tekrar olmasın)
         except JSONParseError as exc:
@@ -2768,6 +2770,21 @@ def _question_entry(q: Question) -> dict:
 MAX_QUESTIONS_PER_CALL = 10
 
 
+def _review_rules(settings) -> dict:
+    return {"derating_percent": getattr(settings, "derating_percent", 50.0),
+            "max_ambient_c": getattr(settings, "max_ambient_c", 85.0),
+            "refdes_prefixes": list(getattr(settings, "refdes_prefixes", []) or []),
+            "block_number_digits": getattr(settings, "block_number_digits", 2),
+            "tp_series_ohm": getattr(settings, "tp_series_ohm", 10_000.0),
+            "critical_signal_patterns": list(getattr(settings, "critical_signals", []) or []),
+            "status_values": list(STATUSES) + [NA]}
+
+
+def _review_rails(view: BoardView) -> list[dict]:
+    return [{"net": n, "type": r.get("type"), "voltage": r.get("nominal_voltage"), "ground_kind": r.get("ground_kind")}
+            for n, r in view.rails.items()]
+
+
 def build_all_model_requests(view: BoardView, questions: list[Question], settings, budget_tokens: int,
                              chars_per_token: float = 3.0, max_output_tokens: int = 8192, board=None) -> list[dict]:
     """Her blok (ve KART) için bütün sorular; soru grupları çıktı sınırına, parça grupları girdi bütçesine göre."""
@@ -2777,15 +2794,7 @@ def build_all_model_requests(view: BoardView, questions: list[Question], setting
     # düşünmeye gitti) çağrı başına en fazla MAX_QUESTIONS_PER_CALL soru.
     per_call = max(3, min(len(questions) or 1, int(max_output_tokens * 0.6 / 700), MAX_QUESTIONS_PER_CALL))
     batches = [questions[i:i + per_call] for i in range(0, len(questions), per_call)]
-    rules = {"derating_percent": getattr(settings, "derating_percent", 50.0),
-             "max_ambient_c": getattr(settings, "max_ambient_c", 85.0),
-             "refdes_prefixes": list(getattr(settings, "refdes_prefixes", []) or []),
-             "block_number_digits": getattr(settings, "block_number_digits", 2),
-             "tp_series_ohm": getattr(settings, "tp_series_ohm", 10_000.0),
-             "critical_signal_patterns": list(getattr(settings, "critical_signals", []) or []),
-             "status_values": list(STATUSES) + [NA]}
-    rails = [{"net": n, "type": r.get("type"), "voltage": r.get("nominal_voltage"), "ground_kind": r.get("ground_kind")}
-             for n, r in view.rails.items()]
+    rules, rails = _review_rules(settings), _review_rails(view)
 
     def payload(scope: dict, batch: list[Question], issues: bool = False) -> dict:
         template = dict(RESPONSE_TEMPLATE_ALL, other_issues=OTHER_ISSUES_TEMPLATE) if issues else RESPONSE_TEMPLATE_ALL
@@ -2858,14 +2867,405 @@ def _merge_all(parts: list[tuple[str, dict]]) -> tuple[str, bool]:
     return _merge_status(statuses), False
 
 
+# --------------------------------------------------------------------------------------------------------------
+# 2. aşama: kart geneli (kullanıcı kararı, 2026-12-11)
+# --------------------------------------------------------------------------------------------------------------
+# Blok blok sorulduktan sonra "uygun değil", "kısmen", "değerlendirilemedi" çıkan (ya da gerekçesinde "başka blokta
+# olabilir / bu blok verisiyle belirlenemez" geçen) sorular kartın tamamıyla bir kez daha sorulur. Bağlantı verisi
+# (bütün parçalar, bütün net'ler) kırpılmaz; datasheet'li her parçanın kısa kimliği (MPN, tür, pin adları) her zaman
+# gider; tam datasheet'ler kırpılmaz, sığmazsa çağrı küçültülür (soru sayısı düşer, tek soruda datasheet'ler
+# çağrılara bölünür, sonuç en kötü durumla birleşir); model eksik datasheet'i ``need_datasheets`` ile ister
+# (en fazla 2 tur); gönderilemeyen datasheet notta yazar ve ona dayanan soru "uygun" diye kapanamaz.
+
+STAGE2_MAX_QUESTIONS = 5
+STAGE2_DS_ROUNDS = 2
+STAGE2_REASONING_CHARS = 2500
+BOARD_NETLIST_SHARE = 0.6        # kart + kısa kimlikler girdi bütçesinin en fazla bu kadarı
+_UNCERTAIN_TEXT = re.compile(
+    r"baska blok|diger blok|bu blok(un)? veri|blok verisi|blok disi|bu kapsam(da|in) veri|"
+    r"belirlenemez|kesinlestirilemez|bilinemez|dogrulanamaz|tespit edilemez|gorulemiyor|anlasilamiyor|"
+    r"(olup olmadigi|baglanip baglanmadigi) (bilinmiyor|belirsiz|gorulmuyor)|"
+    r"other block|cannot be determined|not visible in this")
+
+SYSTEM_REVIEW_BOARD = """You are an experienced electrical/electronic board DESIGN REVIEW and TEST DESIGN engineer. \
+This is the SECOND, BOARD-WIDE stage of a design review. In the first stage each question was answered block by \
+block; those answers are given under each question as "stage1". Now you see the WHOLE board: "board_netlist" lists \
+every part ("parts": type, value or MPN, [block], [DNP, dizili değil]) and every net with ALL its pins ("nets"; \
+"rails" are the verified supply/ground nets). This connectivity comes from the netlist and is exact and complete. \
+"datasheet_digests" give MPN, type and pin names/functions of every part that has a datasheet; "datasheets" give \
+the full datasheets of the parts relevant to these questions. Datasheet data may contain errors. Give the FINAL \
+verdict for each question for the whole board: check the stage-1 findings against the whole board, resolve every \
+uncertainty like "it may be in another block / connector" by looking it up in board_netlist, drop stage-1 findings \
+that the whole board disproves and keep or add the ones it confirms. Never say a connection "cannot be known" or \
+"cannot be determined from this block": the whole board is here; if something does not exist on the board, say \
+"kartta yok". Parts marked DNP are NOT mounted: leave them out of calculations but mention them, and report a \
+finding when their absence causes a problem. If you need the full datasheet of a part to decide, put its refdes \
+in "need_datasheets" (only parts listed in datasheet_digests whose full datasheet is not in "datasheets"); you \
+will be asked again with it. "datasheets_not_sent" lists datasheets that could not be sent: if your verdict \
+depends on one of them, do not answer "uygun" (use "kismen" or "degerlendirilemedi" and say what is missing). \
+When "datasheet_part" is given, only some of the full datasheets are in this call; judge with them and the whole \
+board. Status per question: "uygun", "uygun_degil", "kismen", "degerlendirilemedi" (say exactly what is missing) \
+or "uygulanmaz" (the board has nothing the question is about). Give findings with refs (REFDES or REFDES.PIN) for \
+every problem. Write a DETAILED reasoning like a senior engineer's review note: which parts, pins, nets and values \
+you checked, what the datasheet requires, what the board has, how the stage-1 answers changed and why, the risk \
+and what should be done. A question may carry "how_to_check" (follow it step by step), "good_example" / \
+"bad_example" (generic illustrations only: never search the board for those names) and "criticality". All text \
+values in Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
+
+RESPONSE_TEMPLATE_BOARD = dict(RESPONSE_TEMPLATE_ALL, need_datasheets=["U23"])
+
+
+def board_netlist(view: BoardView, rail_pins: bool = True) -> dict:
+    """Kartın sıkıştırılmış tamamı: parça → "tür değer|MPN [Bxx] [DNP]", net → pinler, raylar."""
+    parts = {}
+    for r in view.sorted(view.refdes):
+        c = view.comps[r]
+        what = view.value_short(r) if view.cat(r) == "passive" else (c.get("mpn") or view.value_short(r))
+        bits = [str(c.get("type") or view.cat(r) or "?")]
+        if what:
+            bits.append(str(what))
+        if c.get("block_id"):
+            bits.append(f"[{c['block_id']}]")
+        if r not in view.pop:
+            bits.append("[DNP, dizili değil]")
+        parts[r] = " ".join(bits)
+    nets, rails = {}, {}
+    for n in sorted(view.all_members, key=natural_key):
+        pins = " ".join(f"{x}.{q}" for x, q in view.all_members[n])
+        if view.is_rail(n):
+            rails[n] = {"type": view.rail_type(n), "voltage": view.rail_v(n)}
+            if rail_pins:
+                rails[n]["pins"] = pins
+            else:
+                rails[n]["pin_count"] = len(view.all_members[n])
+        else:
+            nets[n] = pins
+    out = {"parts": parts, "nets": nets, "rails": rails}
+    if view.unconnected:
+        out["unconnected_pins"] = " ".join(f"{x}.{q}" for x, q in view.unconnected)
+    if not rail_pins:
+        out["note"] = ("Ray net'lerinin pin listesi bütçe nedeniyle yazılmadı (yalnız sayısı); bir pinin raya bağlı "
+                       "olup olmadığı datasheet_digests ve datasheets'teki pin bağlantılarından okunur.")
+    return out
+
+
+def _ds_parts(view: BoardView) -> dict[str, list[str]]:
+    """MPN (yoksa refdes) → datasheet'li, pasif olmayan parçalar."""
+    out: dict[str, list[str]] = defaultdict(list)
+    for r in view.sorted(view.refdes):
+        c = view.comps[r]
+        if c.get("datasheet_status") == "found" and view.cat(r) != "passive":
+            out[c.get("mpn") or r].append(r)
+    return out
+
+
+def datasheet_digests(view: BoardView, functions: bool = True) -> list[dict]:
+    out = []
+    for key, refs in _ds_parts(view).items():
+        r = refs[0]
+        pins = {}
+        for p, _n in view.pins_of(r):
+            pin = view.pin(r, p)
+            name = pin.get("datasheet_name") or ""
+            fn = str(pin.get("datasheet_function") or "")
+            text = name + (f": {fn[:80]}" if functions and fn else "")
+            if text:
+                pins[p] = text
+        out.append({k: v for k, v in {"mpn": key, "type": view.comps[r].get("type"), "refdes": refs,
+                                      "pins": pins}.items() if v})
+    return out
+
+
+def _full_datasheet(view: BoardView, r: str, board) -> dict:
+    out = _datasheet_entry(view, r, board) or {"mpn": view.comps[r].get("mpn")}
+    pins = []
+    for p, n in view.pins_of(r):
+        pin = view.pin(r, p)
+        line = {"pin": p, "net": n}
+        for k, short in (("datasheet_name", "name"), ("datasheet_function", "function"),
+                         ("datasheet_electrical", "electrical"), ("datasheet_connection", "connection"),
+                         ("datasheet_details", "details")):
+            if pin.get(k):
+                line[short] = pin[k]
+        pins.append(line)
+    out["pins"] = pins
+    return out
+
+
+def _mentioned(view: BoardView, text: str) -> set[str]:
+    return {t for t in re.findall(r"[A-Za-z][A-Za-z0-9_]*\d[A-Za-z0-9_]*", text or "") if t in view.refdes}
+
+
+def needs_board_stage(answer: Answer, parts: list[tuple[str, dict]]) -> bool:
+    if answer.brs:
+        return False
+    if not parts:
+        return answer.status == PENDING           # model cevap vermedi: kartla bir kez daha
+    if answer.status in (BAD, PARTIAL):
+        return True
+    if answer.status == UNKNOWN:
+        return any(p["status"] != NA for _g, p in parts)    # her kapsamda uygulanmaz: kartta devre yok
+    return any(_UNCERTAIN_TEXT.search(fold(p["reasoning"] + " " + " ".join(f["text"] for f in p["findings"])))
+               for _g, p in parts if p["status"] != NA)
+
+
+def _stage1_entries(parts: list[tuple[str, dict]]) -> list[dict]:
+    out = []
+    for group, p in parts:
+        if p["status"] == NA:
+            continue
+        text = p["reasoning"]
+        if len(text) > STAGE2_REASONING_CHARS:
+            text = text[:STAGE2_REASONING_CHARS] + " …[kısaltıldı]"
+        out.append({"scope": group, "status": p["status"], "reasoning": text,
+                    "findings": [{"text": f["text"], "refs": f["refs"]} for f in p["findings"]]})
+    return out
+
+
+class _BoardStage:
+    """2. aşamanın istekleri: ortak kısım (kart + kısa kimlikler) her çağrıda; sorular ve tam datasheet'ler
+    bütçeye göre paketlenir."""
+
+    def __init__(self, view: BoardView, settings, board, budget_tokens: int, chars_per_token: float,
+                 max_output_tokens: int, rules: dict, rails: list) -> None:
+        from .tokens import estimate_tokens
+        self.est = lambda obj: estimate_tokens(obj, chars_per_token)   # noqa: E731
+        self.view, self.board, self.budget = view, board, budget_tokens
+        self.notes: list[str] = []
+        self.ds_key = {r: k for k, refs in _ds_parts(view).items() for r in refs}
+        self.full: dict[str, dict] = {}
+        limit = budget_tokens * BOARD_NETLIST_SHARE
+        self.base = None
+        for rail_pins, fns in ((True, True), (False, True), (False, False)):
+            base = {"task": "Final board-wide verdict for each question (stage 2).",
+                    "board_netlist": board_netlist(view, rail_pins), "datasheet_digests": datasheet_digests(view, fns),
+                    "rules": rules, "verified_rails": rails}
+            if self.est(base) <= limit:
+                self.base = base
+                if not rail_pins:
+                    self.notes.append("Kart geneli: ray net'lerinin pin listesi bütçe nedeniyle yalnız sayı olarak "
+                                      "gönderildi.")
+                if not fns:
+                    self.notes.append("Kart geneli: datasheet kısa kimliklerinde pin görevleri bütçe nedeniyle "
+                                      "yazılmadı (pin adları var).")
+                break
+        self.base_tokens = self.est(self.base) if self.base else 0
+        per_call = int(max_output_tokens * 0.6 / 900)
+        self.per_call = max(1, min(STAGE2_MAX_QUESTIONS, per_call))
+
+    def ds(self, key: str) -> dict:
+        if key not in self.full:
+            refs = _ds_parts(self.view).get(key) or [key]
+            self.full[key] = dict(_full_datasheet(self.view, refs[0], self.board), refdes=refs)
+        return self.full[key]
+
+    def wanted(self, parts: list[tuple[str, dict]]) -> set[str]:
+        refs: set[str] = set()
+        for _g, p in parts:
+            if p["status"] == NA:
+                continue
+            refs |= _mentioned(self.view, p["reasoning"])
+            for f in p["findings"]:
+                refs |= {x.split(".")[0] for x in f["refs"]} | _mentioned(self.view, f["text"])
+        return {self.ds_key[r] for r in refs if r in self.ds_key}
+
+    def _payload(self, items: list[dict], keys: list[str], not_sent: list[str], part: str | None = None) -> dict:
+        p = dict(self.base, questions=items, datasheets=[self.ds(k) for k in keys],
+                 response_template=RESPONSE_TEMPLATE_BOARD)
+        if not_sent:
+            p["datasheets_not_sent"] = not_sent
+        if part:
+            p["datasheet_part"] = part
+        return p
+
+    def plan(self, entries: list[tuple[dict, set[str]]], depth: int = 0) -> list[dict]:
+        """entries: (soru girdisi + stage1, istenen datasheet anahtarları). Önce birden çok soru bir çağrıda;
+        sığmayan soru tek başına; tek soru da sığmazsa datasheet'ler çağrılara bölünür."""
+        out, cur, cur_keys = [], [], set()
+
+        def size(items, keys):
+            return self.base_tokens + self.est(items) + sum(self.est(self.ds(k)) for k in keys) + 500
+
+        def flush():
+            if cur:
+                out.append({"items": list(cur), "keys": sorted(cur_keys), "depth": depth})
+
+        for item, keys in entries:
+            if cur and (len(cur) >= self.per_call or size(cur + [item], cur_keys | keys) > self.budget):
+                flush()
+                cur, cur_keys = [], set()
+            if size([item], keys) <= self.budget:
+                cur.append(item)
+                cur_keys |= keys
+                continue
+            # Tek soru bile sığmıyor: datasheet'ler çağrılara bölünür (her çağrıda kartın tamamı).
+            room = self.budget - size([item], set())
+            groups, g, used, not_sent = [], [], 0, []
+            for k in sorted(keys, key=lambda k: -self.est(self.ds(k))):
+                t = self.est(self.ds(k))
+                if t > room:
+                    not_sent.append(k)
+                    continue
+                if g and used + t > room:
+                    groups.append(g)
+                    g, used = [], 0
+                g.append(k)
+                used += t
+            if g or not groups:
+                groups.append(g)
+            names = [", ".join(self.ds(k).get("refdes") or [k]) for k in not_sent]
+            if not_sent:
+                self.notes.append(f"{item['id']}: datasheet gönderilemedi (tek başına bütçeyi aşıyor): "
+                                  f"{'; '.join(names)}.")
+            for i, gk in enumerate(groups):
+                out.append({"items": [item], "keys": gk, "depth": depth, "not_sent": names,
+                            "part": f"{i + 1}/{len(groups)}" if len(groups) > 1 else None})
+            if len(groups) > 1:
+                self.notes.append(f"{item['id']}: datasheet'ler {len(groups)} çağrıya bölündü (her çağrıda kartın "
+                                  "tamamı); sonuç en kötü durumla birleştirildi.")
+        flush()
+        return out
+
+    def payload(self, call: dict) -> dict:
+        return self._payload(call["items"], call["keys"], call.get("not_sent") or [], call.get("part"))
+
+
+def _stage2_status(results: list[dict]) -> str:
+    statuses = [r["status"] for r in results if r["status"] != NA]
+    return _merge_status(statuses) if statuses else NA
+
+
+def run_board_stage(view: BoardView, answers: list[Answer], by_q: dict, questions: list[Question], client, settings,
+                    board, budget_tokens: int, chars_per_token: float, max_rounds: int, max_output_tokens: int,
+                    rules: dict, rails: list, result: ReviewResult, report, cancelled) -> None:
+    """2. aşama: seçilen sorular kartın tamamıyla; karar 1. aşamanın yerine geçer."""
+    qmap = {q.qid: q for q in questions}
+    picked = [a for a in answers if a.qid in qmap and needs_board_stage(a, by_q.get(a.qid) or [])]
+    if not picked:
+        result.notes.append("Kart geneli (2. aşama): yeniden sorulacak soru yok.")
+        return
+    st = _BoardStage(view, settings, board, budget_tokens, chars_per_token, max_output_tokens, rules, rails)
+    if st.base is None:
+        result.notes.append(f"Kart geneli (2. aşama) yapılmadı: kartın bağlantı verisi girdi bütçesine sığmıyor "
+                            f"({len(picked)} soru 1. aşama sonucuyla kaldı).")
+        return
+    result.notes.extend(st.notes)
+    st.notes = []
+    entries = []
+    for a in picked:
+        parts = by_q.get(a.qid) or []
+        item = dict(_question_entry(qmap[a.qid]), stage1=_stage1_entries(parts))
+        entries.append((item, st.wanted(parts)))
+    queue = st.plan(entries)
+    got_by_q: dict[str, list[dict]] = defaultdict(list)
+    sent_ok: dict[str, bool] = {}
+    done = 0
+    while queue:
+        if cancelled and cancelled():
+            result.notes.append("Kart geneli (2. aşama): kullanıcı durdurdu; kalan sorular 1. aşama sonucuyla kaldı.")
+            break
+        call = queue.pop(0)
+        qs = [it["id"] for it in call["items"]]
+        report(done, done + 1 + len(queue), f"Kart geneli: {qs[0]}–{qs[-1]}")
+        done += 1
+        payload = st.payload(call)
+        flags, need = {}, []
+        try:
+            got, problem = ask_model(payload, client, view.refdes, max_rounds, system=SYSTEM_REVIEW_BOARD,
+                                     flags=flags, need_out=need)
+        except Exception as exc:          # noqa: BLE001
+            got, problem = {}, f"{type(exc).__name__}: {exc}"
+        result.calls += 1
+        if flags.get("exhausted") and not got and len(call["items"]) > 1:
+            half = (len(call["items"]) + 1) // 2
+            queue[:0] = [dict(call, items=call["items"][:half]), dict(call, items=call["items"][half:])]
+            result.notes.append(f"Kart geneli ({qs[0]}–{qs[-1]}): model çıktı sınırını düşünmeye harcadı; sorular "
+                                "ikiye bölünüp yeniden soruldu.")
+            continue
+        # Model eksik datasheet istedi: eklenip yeniden sorulur (en fazla STAGE2_DS_ROUNDS tur).
+        asked_keys = set(call["keys"])
+        new_keys, no_ds = set(), []
+        for r in need:
+            r = r.split(".")[0]
+            if r in st.ds_key:
+                if st.ds_key[r] not in asked_keys:
+                    new_keys.add(st.ds_key[r])
+            elif r in view.refdes:
+                no_ds.append(r)
+        if no_ds:
+            result.notes.append(f"Kart geneli ({qs[0]}–{qs[-1]}): model datasheet istedi ama kartta datasheet'i yok: "
+                                f"{', '.join(sorted(set(no_ds), key=natural_key))}.")
+        if new_keys and call["depth"] < STAGE2_DS_ROUNDS and not call.get("part"):
+            names = sorted({r for k in new_keys for r in st.ds(k).get("refdes") or [k]}, key=natural_key)
+            result.notes.append(f"Kart geneli ({qs[0]}–{qs[-1]}): model datasheet istedi, eklenip yeniden soruldu: "
+                                f"{', '.join(names)}.")
+            queue[:0] = st.plan([(it, asked_keys | new_keys) for it in call["items"]], call["depth"] + 1)
+            result.notes.extend(st.notes)
+            st.notes = []
+            continue
+        if new_keys:
+            names = sorted({r for k in new_keys for r in st.ds(k).get("refdes") or [k]}, key=natural_key)
+            call = dict(call, not_sent=list(call.get("not_sent") or []) + names)
+            result.notes.append(f"Kart geneli ({qs[0]}–{qs[-1]}): istenen datasheet gönderilemedi (tur sınırı): "
+                                f"{', '.join(names)}.")
+        if problem:
+            result.notes.append(f"Kart geneli ({qs[0]}–{qs[-1]}): {problem}")
+        for qid, ans in got.items():
+            ans = dict(ans, not_sent=list(call.get("not_sent") or []), part=call.get("part"))
+            got_by_q[qid].append(ans)
+            sent_ok[qid] = True
+    changes = []
+    for a in picked:
+        res = got_by_q.get(a.qid)
+        if not res:
+            continue
+        old = a.status
+        new = _stage2_status(res)
+        downgraded = []
+        if new == OK:
+            for x in res:
+                used = _mentioned(view, x["reasoning"]) | {f.split(".")[0] for fd in x["findings"] for f in fd["refs"]}
+                downgraded += [name for name in x["not_sent"] if set(name.split(", ")) & used]
+            if downgraded:
+                new = PARTIAL
+        if new == NA:
+            a.status = UNKNOWN
+            a.summary = "Kart geneli (2. aşama): kartta bu soruyla ilgili devre yok (\"uygulanmaz\")."
+        else:
+            a.status = new
+            label_old = STATUS_LABELS.get(old, old) if old != PENDING else "cevapsız"
+            a.summary = (f"Kart geneli (2. aşama) karar: {STATUS_LABELS.get(new, new)}"
+                         + (f" (1. aşama: {label_old})." if old != new else " (1. aşamayla aynı)."))
+        if downgraded:
+            a.summary += (f" Gönderilemeyen datasheet'e ({'; '.join(downgraded)}) dayandığı için \"uygun\" "
+                          "yerine \"kısmen\".")
+        stage1_notes = [f"1. aşama — {n}" for n in a.model_notes]
+        stage1_findings = [f"1. aşama bulgusu ({fd.block_id or CARD}): {fd.text}" for fd in a.findings]
+        a.model_notes, a.findings = [], []
+        for x in res:
+            prefix = "Kart geneli" + (f" (datasheet grubu {x['part']})" if x.get("part") else "")
+            if x["reasoning"]:
+                a.model_notes.append(f"{prefix} [{STATUS_LABELS.get(x['status'], x['status'])}] {x['reasoning']}")
+            for fd in x["findings"]:
+                a.findings.append(Finding(fd["text"], fd["refs"], None, "model"))
+        a.model_notes += stage1_notes + stage1_findings
+        if (a.status if new != NA else NA) != old:
+            changes.append(f"{a.qid}: {STATUS_LABELS.get(old, 'cevapsız')} → "
+                           f"{STATUS_LABELS.get(a.status, a.status) if new != NA else 'uygulanmaz'}")
+    result.notes.append(f"Kart geneli (2. aşama): {len(picked)} soru kartın tamamıyla yeniden soruldu, "
+                        f"{len(got_by_q)} soruya cevap alındı" + (f"; değişenler: {', '.join(changes)}." if changes
+                                                                   else "; sonuç değişmedi."))
+
+
 BRS_MISSING = "BRS'ye bağımlı soru: BRS dosyası yüklenmediği için değerlendirilmedi."
 
 
 def run_all_model_review(doc: dict, settings, board=None, client=None, budget_tokens: int = 40_000,
                          chars_per_token: float = 3.0, max_rounds: int = 3, max_output_tokens: int = 8192,
                          progress=None, cancelled=None, source: str = "", model_name: str | None = None,
-                         notes: list[str] | None = None) -> ReviewResult:
-    """Bütün aktif sorular yalnız modelle cevaplanır (kod değerlendirmesi yok)."""
+                         notes: list[str] | None = None, whole_board: bool = True) -> ReviewResult:
+    """Bütün aktif sorular yalnız modelle cevaplanır (kod değerlendirmesi yok). 1. aşama blok blok; 2. aşamada
+    sonucu belirsiz/uygunsuz sorular kartın tamamıyla yeniden sorulur (``run_board_stage``)."""
     doc, added = with_board_datasheets(doc, board)
     view = BoardView(doc, board, settings)
     questions = review_questions(settings)
@@ -2942,7 +3342,6 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
             result.issues.append(Issue(f"M{len(result.issues) + 1:03d}", it["kind"], it["text"], it["refs"],
                                        None if group == CARD else group, it["datasheet_claim"], it["netlist_evidence"],
                                        it["reasoning"], it["severity"], "model"))
-    report(done, done, "Tamamlandı")
     for a in answers:
         parts = by_q.get(a.qid) or []
         if not parts:
@@ -2960,6 +3359,12 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
                 a.model_notes.append(prefix + f"[{STATUS_LABELS.get(ans['status'], ans['status'])}] " + ans["reasoning"])
             for fd in ans["findings"]:
                 a.findings.append(Finding(fd["text"], fd["refs"], None if group == CARD else group, "model"))
+    if whole_board and not (cancelled and cancelled()):
+        stage_report = lambda d, total, msg: report(done + d, done + total, msg)    # noqa: E731
+        run_board_stage(view, answers, by_q, questions, client, settings, board, budget_tokens, chars_per_token,
+                        max_rounds, max_output_tokens, _review_rules(settings), _review_rails(view), result,
+                        stage_report, cancelled)
+    report(1, 1, "Tamamlandı")
     mark_unanswered(answers, "Model cevabı alınamadı.")
     return result
 
