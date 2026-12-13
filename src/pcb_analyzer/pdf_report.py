@@ -849,6 +849,37 @@ def write_report(data: ReportData, path: Path) -> Path:
     return path
 
 
+def simple_pdf(path: Path, pages: list[list[tuple[float, float, str]]],
+               size: tuple[float, float] = (595.0, 842.0)) -> Path:
+    """Metni her yerde okunabilen basit PDF (standart Helvetica, Latin-1). (x, y) sol üstten, PDF birimi.
+    Testler ve .exe öz-denetimi içindir (Qt'nin yazdığı PDF'te metin katmanı platforma göre değişir)."""
+    def esc(t: str) -> str:
+        return t.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    w, h = size
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", None,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
+    kids = []
+    for items in pages:
+        stream = "".join(f"BT /F1 8 Tf {x:g} {h - y:g} Td ({esc(t)}) Tj ET\n" for x, y, t in items)
+        data = stream.encode("latin-1")
+        objs.append(f"<< /Length {len(data)} >>\nstream\n" + stream + "endstream")
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:g} {h:g}] /Resources << /Font << /F1 3 0 R >> >> "
+                    f"/Contents {len(objs)} 0 R >>")
+        kids.append(f"{len(objs)} 0 R")
+    objs[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, obj in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{obj}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{o:010d} 00000 n \n" for o in offsets).encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    Path(path).write_bytes(bytes(out))
+    return Path(path)
+
+
 def make_pdf_report(result: dr.ReviewResult, doc: dict, out_dir: Path, **kw) -> Path:
     """Arayüzsüz kullanım ve testler: verileri hazırlar ve ``tasarim_kontrolu.pdf`` yazar."""
     data = build_report(result, doc, **kw)

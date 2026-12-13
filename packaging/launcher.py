@@ -61,13 +61,17 @@ def _pdf_check() -> bool:
     import traceback
     from pathlib import Path
     try:
-        from pcb_analyzer.pdf_report import PdfIndex, ReportData, write_report
+        from pcb_analyzer.pdf_report import PdfIndex, ReportData, simple_pdf, write_report
         with tempfile.TemporaryDirectory() as tmp:
-            out = write_report(ReportData("Oz denetim raporu", ["KARTAI"], [], []), Path(tmp) / "rapor.pdf")
-            idx = PdfIndex(out)
-            hits = idx.find("Oz denetim")
+            src = simple_pdf(Path(tmp) / "ds.pdf", [[(40, 60, "Supply voltage range: 2.7 V to 5.5 V")]])
+            idx = PdfIndex(src)
+            hits = idx.find("supply voltage range")
             ok = bool(hits) and idx.crop_png(0, (0, 0, 300, 300), hits, 1.0)[:4] == b"\x89PNG"
             idx.close()
+            out = write_report(ReportData("Oz denetim raporu", ["KARTAI"], [], []), Path(tmp) / "rapor.pdf")
+            rep = PdfIndex(out)
+            ok = ok and len(rep) >= 1
+            rep.close()
             return ok
     except Exception:  # noqa: BLE001
         traceback.print_exc()

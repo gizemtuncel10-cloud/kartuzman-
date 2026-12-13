@@ -19,21 +19,12 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-def write_pdf(path: Path, pages: list[list[tuple[int, int, str]]], size=QtGui.QPageSize.A4) -> Path:
-    """Metni aranabilir sentetik PDF (sayfa başına (x, y, metin) listesi, 72 dpi)."""
-    from PySide6.QtGui import QFont, QPainter, QPageSize, QPdfWriter
-    w = QPdfWriter(str(path))
-    w.setPageSize(QPageSize(size))
-    w.setResolution(72)
-    p = QPainter(w)
-    p.setFont(QFont("Sans", 8))
-    for i, items in enumerate(pages):
-        if i:
-            w.newPage()
-        for x, y, text in items:
-            p.drawText(x, y, text)
-    p.end()
-    return path
+A4, A3 = (595.0, 842.0), (842.0, 1191.0)
+
+
+def write_pdf(path: Path, pages: list[list[tuple[int, int, str]]], size=A4) -> Path:
+    """Metni aranabilir sentetik PDF (sayfa başına (x, y, metin); Helvetica, her platformda aynı metin)."""
+    return pr.simple_pdf(path, pages, size)
 
 
 DS_PAGES = [
@@ -92,7 +83,7 @@ def pdfs(app, tmp_path):
     ds = tmp_path / "pdf"
     ds.mkdir()
     write_pdf(ds / "MAKER_XYZ100-TR.pdf", DS_PAGES)
-    sch = write_pdf(tmp_path / "sema.pdf", SCH_PAGES, QtGui.QPageSize.A3)
+    sch = write_pdf(tmp_path / "sema.pdf", SCH_PAGES, A3)
     return ds, sch
 
 
@@ -146,9 +137,11 @@ def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
     assert "max 6.0 V" in issue_ev.datasheets[0].snippets[0].quote
     out = pr.write_report(data, tmp_path / "out" / pr.PDF_NAME)
     import pypdfium2 as pdfium
-    doc = pdfium.PdfDocument(str(out))
-    text = "".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
-    assert "Hata/Kritik sorular" in text and "M001" in text and "sayfa 2" in text and "M002" not in text
+    assert len(pdfium.PdfDocument(str(out))) >= 1             # Qt'nin metin katmanı platforma göre değişir
+    images: dict = {}
+    page = pr.report_html(data, images)
+    assert "Hata/Kritik sorular (2)" in page and "M001" in page and "sayfa 2" in page and "M002" not in page
+    assert len(images) >= 4
 
 
 def test_missing_pdfs_are_reported_not_invented(pdfs, tmp_path):
