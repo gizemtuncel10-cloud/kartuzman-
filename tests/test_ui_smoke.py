@@ -447,8 +447,9 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert "Tamamlandı" in review.status.text(), review.status.text()
     assert review.result.calls > 0 and not any(a.status == "model_bekliyor" for a in review.result.answers)
     assert review.table.rowCount() == len(review.result.answers) + len(review.result.issues)
-    for name in ("tasarim_kontrolu.json", "tasarim_kontrolu.md", "tasarim_kontrolu.xlsx"):
-        assert (tmp_path / name).exists()
+    for name in ("tasarim_kontrolu.json", "tasarim_kontrolu.md", "tasarim_kontrolu.xlsx", "tasarim_kontrolu.pdf"):
+        assert (tmp_path / name).exists()                     # PDF raporu kontrol bitince kendiliğinden
+    assert "PDF raporu yazıldı" in review.status.text()
     assert all(a.source == "model" for a in review.result.answers) and review.result.issues
     q22 = next(a for a in review.result.answers if a.qid == "Q22")
     assert q22.status == "kismen" and any(f.source == "model" for f in q22.findings)
@@ -459,6 +460,7 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert review.save(str(tmp_path / "kontrol")) and (tmp_path / "kontrol" / "tasarim_kontrolu.xlsx").exists()
     copied = results.export(target=str(tmp_path / "paylas2"), split=False)
     assert tmp_path / "paylas2" / "tasarim_kontrolu.md" in copied
+    assert tmp_path / "paylas2" / "tasarim_kontrolu.pdf" in copied
     review.model_combo.clear()                                     # model yok: başlatılamaz
     assert not review.start_button.isEnabled()
     assert not review.start() and "Model yok" in review.status.text()
@@ -903,6 +905,16 @@ def test_review_page_netlist_only_all_questions_by_model(window, app, tmp_path):
         review.filter_combo.setCurrentIndex(review.filter_combo.findData("class:" + label))
         assert review.table.rowCount() == len(items) and "Kritikliğe göre" in review.counts_label.text()
         review.filter_combo.setCurrentIndex(0)
+    # PDF raporu (kullanıcı kararı, 2026-12-13): datasheet PDF klasörü + şematik PDF seçilir, rapor yazılır.
+    from test_pdf_report import SCH_PAGES, write_pdf
+    sch = write_pdf(tmp_path / "sema.pdf", SCH_PAGES)
+    assert review.choose_schematic(str(sch)) and review.choose_datasheet_pdf_dir(str(tmp_path))
+    assert window.config.design_review.schematic_pdf == str(sch)
+    assert review.pdf_button.isEnabled() and review.make_pdf(str(tmp_path / "rapor"), client=rev)
+    _wait_for_tasks(app)
+    assert review.pdf_path == tmp_path / "rapor" / "tasarim_kontrolu.pdf" and review.pdf_path.exists()
+    assert "PDF raporu yazıldı" in review.status.text(), review.status.text()
+    assert review.save(str(tmp_path / "kayit")) and (tmp_path / "kayit" / "tasarim_kontrolu.pdf").exists()
 
 
 def test_settings_question_list_from_excel(window, app, tmp_path, monkeypatch):

@@ -27,7 +27,7 @@ jobs:
       - name: Bağımlılıklar
         run: |
           python -m pip install --upgrade pip
-          python -m pip install PySide6-Essentials httpx networkx jsonschema keyring truststore pytest pyinstaller
+          python -m pip install PySide6-Essentials httpx networkx jsonschema keyring truststore pypdfium2 pytest pyinstaller
           python -m pip install --no-deps -e .
 
       - name: Testler

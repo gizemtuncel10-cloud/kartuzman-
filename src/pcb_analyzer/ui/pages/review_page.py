@@ -4,6 +4,8 @@ Tasarım gözden geçirme listesindeki bütün sorular seçilen modelle, blok bl
 2026-12-07: "Kod + model" yöntemi kaldırıldı). Kaynak analiz dosyası (kart bilgi JSON'u) ya da analiz dosyası yoksa
 netlist + datasheet klasörüdür; kod yalnız modele gidecek veriyi hazırlar. Sonuç
 ``tasarim_kontrolu.json/.md/.xlsx`` olarak analiz dosyasının klasörüne yazılır (dışa aktarmaya dahildir).
+PDF raporu (kullanıcı kararı, 2026-12-13): Hata/Kritik sorular ve önemi yüksek uyumsuzluklar; bulgu başına netlist,
+datasheet JSON'u, datasheet PDF'inden ve şematik PDF'inden vurgulu kesitler (``pdf_report.py``).
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from ... import design_review as dr
+from ... import pdf_report as pr
 from ...config import AppConfig
 from ..state import AppState
 from .. import theme
@@ -55,6 +58,11 @@ class ReviewPage(QWidget):
         self.netlist_path: str | None = None
         self.datasheet_dir: str | None = None
         self._load_task = None
+        self._pdf_task = None
+        self._pdf_prefix = ""
+        self.review_doc: dict | None = None     # kontrolde kullanılan belge (analiz dosyası yoksa netlist'ten kurulan)
+        self.review_board = None
+        self.pdf_path: Path | None = None
 
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
@@ -92,6 +100,27 @@ class ReviewPage(QWidget):
         self.datasheet_button.clicked.connect(lambda: self.choose_datasheet_dir())
         files.addWidget(self.datasheet_button)
         layout.addLayout(files)
+
+        pdfs = QHBoxLayout()
+        pdfs.addWidget(QLabel("PDF raporu:"))
+        self.pdf_label = QLabel()
+        self.pdf_label.setWordWrap(True)
+        pdfs.addWidget(self.pdf_label, 1)
+        self.ds_pdf_button = QPushButton("Datasheet PDF klasörü…")
+        self.ds_pdf_button.setToolTip("Datasheet PDF'leri (dosya adları datasheet JSON'larıyla aynı: X.json → X.pdf). "
+                                      "Raporda bulgunun dayandığı yer vurgulanarak gösterilir.")
+        self.ds_pdf_button.clicked.connect(lambda: self.choose_datasheet_pdf_dir())
+        pdfs.addWidget(self.ds_pdf_button)
+        self.sch_button = QPushButton("Şematik PDF…")
+        self.sch_button.setToolTip("Kartın şematiği (metni aranabilir PDF). Raporda parçanın şematikteki yeri gösterilir.")
+        self.sch_button.clicked.connect(lambda: self.choose_schematic())
+        pdfs.addWidget(self.sch_button)
+        self.pdf_button = QPushButton("PDF raporu oluştur")
+        self.pdf_button.setToolTip("Hata/Kritik sorular ve önemi yüksek uyumsuzluklar; kanıtlarıyla "
+                                   f"{pr.PDF_NAME} olarak yazılır (kontrol bitince kendiliğinden de oluşturulur).")
+        self.pdf_button.clicked.connect(lambda: self.make_pdf())
+        pdfs.addWidget(self.pdf_button)
+        layout.addLayout(pdfs)
 
         row = QHBoxLayout()
         row.addWidget(QLabel("Model:"))
@@ -152,6 +181,7 @@ class ReviewPage(QWidget):
         self.state.board_changed.connect(lambda *_: (self._update_board_label(), self._update_buttons()))
         self.refresh_models()
         self._update_board_label()
+        self._update_pdf_label()
         self._render()
 
     # --- kaynak -------------------------------------------------------------------------------------------
@@ -163,6 +193,7 @@ class ReviewPage(QWidget):
         self._run_id += 1                 # süren işin sonucu yeni belgeye yazılmasın
         self.doc, self.source, self.out_dir = doc, source, out_dir
         self.result, self.written = None, []
+        self.pdf_path = None
         meta = doc.get("meta") or {}
         self.source_label.setText(f"{meta.get('board_name') or 'kart'}: {len(doc.get('components') or [])} parça, "
                                   f"{len(doc.get('blocks') or [])} blok. {source}")
@@ -367,9 +398,10 @@ class ReviewPage(QWidget):
                 d, notes = dr.board_document(board, config, rails, blocks, discs, split_budget)
             res = dr.run_all_model_review(d, settings, board, client, budget, cpt, rounds, max_out, report,
                                           cancelled, source, name, notes)
-            return run_id, res
+            return run_id, res, d, board
 
         self.result, self.written = None, []
+        self.pdf_path = None
         self._fill_table()
         self.status.setText("Sorular modele soruluyor…")
         task = BackgroundTask(work)
@@ -382,11 +414,12 @@ class ReviewPage(QWidget):
         return True
 
     def _on_full_done(self, payload) -> None:
-        run_id, res = payload
+        run_id, res, used_doc, used_board = payload
         if run_id != self._run_id:
             return
         self._task = None
         self.result = res
+        self.review_doc, self.review_board = used_doc, used_board
         msg = f"Tamamlandı: {res.calls} model çağrısı."
         if res.notes:
             msg += f" {len(res.notes)} not (dosyada ve aşağıda)."
@@ -401,6 +434,9 @@ class ReviewPage(QWidget):
         self._finish()
 
     def stop(self) -> None:
+        if self._pdf_task is not None:
+            self._stop.set()
+            self.status.setText("PDF raporu durduruluyor: hazırlananlarla yazılacak…")
         if self._task is not None:
             self._stop.set()
             self.status.setText("Durduruluyor: süren model çağrısı bitince kalan sorular bırakılır…")
@@ -415,6 +451,8 @@ class ReviewPage(QWidget):
                 self.status.setText(self.status.text() + " " + explain_write_error(f"Dosyalar yazılamadı: {exc}"))
         self._update_buttons()
         self._fill_table()
+        if self.result is not None and self.out_dir is not None and self.review_doc is not None:
+            self.make_pdf(prefix=self.status.text())
 
     def save(self, folder: str | None = None) -> list[Path]:
         if self.result is None:
@@ -430,8 +468,124 @@ class ReviewPage(QWidget):
             from ...outdir import explain_write_error
             self.status.setText(explain_write_error(f"Dosyalar yazılamadı: {exc}"))
             return []
-        self.status.setText(f"Kaydedildi: {Path(folder) / (dr.FILE_STEM + '.xlsx')} (.json, .md).")
+        msg = f"Kaydedildi: {Path(folder) / (dr.FILE_STEM + '.xlsx')} (.json, .md)."
+        if self.pdf_path is not None and self.pdf_path.exists():
+            import shutil
+            target = Path(folder) / pr.PDF_NAME
+            try:
+                if target.resolve() != self.pdf_path.resolve():
+                    shutil.copyfile(self.pdf_path, target)
+                self.written.append(target)
+                msg = msg[:-2] + ", .pdf)."
+            except OSError as exc:
+                msg += f" PDF kopyalanamadı: {exc}"
+        self.status.setText(msg)
         return self.written
+
+    # --- PDF raporu ---------------------------------------------------------------------------------------
+
+    def _update_pdf_label(self) -> None:
+        s = self.config.design_review
+        ds = Path(s.datasheet_pdf_dir).name if s.datasheet_pdf_dir else "seçilmedi"
+        sch = Path(s.schematic_pdf).name if s.schematic_pdf else "seçilmedi"
+        text = f"datasheet PDF klasörü: {ds} · şematik: {sch}"
+        if self._pdf_task is not None:
+            text += " · oluşturuluyor…"
+        elif self.pdf_path is not None:
+            text += f" · yazıldı: {self.pdf_path}"
+        self.pdf_label.setText(text)
+
+    def choose_datasheet_pdf_dir(self, path: str | None = None) -> bool:
+        if path is None:
+            start = self.config.design_review.datasheet_pdf_dir or self.datasheet_dir or str(Path.home())
+            path = QFileDialog.getExistingDirectory(self, "Datasheet PDF klasörü", start)
+            if not path:
+                return False
+        self.config.design_review.datasheet_pdf_dir = path
+        self._save_config()
+        self._update_pdf_label()
+        return True
+
+    def choose_schematic(self, path: str | None = None) -> bool:
+        if path is None:
+            s = self.config.design_review.schematic_pdf
+            start = str(Path(s).parent) if s else str(Path.home())
+            path, _ = QFileDialog.getOpenFileName(self, "Şematik PDF", start, "PDF (*.pdf)")
+            if not path:
+                return False
+        self.config.design_review.schematic_pdf = path
+        self._save_config()
+        self._update_pdf_label()
+        return True
+
+    def _save_config(self) -> None:
+        from ...config import save_config
+        try:
+            save_config(self.config)
+        except OSError:
+            pass
+
+    def make_pdf(self, folder: str | None = None, client=None, prefix: str = "") -> bool:
+        """PDF raporu arka planda hazırlanır (arama, kesitler; gerekirse model yer bulur), bitince yazılır.
+        ``client`` testler içindir; verilmezse seçili model kullanılır."""
+        from ...llm import make_client
+        if self.result is None or self.review_doc is None or self._pdf_task is not None or self._task is not None:
+            return False
+        out = Path(folder) if folder else self.out_dir
+        if out is None:
+            start = str(Path.home())
+            chosen = QFileDialog.getExistingDirectory(self, "PDF raporunun klasörü", start)
+            if not chosen:
+                return False
+            out = Path(chosen)
+        if client is None:
+            model_id = self.model_combo.currentData()
+            model = self.config.model(model_id) if model_id is not None else None
+            client = make_client(model, self.config) if model is not None else None
+        s = self.config.design_review
+        result, doc, board, settings = self.result, self.review_doc, self.review_board, s
+        ds_dir = s.datasheet_pdf_dir if s.datasheet_pdf_dir and Path(s.datasheet_pdf_dir).is_dir() else None
+        sch = s.schematic_pdf if s.schematic_pdf and Path(s.schematic_pdf).is_file() else None
+        stop = self._stop = threading.Event()
+
+        def work(report, token):
+            cancelled = lambda: token.cancelled or stop.is_set()      # noqa: E731
+            return out, pr.build_report(result, doc, board, settings, ds_dir, sch, client, report, cancelled)
+
+        task = BackgroundTask(work)
+        self._pdf_prefix = (prefix + " ") if prefix else ""
+        task.signals.progress.connect(lambda done, total, msg: self.status.setText(
+            f"{self._pdf_prefix}PDF raporu hazırlanıyor ({done}/{total}): {msg}"))
+        task.signals.finished.connect(self._on_pdf_built)
+        task.signals.failed.connect(self._on_pdf_failed)
+        self._pdf_task = task.start()
+        self.status.setText(f"{self._pdf_prefix}PDF raporu hazırlanıyor…")
+        self._update_pdf_label()
+        self._update_buttons()
+        return True
+
+    def _on_pdf_built(self, payload) -> None:
+        out, data = payload
+        self._pdf_task = None
+        try:
+            self.pdf_path = pr.write_report(data, out / pr.PDF_NAME)
+            found = sum(len(d.snippets) for it in data.questions + data.issues for _t, ev in it.findings if ev
+                        for d in ev.datasheets)
+            sch = sum(len(ev.schematic) for it in data.questions + data.issues for _t, ev in it.findings if ev)
+            self.status.setText(f"{self._pdf_prefix}PDF raporu yazıldı: {self.pdf_path} ({len(data.questions)} Hata/Kritik soru, "
+                                f"{len(data.issues)} yüksek önemli uyumsuzluk; {found} datasheet, {sch} şematik "
+                                "kesiti).")
+        except OSError as exc:
+            from ...outdir import explain_write_error
+            self.status.setText(self._pdf_prefix + explain_write_error(f"PDF raporu yazılamadı: {exc}"))
+        self._update_pdf_label()
+        self._update_buttons()
+
+    def _on_pdf_failed(self, message: str) -> None:
+        self._pdf_task = None
+        self.status.setText(f"{self._pdf_prefix}PDF raporu oluşturulamadı: {message}")
+        self._update_pdf_label()
+        self._update_buttons()
 
     # --- görünüm ------------------------------------------------------------------------------------------
 
@@ -443,11 +597,16 @@ class ReviewPage(QWidget):
         has_questions = bool(dr.excel_questions(self.config.design_review))
         self.start_button.setEnabled(has_input and has_model and has_questions and not running and not loading)
         self.start_button.setToolTip("" if has_questions else NO_QUESTIONS)
-        self.stop_button.setEnabled(running)
+        self.stop_button.setEnabled(running or self._pdf_task is not None)
         self.open_button.setEnabled(not running)
         self.netlist_button.setEnabled(not running and not loading)
         self.datasheet_button.setEnabled(not running and not loading)
         self.save_button.setEnabled(self.result is not None and not running)
+        pdf_busy = self._pdf_task is not None
+        self.pdf_button.setEnabled(self.result is not None and self.review_doc is not None and not running
+                                   and not pdf_busy)
+        self.ds_pdf_button.setEnabled(not pdf_busy)
+        self.sch_button.setEnabled(not pdf_busy)
 
     def on_theme_changed(self) -> None:
         self._fill_table()

@@ -161,6 +161,9 @@ class DesignReviewSettings:
     question_list_file: str = ""            # yüklenen dosyanın yolu (yeniden yükleme ve bilgi için)
     question_list_loaded_at: str = ""
     unchecked_questions: list[str] = field(default_factory=list)  # işareti kaldırılan sorular (question_key)
+    # PDF raporu (kullanıcı kararı, 2026-12-13): datasheet PDF klasörü (dosya adları JSON'larla aynı) ve şematik PDF.
+    datasheet_pdf_dir: str = ""
+    schematic_pdf: str = ""
 
 
 @dataclass

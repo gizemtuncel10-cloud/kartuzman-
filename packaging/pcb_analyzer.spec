@@ -1,7 +1,7 @@
 # PyInstaller tanımı: tek dosya, konsolsuz Windows uygulaması.
 #   pyinstaller packaging/pcb_analyzer.spec --noconfirm
 # Çıktı: dist/KARTAI-Sematik-Analizi.exe
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 ROOT = SPECPATH + "/.."
 
@@ -19,8 +19,11 @@ QT_EXCLUDES = [f"PySide6.{m}" for m in (
 a = Analysis(
     [SPECPATH + "/launcher.py"],
     pathex=[ROOT + "/src"],
-    datas=collect_data_files("pcb_analyzer"),
-    hiddenimports=collect_submodules("pcb_analyzer") + collect_submodules("keyring.backends") + ["truststore"],
+    # pypdfium2: PDF raporu (pdfium.dll ve sürüm dosyaları pakete girmeli).
+    binaries=collect_dynamic_libs("pypdfium2_raw"),
+    datas=collect_data_files("pcb_analyzer") + collect_data_files("pypdfium2_raw") + collect_data_files("pypdfium2"),
+    hiddenimports=collect_submodules("pcb_analyzer") + collect_submodules("keyring.backends") + ["truststore"]
+    + collect_submodules("pypdfium2") + collect_submodules("pypdfium2_raw"),
     excludes=QT_EXCLUDES + ["tkinter", "pytest", "matplotlib", "numpy", "scipy", "pandas", "IPython"],
     noarchive=False,
 )

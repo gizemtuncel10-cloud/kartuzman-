@@ -1,0 +1,194 @@
+"""Tasarım kontrolü PDF raporu (kullanıcı kararı, 2026-12-13): sentetik datasheet ve şematik PDF'leriyle."""
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("pypdfium2")
+QtGui = pytest.importorskip("PySide6.QtGui")
+
+from pcb_analyzer import design_review as dr  # noqa: E402
+from pcb_analyzer import pdf_report as pr  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+def write_pdf(path: Path, pages: list[list[tuple[int, int, str]]], size=QtGui.QPageSize.A4) -> Path:
+    """Metni aranabilir sentetik PDF (sayfa başına (x, y, metin) listesi, 72 dpi)."""
+    from PySide6.QtGui import QFont, QPainter, QPageSize, QPdfWriter
+    w = QPdfWriter(str(path))
+    w.setPageSize(QPageSize(size))
+    w.setResolution(72)
+    p = QPainter(w)
+    p.setFont(QFont("Sans", 8))
+    for i, items in enumerate(pages):
+        if i:
+            w.newPage()
+        for x, y, text in items:
+            p.drawText(x, y, text)
+    p.end()
+    return path
+
+
+DS_PAGES = [
+    [(40, 60, "XYZ100 Precision Sensor"), (40, 90, "Supply voltage range: 2.7 V to 5.5 V"),
+     (300, 200, "VDD 1"), (300, 220, "GND 2"), (300, 240, "OUT 3")],
+    [(40, 60, "ABSOLUTE MAXIMUM RATINGS"), (40, 90, "Supply Voltage VDD to GND max 6.0 V"),
+     (40, 120, "The output is open drain and requires a pull-up resistor of 10 kOhm")],
+]
+SCH_PAGES = [
+    [(100, 100, "U1"), (100, 130, "VDD"), (260, 110, "R7"), (600, 600, "U10")],
+    [(200, 200, "C4"), (240, 200, "U1")],
+]
+
+
+def board_doc() -> dict:
+    return {
+        "meta": {"board_name": "deneme"},
+        "verified_rails": [{"net": "GND", "type": "ground", "nominal_voltage": 0},
+                           {"net": "+3V3", "type": "positive_supply", "nominal_voltage": 3.3}],
+        "blocks": [{"block_id": "B01", "name": "Sensör"}],
+        "components": [
+            {"refdes": "U1", "category": "ic", "type": "Sensor", "mpn": "XYZ100-TR", "datasheet_status": "found",
+             "block_id": "B01",
+             "datasheet_specs": {"Besleme gerilimi": "Supply voltage range: 2.7 V to 5.5 V",
+                                 "Mutlak maksimum": "Supply Voltage VDD to GND max 6.0 V"},
+             "datasheet_notes": {"Çıkış": "Çıkış açık drenaj: \"The output is open drain and requires a pull-up "
+                                         "resistor of 10 kOhm\""},
+             "pins": [{"pin": "1", "net": "+3V3", "datasheet_name": "VDD"},
+                      {"pin": "2", "net": "GND", "datasheet_name": "GND"},
+                      {"pin": "3", "net": "SENS_OUT", "datasheet_name": "OUT", "datasheet_function": "Çıkış"}]},
+            {"refdes": "R7", "category": "passive", "type": "Resistor", "value": "100k", "block_id": "B01",
+             "pins": [{"pin": "1", "net": "SENS_OUT"}, {"pin": "2", "net": "+3V3"}]},
+            {"refdes": "C4", "category": "passive", "type": "Capacitor", "value": "100nF", "block_id": "B01",
+             "pins": [{"pin": "1", "net": "+3V3"}, {"pin": "2", "net": "GND"}]},
+        ],
+    }
+
+
+def review_result() -> dr.ReviewResult:
+    crit = dr.Answer("Q01", "Çıkış", "Açık drenaj çıkışlarda çekme direnci uygun mu?", "model", status=dr.BAD,
+                     summary="U1.3 çıkışındaki R7 100k; datasheet 10 kOhm istiyor.", criticality="Hata/Kritik",
+                     findings=[dr.Finding("U1.3 (OUT) açık drenaj; R7 (100k) çekme direnci datasheet'teki 10 kOhm "
+                                          "değerinden büyük.", ["U1", "R7"], "B01", "model")])
+    ok = dr.Answer("Q02", "Besleme", "Besleme aralığı uygun mu?", "model", status=dr.OK, summary="3,3 V aralıkta.",
+                   criticality="Hata/Kritik")
+    other = dr.Answer("Q03", "Genel", "Tavsiye sorusu", "model", status=dr.BAD, criticality="Tavsiye/Orta")
+    issues = [dr.Issue("M001", "besleme", "U1 besleme gerilimi mutlak maksimuma yakın", ["U1"], "B01",
+                       datasheet_claim="Supply Voltage VDD to GND max 6.0 V", netlist_evidence="U1.1 VDD +3V3",
+                       severity="high"),
+              dr.Issue("M002", "not", "Düşük önemli", ["C4"], severity="low")]
+    return dr.ReviewResult([other, ok, crit], "deneme", "test.json", "m", issues=issues)
+
+
+@pytest.fixture
+def pdfs(app, tmp_path):
+    ds = tmp_path / "pdf"
+    ds.mkdir()
+    write_pdf(ds / "MAKER_XYZ100-TR.pdf", DS_PAGES)
+    sch = write_pdf(tmp_path / "sema.pdf", SCH_PAGES, QtGui.QPageSize.A3)
+    return ds, sch
+
+
+def test_index_search_normalizes_and_whole_word(pdfs):
+    ds, sch = pdfs
+    idx = pr.PdfIndex(ds / "MAKER_XYZ100-TR.pdf")
+    assert [h.page for h in idx.find("supply  VOLTAGE range: 2.7 V to 5.5 V")] == [0]
+    assert idx.find("pull–up resistor")[0].page == 1                # tipografik tire eşitlenir
+    s = pr.PdfIndex(sch)
+    assert [h.page for h in s.find_word("U1")] == [0, 1]           # U10 sayılmaz
+    assert s.find_word("U10")[0].page == 0 and not s.find_word("U2")
+    png = s.crop_png(0, (0, 0, 300, 300), s.find_word("U1"), 2.0)
+    assert png[:4] == b"\x89PNG"
+    idx.close()
+    s.close()
+
+
+def test_pdf_folder_matches_json_stem_and_mpn(tmp_path):
+    (tmp_path / "ANALOG_DEVICES_(LINEAR_TECH)_AD1582BRTZ-REEL7.pdf").write_bytes(b"%PDF")
+    (tmp_path / "alt").mkdir()
+    (tmp_path / "alt" / "AMPHENOL_CC2D33S.PDF").write_bytes(b"%PDF")
+    f = pr.PdfFolder(tmp_path)
+    assert f.for_part("ANALOG_DEVICES_(LINEAR_TECH)_AD1582BRTZ-REEL7", None).name.startswith("ANALOG")
+    assert f.for_part(None, "CC2D33S").name == "AMPHENOL_CC2D33S.PDF"
+    assert f.for_part(None, "AD1582BRTZ-REEL7") is not None
+    assert f.for_part("YOK", "LM317") is None
+    assert pr.PdfFolder(None).for_part("x", "y") is None
+
+
+def test_selected_items_only_critical_errors_and_high_issues():
+    qs, issues = pr.selected(review_result())
+    assert [a.qid for a in qs] == ["Q01", "Q02"]                   # önce uygun değil
+    assert [i.iid for i in issues] == ["M001"]
+
+
+def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
+    ds, sch = pdfs
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
+    assert [it.title[:3] for it in data.questions] == ["Q01", "Q02"]
+    text, ev = data.questions[0].findings[0]
+    assert "R7" in text and ev.refs[:2] == ["U1", "R7"]
+    assert any("U1.3 (OUT) -> SENS_OUT: R7.1" in line for line in ev.netlist)
+    part = ev.datasheets[0]
+    assert part.refdes == "U1" and part.snippets and not part.note
+    assert part.snippets[0].quote.startswith("The output is open drain") and part.snippets[0].page == 2
+    assert any("10 kOhm" in line for line in part.json_lines)
+    assert ev.schematic and ev.schematic[0].page == 1 and ev.schematic[0].other_pages == [2]
+    assert data.questions[1].findings == []                        # uygun sorunun bulgusu yok
+    issue_ev = data.issues[0].findings[0][1]
+    assert issue_ev.datasheets[0].snippets[0].page == 2
+    assert "max 6.0 V" in issue_ev.datasheets[0].snippets[0].quote
+    out = pr.write_report(data, tmp_path / "out" / pr.PDF_NAME)
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(str(out))
+    text = "".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
+    assert "Hata/Kritik sorular" in text and "M001" in text and "sayfa 2" in text and "M002" not in text
+
+
+def test_missing_pdfs_are_reported_not_invented(pdfs, tmp_path):
+    ds, sch = pdfs
+    data = pr.build_report(review_result(), board_doc())
+    ev = data.questions[0].findings[0][1]
+    assert ev.datasheets[0].note == "Datasheet PDF klasörü seçilmedi." and not ev.datasheets[0].snippets
+    assert ev.schematic_note == "Şematik PDF seçilmedi."
+    empty = tmp_path / "bos"
+    empty.mkdir()
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=empty)
+    assert "bulunamadı" in data.questions[0].findings[0][1].datasheets[0].note
+
+
+class Locator:
+    def __init__(self, quotes):
+        self.quotes = list(quotes)
+        self.calls = []
+
+    def chat(self, messages, json_mode=True, **_kw):
+        from types import SimpleNamespace
+        payload = json.loads(messages[1]["content"])
+        self.calls.append(payload)
+        quote = self.quotes.pop(0) if self.quotes else None
+        return SimpleNamespace(content=json.dumps({"quote": quote, "page": 1}), finish_reason="stop")
+
+
+def test_model_fallback_quote_is_verified(pdfs):
+    ds, _sch = pdfs
+    doc = board_doc()
+    doc["components"][0]["datasheet_specs"] = {"Not": "Türkçe açıklama, İngilizce parça yok"}
+    doc["components"][0]["datasheet_notes"] = {}
+    for pin in doc["components"][0]["pins"]:
+        pin.pop("datasheet_name")                                  # pin adıyla da aranamasın
+    good = Locator(["XYZ100 Precision Sensor"])
+    data = pr.build_report(review_result(), doc, datasheet_pdf_dir=ds, client=good)
+    snip = data.questions[0].findings[0][1].datasheets[0].snippets[0]
+    assert snip.method == "model" and snip.page == 1 and good.calls[0]["pages"]
+    bad = Locator(["uydurma bir alıntı", "yine uydurma"])
+    data = pr.build_report(review_result(), doc, datasheet_pdf_dir=ds, client=bad)
+    part = data.questions[0].findings[0][1].datasheets[0]
+    assert not part.snippets and "yeri bulunamadı" in part.note and len(bad.calls) >= 2
+    assert any("model çağrısı" in n for n in data.notes)

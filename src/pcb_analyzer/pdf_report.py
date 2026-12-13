@@ -1,0 +1,855 @@
+"""Tasarım kontrolü PDF raporu (kullanıcı isteği ve kararları, 2026-12-13).
+
+Rapora giren: Hata/Kritik soruların hepsi (soru, sonuç, gerekçe, bulgular) ve önemi yüksek "sorular dışı"
+uyumsuzluklar. Her bulgu için kanıt:
+
+* **Netlist**: bulgudaki pinler (``U5.3``) ya da parçalar arası bağlantılar (kart bilgi JSON'undan, kod üretir).
+* **Datasheet JSON**: bulguyla en ilgili alanlar (alan yolu + değer).
+* **Datasheet PDF**: JSON'la aynı adlı PDF'te (``AMPHENOL_CC2D33S.json`` → ``AMPHENOL_CC2D33S.pdf``) ilgili
+  yer, sarı vurguyla kırpılmış görüntü ve sayfa numarası. Önce kod arar: JSON'daki İngilizce parçalar (alıntılar,
+  "min … max …" değerleri, pin adı/numarası) PDF metninde birebir aranır, bulguyla ilgisine göre seçilir. Kod
+  bulamazsa (ve model verildiyse) model, en ilgili 3 sayfanın metninden kelimesi kelimesine bir alıntı seçer; kod
+  alıntının PDF'te birebir geçtiğini doğrular. Bulunamazsa "datasheet PDF'inde yeri bulunamadı" yazar (uydurma yok).
+* **Şematik PDF**: refdes'in geçtiği yer (tam sözcük, Ctrl+F gibi), çevresiyle kırpılmış görüntü ve sayfa numarası.
+
+Arama ve görüntü ``pypdfium2`` ile (çevrimdışı), rapor Qt ``QTextDocument`` + ``QPdfWriter`` ile yazılır.
+Görüntü/arama işi arka plan iş parçacığında (``build_report``), PDF yazımı ana iş parçacığında (``write_report``).
+"""
+from __future__ import annotations
+
+import html
+import json
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from . import design_review as dr
+from .datasheets.matching import base_mpn, normalize_mpn
+from .text import fold, natural_key
+
+PDF_NAME = dr.FILE_STEM + ".pdf"
+MAX_REFS_DS = 2              # bulgu başına datasheet'i gösterilen parça
+MAX_REFS_SCH = 2             # bulgu başına şematik kesiti
+MAX_SNIPPETS = 2             # parça başına datasheet kesiti
+MAX_NETLIST_LINES = 10
+MAX_JSON_LINES = 3
+MAX_MODEL_LOOKUPS = 30       # raporda en fazla model çağrısı (yer bulma)
+MODEL_PAGES = 3
+MODEL_PAGE_CHARS = 6000
+MAX_HITS = 6                 # bundan çok yerde geçen parça ayırt edici değildir
+DS_SCALE = 2.0
+SCH_SCALE = 3.0
+SCH_PAD = 110.0              # şematikte refdes çevresi (PDF birimi, 1/72 inç)
+DS_PAD = 40.0
+
+_MAP = {"μ": "µ", "−": "-", "–": "-", "—": "-", " ": " ", " ": " ", " ": " ", "“": '"', "”": '"',
+        "’": "'", "‘": "'", "≤": "<=", "≥": ">="}
+
+
+def _fold_char(ch: str) -> str:
+    ch = _MAP.get(ch, ch)
+    return unicodedata.normalize("NFKC", ch).lower()
+
+
+def norm_index(text: str) -> tuple[str, list[int]]:
+    """PDF metnini aramaya hazırlar: boşluklar teke iner, simgeler eşitlenir, küçük harf. İkinci değer her
+    karakterin özgün metindeki yeri (vurgu kutuları için)."""
+    out: list[str] = []
+    idx: list[int] = []
+    space = True
+    for i, ch in enumerate(text):
+        if ch.isspace() or ch in "\x02\x03￾":
+            if not space:
+                out.append(" ")
+                idx.append(i)
+            space = True
+            continue
+        for c in _fold_char(ch):
+            out.append(c)
+            idx.append(i)
+        space = False
+    return "".join(out), idx
+
+
+def norm_query(q: str) -> str:
+    return re.sub(r"\s+", " ", "".join(_fold_char(c) for c in q)).strip()
+
+
+@dataclass
+class Hit:
+    page: int                                   # 0 tabanlı
+    boxes: list[tuple[float, float, float, float]]   # (sol, alt, sağ, üst), PDF birimi
+
+    def bbox(self) -> tuple[float, float, float, float]:
+        return (min(b[0] for b in self.boxes), min(b[1] for b in self.boxes),
+                max(b[2] for b in self.boxes), max(b[3] for b in self.boxes))
+
+
+class PdfIndex:
+    """Bir PDF'in sayfa metinleri ve karakter kutuları (Ctrl+F gibi arama)."""
+
+    def __init__(self, path: Path) -> None:
+        import pypdfium2 as pdfium
+        self.path = Path(path)
+        self.pdf = pdfium.PdfDocument(str(path))
+        self.pages = []
+        for page in self.pdf:
+            tp = page.get_textpage()
+            text = tp.get_text_range()
+            norm, idx = norm_index(text)
+            self.pages.append((page, tp, text, norm, idx))
+
+    def __len__(self) -> int:
+        return len(self.pages)
+
+    def text(self, i: int) -> str:
+        return self.pages[i][2]
+
+    def norm(self, i: int) -> str:
+        return self.pages[i][3]
+
+    def _boxes(self, i: int, start: int, end: int) -> list[tuple[float, float, float, float]]:
+        _page, tp, _t, _n, idx = self.pages[i]
+        out = []
+        for k in range(idx[start], idx[end - 1] + 1):
+            b = tp.get_charbox(k)
+            if b[2] > b[0] and b[3] > b[1]:
+                out.append(tuple(b))
+        return out
+
+    def find(self, query: str, limit: int = 50) -> list[Hit]:
+        q = norm_query(query)
+        hits: list[Hit] = []
+        if not q:
+            return hits
+        for i, (_p, _tp, _t, norm, _idx) in enumerate(self.pages):
+            k = norm.find(q)
+            while k >= 0 and len(hits) < limit:
+                boxes = self._boxes(i, k, k + len(q))
+                if boxes:
+                    hits.append(Hit(i, boxes))
+                k = norm.find(q, k + 1)
+        return hits
+
+    def find_word(self, word: str, limit: int = 50) -> list[Hit]:
+        """Tam sözcük (refdes): "U1" "U10"da bulunmaz; çok parçalı sembol eki ("U1A") kabul edilir."""
+        q = re.escape(norm_query(word))
+        rx = re.compile(rf"(?<![a-z0-9_]){q}(?:[a-h])?(?![a-z0-9_])")
+        hits: list[Hit] = []
+        for i, (_p, _tp, _t, norm, _idx) in enumerate(self.pages):
+            for m in rx.finditer(norm):
+                boxes = self._boxes(i, m.start(), m.start() + len(norm_query(word)))
+                if boxes:
+                    hits.append(Hit(i, boxes))
+                if len(hits) >= limit:
+                    return hits
+        return hits
+
+    def page_size(self, i: int) -> tuple[float, float]:
+        return self.pages[i][0].get_size()
+
+    def crop_png(self, page: int, region: tuple[float, float, float, float], highlights: list[Hit],
+                 scale: float) -> bytes:
+        """``region`` (sol, alt, sağ, üst) PDF biriminde; vurgular sarı yarı saydam."""
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF
+        from PySide6.QtGui import QColor, QImage, QPainter, QPen
+        p = self.pages[page][0]
+        w, h = p.get_size()
+        left, bottom, right, top = max(region[0], 0), max(region[1], 0), min(region[2], w), min(region[3], h)
+        bitmap = p.render(scale=scale, rev_byteorder=True,
+                          crop=(left, bottom, w - right, h - top))
+        data = bytes(bitmap.buffer)
+        fmt = QImage.Format_RGB888 if bitmap.n_channels == 3 else QImage.Format_RGBA8888
+        img = QImage(data, bitmap.width, bitmap.height, bitmap.stride, fmt).copy()
+        painter = QPainter(img)
+        painter.setPen(QPen(QColor(230, 150, 0), max(1.0, scale * 0.6)))
+        painter.setBrush(QColor(255, 220, 0, 110))
+        for hit in highlights:
+            if hit.page != page:
+                continue
+            l, b, r, t = hit.bbox()
+            if r < left or l > right or t < bottom or b > top:
+                continue
+            painter.drawRect(QRectF((l - left - 1) * scale, (top - t - 1) * scale, (r - l + 2) * scale,
+                                    (t - b + 2) * scale))
+        painter.end()
+        buf = QByteArray()
+        dev = QBuffer(buf)
+        dev.open(QIODevice.WriteOnly)
+        img.save(dev, "PNG")
+        dev.close()
+        return bytes(buf.data())
+
+    def close(self) -> None:
+        try:
+            self.pdf.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Sözcükler ve ilgi puanı
+# --------------------------------------------------------------------------------------------------------------
+
+_STOP = {"ve", "ile", "bir", "icin", "olan", "gibi", "veya", "ama", "the", "and", "for", "with", "this", "that",
+         "are", "not", "from", "bu", "da", "de", "olarak", "kadar", "daha", "cok", "her", "pin", "pini", "pinleri",
+         "net", "kart", "karta", "kartta", "uzerinden", "datasheet", "netlist", "deger", "degeri", "yok", "var",
+         "ise", "olmali", "olmalidir", "edilmis", "edilir", "gore", "olup", "icinde", "parca", "baglanti", "bagli"}
+
+
+def tokens(text: str) -> set[str]:
+    out = set()
+    for t in re.findall(r"[a-z]+[0-9]*[a-z0-9]*|[0-9]+(?:[.,][0-9]+)?", fold(str(text or ""))):
+        t = t.replace(",", ".")
+        if t[0].isdigit():
+            t = t.rstrip("0").rstrip(".") if "." in t else t
+            if t:
+                out.add(t)
+        elif (len(t) >= 3 or any(c.isdigit() for c in t)) and t not in _STOP:
+            out.add(t)
+    return out
+
+
+def _score(a: set[str], b: set[str]) -> int:
+    common = a & b
+    return sum(2 if t[0].isdigit() or any(c.isdigit() for c in t) else 1 for t in common)
+
+
+def _short(text: str, n: int = 400) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Datasheet JSON alanları
+# --------------------------------------------------------------------------------------------------------------
+
+@dataclass
+class Leaf:
+    path: str
+    value: str
+    pin: str | None = None
+
+
+def _leaves(obj, path: str = "", pin: str | None = None) -> list[Leaf]:
+    out: list[Leaf] = []
+    if isinstance(obj, dict):
+        p = pin
+        for k in obj:
+            if re.search(r"pin\s*(no|num|numara)|^pin$", fold(str(k)).replace("_", " ")) and isinstance(
+                    obj[k], (str, int)):
+                p = str(obj[k]).strip()
+        for k, v in obj.items():
+            out += _leaves(v, f"{path} › {k}" if path else str(k), p)
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            out += _leaves(v, f"{path}[{i + 1}]", pin)
+    elif isinstance(obj, str):
+        if obj.strip():
+            out.append(Leaf(path, obj.strip(), pin))
+    elif isinstance(obj, (int, float)) and not isinstance(obj, bool):
+        out.append(Leaf(path, str(obj), pin))
+    return out
+
+
+def component_datasheet(view: dr.BoardView, r: str):
+    """Parçanın datasheet JSON'u (ham, kart yüklüyse) ya da analiz dosyasındaki datasheet alanları."""
+    board = view.board
+    ds = board.datasheet_for(r) if board is not None else None
+    if ds is not None and ds.raw:
+        return ds.raw, ds
+    c = view.comps.get(r) or {}
+    if c.get("datasheet_status") != "found":
+        return None, None
+    raw = {k: c[k] for k in ("mpn", "type", "datasheet_purpose", "datasheet_specs", "datasheet_notes") if c.get(k)}
+    pins = []
+    for p in c.get("pins") or []:
+        entry = {k: p[k] for k in ("pin", "datasheet_name", "datasheet_function", "datasheet_electrical",
+                                   "datasheet_connection", "datasheet_details") if p.get(k)}
+        if len(entry) > 1:
+            pins.append(entry)
+    if pins:
+        raw["pins"] = pins
+    return raw, None
+
+
+_QUOTED = re.compile(r"[\"“]([^\"”]{10,300})[\"”]")
+_SPLIT = re.compile(r"[;\n|]|\.\s|\(|\)|:\s|\s[-–—]\s|→|•")
+
+
+def fragments(value: str) -> list[str]:
+    """Bir JSON değerinden PDF'te aranacak parçalar (uzundan kısaya)."""
+    out: list[str] = []
+    for m in _QUOTED.finditer(value):
+        out.append(m.group(1).strip())
+    if len(value) <= 160:
+        out.append(value.strip().rstrip("."))
+    for part in _SPLIT.split(value):
+        part = part.strip(" ,.'\"“”")
+        if 10 <= len(part) <= 200:
+            out.append(part)
+    seen, result = set(), []
+    for f in sorted(out, key=len, reverse=True):
+        key = norm_query(f)
+        words = re.findall(r"[a-z0-9]+", key)
+        if key in seen or len(words) < 2 or not re.search(r"[a-z]{2}", key):
+            continue
+        seen.add(key)
+        result.append(f)
+    return result[:10]
+
+
+# --------------------------------------------------------------------------------------------------------------
+# PDF dosyası bulma
+# --------------------------------------------------------------------------------------------------------------
+
+class PdfFolder:
+    """Datasheet PDF klasörü: dosya adı JSON'la aynı; yoksa MPN'den (dosya adının sondaki parçaları dahil)."""
+
+    def __init__(self, folder: str | Path | None) -> None:
+        self.folder = Path(folder) if folder else None
+        self.by_stem: dict[str, Path] = {}
+        self.by_key: dict[str, list[Path]] = {}
+        if self.folder is None or not self.folder.is_dir():
+            return
+        for path in sorted(self.folder.rglob("*")):
+            if path.is_file() and path.suffix.lower() == ".pdf":
+                self.by_stem.setdefault(path.stem.casefold(), path)
+                words = [w for w in re.split(r"[_\s]+", path.stem) if w]
+                keys = {normalize_mpn(path.stem), base_mpn(path.stem)}
+                keys |= {normalize_mpn("".join(words[k:])) for k in range(1, len(words))}
+                for key in keys:
+                    if len(key) >= 4:
+                        self.by_key.setdefault(key, []).append(path)
+
+    def for_part(self, json_stem: str | None, mpn: str | None) -> Path | None:
+        if json_stem and json_stem.casefold() in self.by_stem:
+            return self.by_stem[json_stem.casefold()]
+        for key in (normalize_mpn(mpn or ""), base_mpn(mpn or "")):
+            if key and len(self.by_key.get(key, [])) >= 1:
+                return self.by_key[key][0]
+        return None
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Rapor verisi
+# --------------------------------------------------------------------------------------------------------------
+
+@dataclass
+class Snippet:
+    file: str
+    page: int                     # 1 tabanlı
+    png: bytes
+    quote: str = ""
+    method: str = "code"          # code | model
+    other_pages: list[int] = field(default_factory=list)
+
+
+@dataclass
+class PartDatasheet:
+    refdes: str
+    mpn: str
+    json_lines: list[str] = field(default_factory=list)
+    snippets: list[Snippet] = field(default_factory=list)
+    note: str = ""                # bulunamadıysa nedeni
+
+
+@dataclass
+class Evidence:
+    refs: list[str]
+    netlist: list[str] = field(default_factory=list)
+    datasheets: list[PartDatasheet] = field(default_factory=list)
+    schematic: list[Snippet] = field(default_factory=list)
+    schematic_note: str = ""
+
+
+@dataclass
+class ReportItem:
+    kind: str                     # question | issue
+    title: str
+    status: str = ""
+    status_key: str = ""
+    lines: list[tuple[str, str]] = field(default_factory=list)      # (etiket, metin)
+    findings: list[tuple[str, Evidence | None]] = field(default_factory=list)
+
+
+@dataclass
+class ReportData:
+    title: str
+    meta: list[str]
+    questions: list[ReportItem]
+    issues: list[ReportItem]
+    notes: list[str] = field(default_factory=list)
+    model_calls: int = 0
+
+
+class _Locator:
+    def __init__(self, view: dr.BoardView, ds_folder: PdfFolder, schematic: Path | None, client=None,
+                 cancelled=None) -> None:
+        self.view = view
+        self.ds_folder = ds_folder
+        self.schematic_path = schematic
+        self.client = client
+        self.cancelled = cancelled or (lambda: False)
+        self._pdfs: dict[Path, PdfIndex | None] = {}
+        self._sch: PdfIndex | None | bool = False
+        self.notes: list[str] = []
+        self.model_calls = 0
+        self._sch_cache: dict[str, list[Hit]] = {}
+
+    # --- pdf açma -------------------------------------------------------------------------------------------
+    def _open(self, path: Path) -> PdfIndex | None:
+        if path not in self._pdfs:
+            try:
+                self._pdfs[path] = PdfIndex(path)
+            except Exception as exc:  # noqa: BLE001
+                self.notes.append(f"{path.name} açılamadı: {exc}")
+                self._pdfs[path] = None
+        return self._pdfs[path]
+
+    def schematic(self) -> PdfIndex | None:
+        if self._sch is False:
+            self._sch = self._open(self.schematic_path) if self.schematic_path else None
+        return self._sch
+
+    def close(self) -> None:
+        for idx in self._pdfs.values():
+            if idx is not None:
+                idx.close()
+
+    # --- netlist --------------------------------------------------------------------------------------------
+    def netlist_lines(self, text: str, refs: list[str]) -> list[str]:
+        v = self.view
+        lines: list[str] = []
+        seen: set[tuple[str, str]] = set()
+        for m in re.finditer(r"([A-Za-z][A-Za-z0-9_]*)\.([A-Za-z0-9+\-_]+)", text or ""):
+            r, p = m.group(1), m.group(2)
+            if r in v.refdes and v.pin(r, p) and (r, p) not in seen:
+                seen.add((r, p))
+                lines += v.pins_brief(r, {p})
+        refset = set(refs)
+        for r in refs:
+            if len(lines) >= MAX_NETLIST_LINES:
+                break
+            c = v.comps.get(r) or {}
+            what = ", ".join(str(x) for x in (c.get("type"), v.value_short(r) if v.cat(r) == "passive" else c.get("mpn"))
+                             if x)
+            head = f"{r}" + (f" ({what})" if what else "") + (f" [{c.get('block_id')}]" if c.get("block_id") else "")
+            if r not in v.pop:
+                head += " [DNP, dizili değil]"
+            pins = v.pins_of(r)
+            if len(pins) <= 3:
+                show = {p for p, _n in pins}
+            else:
+                show = {p for p, n in pins if n and not v.is_rail(n)
+                        and any(x in refset for x, _q in v.all_members.get(n, []) if x != r)}
+                show |= {p for (x, p) in seen if x == r}
+            body = [s for s in v.pins_brief(r, show) if s not in lines]
+            lines.append(head + (":" if body else ""))
+            lines += ["  " + s for s in body[:6]]
+        return lines[:MAX_NETLIST_LINES]
+
+    # --- datasheet ------------------------------------------------------------------------------------------
+    def datasheet(self, r: str, ctx: str) -> PartDatasheet | None:
+        raw, ds = component_datasheet(self.view, r)
+        if raw is None:
+            return None
+        c = self.view.comps.get(r) or {}
+        mpn = str(c.get("mpn") or (ds.mpn if ds is not None else "") or "")
+        out = PartDatasheet(r, mpn)
+        ctx_tok = tokens(ctx)
+        pins_hint = {m.group(1) for m in re.finditer(rf"\b{re.escape(r)}\.([A-Za-z0-9+\-_]+)", ctx)}
+        pins_hint |= {m.group(1) for m in re.finditer(r"\bpin\s*(\d+)", fold(ctx))}
+        leaves = _leaves(raw)
+        scored = []
+        for leaf in leaves:
+            s = _score(tokens(leaf.path + " " + leaf.value), ctx_tok)
+            if leaf.pin and leaf.pin in pins_hint:
+                s += 3
+            scored.append((s, leaf))
+        scored.sort(key=lambda x: -x[0])
+        relevant = [(s, leaf) for s, leaf in scored if s > 0]
+        out.json_lines = [f"{leaf.path}: {_short(leaf.value, 300)}" for _s, leaf in relevant
+                          if len(leaf.value) >= 6][:MAX_JSON_LINES]
+        path = self.ds_folder.for_part(ds.file_stem if ds is not None else None, mpn)
+        if self.ds_folder.folder is None:
+            out.note = "Datasheet PDF klasörü seçilmedi."
+            return out
+        if path is None:
+            stem = ds.file_stem if ds is not None else mpn
+            out.note = f"Datasheet PDF'i bulunamadı ({stem}.pdf klasörde yok)."
+            return out
+        idx = self._open(path)
+        if idx is None:
+            out.note = f"{path.name} açılamadı."
+            return out
+        out.snippets = self._code_search(idx, relevant, pins_hint, mpn, leaves)
+        if not out.snippets and self.client is not None and self.model_calls < MAX_MODEL_LOOKUPS \
+                and not self.cancelled():
+            snip = self._model_search(idx, ctx, mpn, relevant)
+            if snip is not None:
+                out.snippets = [snip]
+        if not out.snippets:
+            out.note = f"Datasheet PDF'inde ({path.name}) yeri bulunamadı."
+        return out
+
+    def _mpn_pages(self, idx: PdfIndex, mpn: str) -> set[int]:
+        base = re.match(r"[A-Za-z]+\d+", mpn or "")
+        if not base:
+            return set()
+        key = base.group(0).lower()
+        return {i for i in range(len(idx)) if key in idx.norm(i)}
+
+    def _pick(self, idx: PdfIndex, hits: list[Hit], mpn_pages: set[int]) -> tuple[Hit, list[int]]:
+        pages = sorted({h.page for h in hits})
+        best = next((h for h in hits if h.page in mpn_pages), hits[0]) if mpn_pages else hits[0]
+        return best, [p + 1 for p in pages if p != best.page]
+
+    def _code_search(self, idx: PdfIndex, relevant, pins_hint: set[str], mpn: str, leaves) -> list[Snippet]:
+        mpn_pages = self._mpn_pages(idx, mpn)
+        cands: list[tuple[float, str, list[Hit]]] = []
+        names = {}
+        for leaf in leaves:
+            if leaf.pin and re.search(r"ad[ıi]|name", fold(leaf.path.rsplit("›", 1)[-1])):
+                names[leaf.pin] = leaf.value.strip()
+        for pin in pins_hint:
+            name = names.get(pin)
+            if not name or len(name) > 20:
+                continue
+            for q in (f"{name} {pin}", f"{pin} {name}"):
+                hits = idx.find(q, MAX_HITS + 1)
+                if 0 < len(hits) <= MAX_HITS:
+                    cands.append((25.0, q, hits))      # bulgudaki pin: pin diyagramı / pin tablosu
+        for s, leaf in relevant[:60]:
+            for frag in fragments(leaf.value):
+                hits = idx.find(frag, MAX_HITS + 1)
+                if 0 < len(hits) <= MAX_HITS:
+                    cands.append((s * 10 + min(len(frag), 120) / 12, frag, hits))
+                    break
+            if len(cands) >= 8:
+                break
+        cands.sort(key=lambda c: -c[0])
+        out: list[Snippet] = []
+        used: list[Hit] = []
+        for _s, quote, hits in cands:
+            best, others = self._pick(idx, hits, mpn_pages)
+            if any(u.page == best.page and abs(u.bbox()[3] - best.bbox()[3]) < 2 * DS_PAD for u in used):
+                continue                         # aynı kesitte zaten görünüyor
+            used.append(best)
+            out.append(self._ds_snippet(idx, best, quote, "code", others))
+            if len(out) >= MAX_SNIPPETS:
+                break
+        return out
+
+    def _ds_snippet(self, idx: PdfIndex, hit: Hit, quote: str, method: str, others: list[int]) -> Snippet:
+        w, h = idx.page_size(hit.page)
+        l, b, r, t = hit.bbox()
+        region = (0, max(b - DS_PAD, 0), w, min(t + DS_PAD, h))
+        png = idx.crop_png(hit.page, region, [hit], DS_SCALE)
+        return Snippet(idx.path.name, hit.page + 1, png, quote, method, others)
+
+    def _model_search(self, idx: PdfIndex, ctx: str, mpn: str, relevant) -> Snippet | None:
+        from .llm.client import JSONParseError, parse_json_response
+        want = tokens(ctx) | set().union(*[tokens(leaf.value) for _s, leaf in relevant[:5]]) if relevant else tokens(ctx)
+        ranked = sorted(range(len(idx)), key=lambda i: (-_score(tokens(idx.text(i)), want), i))[:MODEL_PAGES]
+        payload = {
+            "task": "Find where the datasheet supports the statement below. Copy ONE short passage (8-150 "
+                    "characters) exactly as it appears in one of the given page texts (same words, same order; "
+                    "do not translate or paraphrase). If none of the pages contains such a passage, return null.",
+            "statement": ctx[:3000], "part": mpn,
+            "pages": [{"page": i + 1, "text": idx.text(i)[:MODEL_PAGE_CHARS]} for i in sorted(ranked)],
+            "response_format": {"quote": "exact passage or null", "page": "page number or null"},
+        }
+        messages = [{"role": "system", "content": "You locate evidence in datasheet text. Answer only with JSON."},
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+        for _round in range(2):
+            if self.cancelled() or self.model_calls >= MAX_MODEL_LOOKUPS:
+                return None
+            self.model_calls += 1
+            try:
+                res = self.client.chat(messages, json_mode=True)
+                obj = parse_json_response(res.content or "")
+            except (JSONParseError, Exception) as exc:  # noqa: BLE001
+                self.notes.append(f"Yer bulma ({mpn}): model cevabı alınamadı ({exc}).")
+                return None
+            quote = obj.get("quote") if isinstance(obj, dict) else None
+            if not isinstance(quote, str) or not quote.strip():
+                return None
+            hits = idx.find(quote.strip(), MAX_HITS + 1)
+            if hits:
+                page = obj.get("page")
+                hit = next((h for h in hits if isinstance(page, int) and h.page == page - 1), hits[0])
+                others = sorted({h.page + 1 for h in hits if h.page != hit.page})
+                return self._ds_snippet(idx, hit, quote.strip(), "model", others)
+            messages += [{"role": "assistant", "content": res.content or ""},
+                         {"role": "user", "content": "That passage does not occur verbatim in the page texts. Copy "
+                                                     "a passage character by character from the text, or return "
+                                                     "null."}]
+        return None
+
+    # --- şematik --------------------------------------------------------------------------------------------
+    def schematic_hits(self, r: str) -> list[Hit]:
+        idx = self.schematic()
+        if idx is None:
+            return []
+        if r not in self._sch_cache:
+            self._sch_cache[r] = idx.find_word(r)
+        return self._sch_cache[r]
+
+    def schematic_snippets(self, refs: list[str]) -> tuple[list[Snippet], str]:
+        idx = self.schematic()
+        if self.schematic_path is None:
+            return [], "Şematik PDF seçilmedi."
+        if idx is None:
+            return [], "Şematik PDF açılamadı."
+        order = sorted(refs, key=lambda r: (self.view.cat(r) == "passive", refs.index(r)))
+        out: list[Snippet] = []
+        missing = []
+        all_hits = {r: self.schematic_hits(r) for r in refs}
+        covered: set[str] = set()
+        for r in order:
+            hits = all_hits[r]
+            if not hits:
+                missing.append(r)
+                continue
+            if r in covered or len(out) >= MAX_REFS_SCH:
+                continue
+            hit = max(hits[:20], key=lambda x: (self._near(x, all_hits, r), -x.page))   # parçalar birlikteyse
+            region = self._sch_region(hit)
+            marks = [hit]
+            for other, oh in all_hits.items():
+                for x in oh:
+                    if x.page == hit.page:
+                        ol, ob, orr, ot = x.bbox()
+                        if ol >= region[0] and orr <= region[2] and ob >= region[1] and ot <= region[3]:
+                            marks.append(x)
+                            covered.add(other)
+            covered.add(r)
+            png = idx.crop_png(hit.page, region, marks, SCH_SCALE)
+            pages = sorted({x.page + 1 for x in hits if x.page != hit.page})
+            out.append(Snippet(idx.path.name, hit.page + 1, png, r, "code", pages))
+        note = f"Şematikte bulunamadı: {', '.join(missing)}." if missing else ""
+        return out, note
+
+    @staticmethod
+    def _sch_region(hit: Hit) -> tuple[float, float, float, float]:
+        l, b, r, t = hit.bbox()
+        return (l - SCH_PAD * 1.6, b - SCH_PAD, r + SCH_PAD * 1.6, t + SCH_PAD)
+
+    def _near(self, hit: Hit, all_hits: dict[str, list[Hit]], skip: str) -> int:
+        region = self._sch_region(hit)
+        n = 0
+        for other, oh in all_hits.items():
+            if other != skip and any(x.page == hit.page and region[0] <= x.bbox()[0] and x.bbox()[2] <= region[2]
+                                     and region[1] <= x.bbox()[1] and x.bbox()[3] <= region[3] for x in oh):
+                n += 1
+        return n
+
+    # --- kanıt ----------------------------------------------------------------------------------------------
+    def evidence(self, text: str, refs: list[str], extra_ctx: str = "") -> Evidence:
+        v = self.view
+        found = [r for r in refs if r in v.refdes]
+        for r in sorted(dr._mentioned(v, text), key=lambda x: (text.find(x), natural_key(x))):
+            if r not in found:
+                found.append(r)
+        found = found[:6]
+        ev = Evidence(found)
+        ev.netlist = self.netlist_lines(text, found)
+        ctx = (text + " " + extra_ctx).strip()
+        for r in [x for x in found if v.cat(x) not in ("passive", "test_point")][:MAX_REFS_DS]:
+            if self.cancelled():
+                break
+            part = self.datasheet(r, ctx)
+            if part is not None:
+                ev.datasheets.append(part)
+        if not self.cancelled():
+            ev.schematic, ev.schematic_note = self.schematic_snippets(found)
+        return ev
+
+
+_STATUS_ORDER = {dr.BAD: 0, dr.PARTIAL: 1, dr.UNKNOWN: 2, dr.PENDING: 3, dr.OK: 4}
+
+
+def selected(result: dr.ReviewResult) -> tuple[list[dr.Answer], list[dr.Issue]]:
+    qs = [a for a in result.answers if dr.answer_class(a) == "Hata/Kritik"]
+    qs.sort(key=lambda a: (_STATUS_ORDER.get(a.status, 5), natural_key(a.qid)))
+    issues = [i for i in result.issues if i.severity == "high"]
+    return qs, issues
+
+
+def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, datasheet_pdf_dir=None,
+                 schematic_pdf=None, client=None, report=None, cancelled=None) -> ReportData:
+    """Rapor verisi (görüntüler dahil); arka plan iş parçacığında çalışabilir."""
+    view = dr.BoardView(doc, board, settings)
+    folder = PdfFolder(datasheet_pdf_dir)
+    sch = Path(schematic_pdf) if schematic_pdf else None
+    loc = _Locator(view, folder, sch, client, cancelled)
+    cancelled = cancelled or (lambda: False)
+    qs, issues = selected(result)
+    total = sum(len(a.findings) for a in qs if a.status != dr.OK) + len(issues)
+    done = 0
+
+    def step(msg):
+        nonlocal done
+        done += 1
+        if report:
+            report(min(done, total), max(total, 1), msg)
+
+    q_items: list[ReportItem] = []
+    try:
+        for a in qs:
+            item = ReportItem("question", f"{a.qid}. {a.question}", dr.STATUS_LABELS.get(a.status, a.status), a.status)
+            item.lines.append(("Kritiklik", a.criticality or "-"))
+            if a.summary:
+                item.lines.append(("Cevap ve gerekçe", a.summary))
+            for n in a.model_notes:
+                item.lines.append(("Model notu", n))
+            if a.how_to_check:
+                item.lines.append(("Nasıl doğrulanır", a.how_to_check))
+            for f in a.findings:
+                where = f"{f.block_id}: " if f.block_id else ""
+                ev = None
+                if a.status != dr.OK and not cancelled():
+                    ev = loc.evidence(f.text, list(f.refs))
+                    step(f"{a.qid} bulgusu")
+                item.findings.append((where + f.text, ev))
+            q_items.append(item)
+        i_items: list[ReportItem] = []
+        for i in issues:
+            item = ReportItem("issue", f"{i.iid}. {i.text}", f"Önem: {dr.SEVERITY_LABELS.get(i.severity, i.severity)}",
+                              "high")
+            item.lines.append(("Tür", i.kind + (f" · blok {i.block_id}" if i.block_id else "")
+                               + (" · kaynak: model" if i.source == "model" else " · kaynak: analiz dosyası")))
+            for label, text in (("Datasheet diyor", i.datasheet_claim), ("Netlist'te", i.netlist_evidence),
+                                ("Gerekçe", i.reasoning)):
+                if text:
+                    item.lines.append((label, text))
+            ev = None
+            if not cancelled():
+                ctx = " ".join(x for x in (i.text, i.datasheet_claim) if x)
+                ev = loc.evidence(ctx + " " + (i.netlist_evidence or ""), list(i.refs), i.reasoning or "")
+                step(f"{i.iid}")
+            item.findings.append(("", ev))
+            i_items.append(item)
+    finally:
+        loc.close()
+    meta = [f"Kaynak: {result.source or '-'}", f"Tasarım kontrolü modeli: {result.model or '-'}",
+            f"Oluşturma: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+            f"Datasheet PDF klasörü: {folder.folder or 'seçilmedi'}"
+            + (f" ({len(folder.by_stem)} PDF)" if folder.folder else ""),
+            f"Şematik PDF: {sch.name if sch else 'seçilmedi'}"]
+    notes = list(loc.notes)
+    if cancelled():
+        notes.append("Rapor durduruldu: kalan bulguların kanıtları eklenmedi.")
+    if loc.model_calls:
+        notes.append(f"Datasheet'te yer bulmak için {loc.model_calls} model çağrısı yapıldı; modelin seçtiği "
+                     "alıntı yalnız PDF'te birebir geçiyorsa kullanıldı.")
+    return ReportData(f"Tasarım kontrolü raporu: {result.board_name or 'kart'}", meta, q_items, i_items, notes,
+                      loc.model_calls)
+
+
+# --------------------------------------------------------------------------------------------------------------
+# PDF yazma (Qt, ana iş parçacığı)
+# --------------------------------------------------------------------------------------------------------------
+
+_STATUS_COLOR = {dr.BAD: "#c0392b", dr.PARTIAL: "#d68910", dr.UNKNOWN: "#7f8c8d", dr.OK: "#1e8449",
+                 dr.PENDING: "#2e86c1", "high": "#c0392b"}
+
+
+def report_html(data: ReportData, images: dict[str, bytes]) -> str:
+    esc = html.escape
+    parts = [f"<h1>{esc(data.title)}</h1>", "<p style='color:#555'>" + "<br>".join(esc(m) for m in data.meta) + "</p>",
+             "<p style='color:#555'>Kanıt görüntüleri: datasheet PDF'inde sarı ile vurgulanan yer bulgunun dayandığı "
+             "metin, şematik kesitinde vurgulanan refdes'tir. \"Kod\" yeri kodun birebir aramasıyla, \"model\" "
+             "modelin seçip kodun PDF'te birebir doğruladığı alıntıyla bulunmuştur.</p>"]
+    counter = [0]
+
+    def img(png: bytes, width: int) -> str:
+        counter[0] += 1
+        name = f"img{counter[0]}"
+        images[name] = png
+        return f"<img src='{name}' width='{width}'>"
+
+    def snippet_html(s: Snippet, width: int, label: str) -> str:
+        other = f" (ayrıca s. {', '.join(map(str, s.other_pages[:8]))})" if s.other_pages else ""
+        how = "kod" if s.method == "code" else "model (doğrulandı)"
+        cap = f"{label}: {esc(s.file)}, sayfa {s.page}{other} · {how}"
+        if s.quote and label.startswith("Datasheet"):
+            cap += f"<br><i>“{esc(_short(s.quote, 200))}”</i>"
+        return f"<p style='font-size:8pt;color:#333'>{cap}</p><p>{img(s.png, width)}</p>"
+
+    def evidence_html(ev: Evidence) -> str:
+        out = []
+        if ev.netlist:
+            out.append("<p><b>Netlist</b></p><pre style='font-size:8pt'>" + esc("\n".join(ev.netlist)) + "</pre>")
+        for d in ev.datasheets:
+            out.append(f"<p><b>Datasheet {esc(d.refdes)}</b> ({esc(d.mpn or '-')})</p>")
+            if d.json_lines:
+                out.append("<p style='font-size:8pt'>JSON: " + "<br>".join(esc(x) for x in d.json_lines) + "</p>")
+            for s in d.snippets:
+                out.append(snippet_html(s, 620, "Datasheet PDF"))
+            if d.note:
+                out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.note)}</p>")
+        for s in ev.schematic:
+            out.append(snippet_html(s, 480, f"Şematik ({s.quote})"))
+        if ev.schematic_note:
+            out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(ev.schematic_note)}</p>")
+        return "".join(out)
+
+    def item_html(it: ReportItem) -> str:
+        color = _STATUS_COLOR.get(it.status_key, "#333")
+        out = [f"<h3>{esc(it.title)}</h3>", f"<p>Sonuç: <b style='color:{color}'>{esc(it.status)}</b></p>"]
+        for label, text in it.lines:
+            out.append(f"<p><i>{esc(label)}:</i> {esc(text)}</p>")
+        for k, (text, ev) in enumerate(it.findings, 1):
+            if text:
+                out.append(f"<p><b>Bulgu {k}:</b> {esc(text)}</p>")
+            if ev is not None:
+                out.append("<table width='100%' cellpadding='6' style='background:#f6f6f6'><tr><td>"
+                           + evidence_html(ev) + "</td></tr></table>")
+        out.append("<hr>")
+        return "".join(out)
+
+    parts.append(f"<h2>Hata/Kritik sorular ({len(data.questions)})</h2>")
+    parts += [item_html(it) for it in data.questions] or ["<p>Hata/Kritik kritiklikli soru yok.</p>"]
+    parts.append(f"<h2>Sorular dışı uyumsuzluklar: önemi yüksek ({len(data.issues)})</h2>")
+    parts += [item_html(it) for it in data.issues] or ["<p>Önemi yüksek uyumsuzluk yok.</p>"]
+    if data.notes:
+        parts.append("<h2>Notlar</h2><ul>" + "".join(f"<li>{esc(n)}</li>" for n in data.notes) + "</ul>")
+    return "<html><body style='font-family:sans-serif;font-size:9pt'>" + "".join(parts) + "</body></html>"
+
+
+def write_report(data: ReportData, path: Path) -> Path:
+    """PDF'i yazar (QGuiApplication gerekir; yoksa oluşturulur)."""
+    from PySide6.QtCore import QMarginsF, QUrl
+    from PySide6.QtGui import QGuiApplication, QImage, QPageLayout, QPageSize, QPdfWriter, QTextDocument
+    app = QGuiApplication.instance() or QGuiApplication([])     # noqa: F841
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    images: dict[str, bytes] = {}
+    text = report_html(data, images)
+    doc = QTextDocument()
+    for name, png in images.items():
+        img = QImage()
+        img.loadFromData(png, "PNG")
+        doc.addResource(QTextDocument.ImageResource, QUrl(name), img)
+    doc.setHtml(text)
+    writer = QPdfWriter(str(path))
+    writer.setPageSize(QPageSize(QPageSize.A4))
+    writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout.Millimeter)
+    writer.setResolution(96)
+    writer.setTitle(data.title)
+    writer.setCreator("KARTAI")
+    doc.setPageSize(writer.pageLayout().paintRectPixels(96).size().toSizeF())
+    doc.print_(writer)
+    if not path.exists():
+        raise OSError(f"PDF yazılamadı: {path}")
+    return path
+
+
+def make_pdf_report(result: dr.ReviewResult, doc: dict, out_dir: Path, **kw) -> Path:
+    """Arayüzsüz kullanım ve testler: verileri hazırlar ve ``tasarim_kontrolu.pdf`` yazar."""
+    data = build_report(result, doc, **kw)
+    return write_report(data, Path(out_dir) / PDF_NAME)

@@ -47,11 +47,31 @@ def self_test() -> int:
         "ssl": not isinstance(ssl_verify(AppConfig().models[0]), bool),
         "keyring": _keyring() is not None,
         "analiz": _pipeline_check(),
+        "pdf": _pdf_check(),
     }
     window.close()
     for name, ok in checks.items():
         print(f"{name}: {'tamam' if ok else 'HATA'}")
     return 0 if all(checks.values()) else 1
+
+
+def _pdf_check() -> bool:
+    """PDF raporu: Qt ile PDF yazılır, pypdfium2 (pdfium.dll) ile açılıp aranır ve kesit çizilir."""
+    import tempfile
+    import traceback
+    from pathlib import Path
+    try:
+        from pcb_analyzer.pdf_report import PdfIndex, ReportData, write_report
+        with tempfile.TemporaryDirectory() as tmp:
+            out = write_report(ReportData("Oz denetim raporu", ["KARTAI"], [], []), Path(tmp) / "rapor.pdf")
+            idx = PdfIndex(out)
+            hits = idx.find("Oz denetim")
+            ok = bool(hits) and idx.crop_png(0, (0, 0, 300, 300), hits, 1.0)[:4] == b"\x89PNG"
+            idx.close()
+            return ok
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        return False
 
 
 def _pipeline_check() -> bool:

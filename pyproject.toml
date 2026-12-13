@@ -15,6 +15,7 @@ dependencies = [
     "jsonschema>=4.20",
     "keyring>=24",
     "truststore>=0.9",
+    "pypdfium2>=4.30",
 ]
 
 [project.optional-dependencies]
