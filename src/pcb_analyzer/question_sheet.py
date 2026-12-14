@@ -1,10 +1,10 @@
 """Tasarım kontrolü soru listesi Excel'den (kullanıcı kararları, 2026-12-08).
 
-Excel tek kaynaktır: sütunlar kategori, kontrol sorusu, kritiklik ("Hata/Kritik", "Tavsiye/Yüksek" gibi: tür Hata ya
-da Tavsiye, düzey Orta / Yüksek / Kritik; kullanıcı kararı 2026-12-09), nasıl doğrulanır,
+Excel tek kaynaktır: sütunlar kategori, kontrol sorusu, kritiklik ("Hata/Yüksek", "Tavsiye/Orta" gibi: tür Hata ya
+da Tavsiye, düzey Yüksek / Orta / Düşük; kullanıcı kararları 2026-12-09, 2026-12-14), nasıl doğrulanır,
 iyi örnek, kötü örnek, BRS bağımlı kurallar (Evet / Hayır; boş = Hayır, kullanıcı kararı 2026-12-09). "No" sütunu yoktur; numara satır sırasından (Q01…) verilir, soru ayarlarda metniyle
 (``question_key``) tanınır. Kritiklik sonucu (uygun / uygun değil) değiştirmez; uygun olmayan sorular çıktıda
-kritikliğe göre gruplanır (Hata/Kritik, Hata/Yüksek …).
+kritikliğe göre gruplanır (Hata/Yüksek, Hata/Orta …).
 
 .xlsx ek kütüphane olmadan okunur (zip + XML). Şablon ``write_template`` ile yazılır.
 """
@@ -25,13 +25,15 @@ HEADERS = {"category": "Kategori", "question": "Kontrol sorusu", "criticality": 
 YES, NO = "Evet", "Hayır"
 _YES = {"evet", "e", "yes", "y", "x", "1", "dogru", "true", "var"}
 _NO = {"hayir", "h", "no", "n", "0", "yanlis", "false", "yok", "-"}
-CRITICALITY = {"orta": "Orta", "yuksek": "Yüksek", "kritik": "Kritik"}
+CRITICALITY = {"yuksek": "Yüksek", "orta": "Orta", "dusuk": "Düşük"}
+LEGACY_LEVELS = {"kritik": "Yüksek"}     # eski düzey (2026-12-14'e kadar): uyarıyla Yüksek sayılır
 KINDS = {"hata": "Hata", "tavsiye": "Tavsiye"}
-LEVELS = ("Kritik", "Yüksek", "Orta")
+LEVELS = ("Yüksek", "Orta", "Düşük")
 
 
 def parse_criticality(text: str) -> tuple[str, str, bool]:
-    """'Hata/Kritik', 'tavsiye - yüksek', 'Yüksek/Hata', 'Orta' → (tür, düzey, tanındı mı). Boşta ('', '', True)."""
+    """'Hata/Yüksek', 'tavsiye - düşük', 'Orta/Hata', 'Orta' → (tür, düzey, tanındı mı). Boşta ('', '', True).
+    Eski 'Kritik' düzeyi Yüksek alınır ama tanınmadı sayılır (yüklemede uyarı)."""
     parts = [p for p in re.split(r"[^0-9a-z]+", fold(str(text or ""))) if p]
     kind = level = ""
     ok = True
@@ -40,6 +42,9 @@ def parse_criticality(text: str) -> tuple[str, str, bool]:
             kind = KINDS[p]
         elif p in CRITICALITY and not level:
             level = CRITICALITY[p]
+        elif p in LEGACY_LEVELS and not level:
+            level = LEGACY_LEVELS[p]
+            ok = False
         else:
             ok = False
     return kind, level, ok
@@ -222,8 +227,8 @@ def read_question_sheet(path) -> SheetResult:
         if not crit_raw:
             res.warnings.append(f"Satır {line}: kritiklik boş.")
         elif not ok or not (kind and level):
-            res.warnings.append(f"Satır {line}: kritiklik '{crit_raw}' tam tanınmadı (Hata/Kritik, Tavsiye/Yüksek gibi "
-                                "yazılmalı: tür Hata veya Tavsiye, düzey Orta, Yüksek veya Kritik)"
+            res.warnings.append(f"Satır {line}: kritiklik '{crit_raw}' tam tanınmadı (Hata/Yüksek, Tavsiye/Orta gibi "
+                                "yazılmalı: tür Hata veya Tavsiye, düzey Yüksek, Orta veya Düşük)"
                                 + (f"; '{crit}' olarak alındı." if crit else ", boş bırakıldı."))
         brs_raw = cell.get("brs", "")
         brs = brs_value(brs_raw)
@@ -311,7 +316,7 @@ TEMPLATE: list[tuple[str, str, str, str, str, str]] = [
      "U5.8 datasheet'te NC, kartta bağlantısız.",
      "U5.3 datasheet'te FAULT çıkışı, kartta bağlantısız ve NC işareti yok; NC pinine sinyal bağlanmış."),
     (_E, "Özellikle yeni/değiştirilmiş kütüphane parçalarında sembol pin numaraları ve kutuplu parçaların yönü "
-         "datasheet ile aynı mı?", "Kritik",
+         "datasheet ile aynı mı?", "Yüksek",
      "Her datasheet'li entegrede pin numarası → datasheet adı → karttaki net'i karşılaştır (VCC pini rayda mı, GND "
      "pini toprakta mı, OUT pini yükte mi). Kutuplu parçalarda (diyot, elektrolitik/tantal kondansatör, LED) "
      "anot/katot ve +/- pinlerinin hangi rayda olduğuna bak.",
@@ -352,7 +357,7 @@ TEMPLATE: list[tuple[str, str, str, str, str, str]] = [
      "empedans bilgisi var mı bak. Bilgi yoksa 'değerlendirilemedi' de.",
      "LVDS hatları 100 Ω diferansiyel, konnektör 5 Gb/s.",
      "1 Gb/s hatlar genel amaçlı pin başlığından çıkıyor, hız bilgisi yok."),
-    (_G, "Elektriksel yalıtım varsa yalıtılmış bölümlerin toprakları ayrı ve uygun isimlendirilmiş mi?", "Kritik",
+    (_G, "Elektriksel yalıtım varsa yalıtılmış bölümlerin toprakları ayrı ve uygun isimlendirilmiş mi?", "Yüksek",
      "İzolatör, izoleli DC/DC, optokuplör, trafo gibi parçaları bul; iki taraftaki ground net'lerinin ayrı olup "
      "olmadığına ve adlarının tarafı belirtip belirtmediğine bak. İki tarafı birleştiren parça (direnç, kondansatör "
      "dışında) varsa yaz.",
@@ -368,13 +373,13 @@ TEMPLATE: list[tuple[str, str, str, str, str, str]] = [
      "seri direnç var mı bak.",
      "J5.1 +5V_OUT ← U12 (TPS2553 akım sınırlı yük anahtarı).",
      "J5.1 doğrudan +5V ana rayında."),
-    (_G, "Regülatör kapasiteleri toplam yük + derating payını karşılıyor mu?", "Kritik",
+    (_G, "Regülatör kapasiteleri toplam yük + derating payını karşılıyor mu?", "Yüksek",
      "Her regülatörün çıkış akım sınırını datasheet'ten oku; beslediği entegrelerin akımlarını datasheet'lerinden "
      "topla (bilinmeyeni yaz); derating kuralıyla (derating_percent) karşılaştır. Akım bilgisi eksikse 'kısmen' ya "
      "da 'değerlendirilemedi'.",
      "U1 3 A; yük toplamı 1,1 A → %37.",
      "U1 1 A; FPGA çekirdeği tek başına 1,2 A."),
-    (_G, "FPGA/işlemci için gereken açılış sırası ve rampa süreleri sağlanıyor mu?", "Kritik",
+    (_G, "FPGA/işlemci için gereken açılış sırası ve rampa süreleri sağlanıyor mu?", "Yüksek",
      "FPGA/işlemci datasheet notlarındaki güç sırası gereksinimini oku; rayları üreten regülatörlerin EN/PG "
      "bağlantılarını (zincir, RC gecikme, sıralayıcı) ve soft-start kondansatörlerini incele. Sıra datasheet'e uyuyor "
      "mu yaz; rampa süresi hesaplanamıyorsa belirt.",
@@ -387,7 +392,7 @@ TEMPLATE: list[tuple[str, str, str, str, str, str]] = [
      "U3 iki VDD pini; aynı blokta C30, C31 100 nF + C32 10 µF.",
      "U3'ün bloğunda 3V3 rayında hiç kondansatör yok; datasheet 1 µF istiyor."),
     (_G, "Ayarlanabilir regülatörlerde geri besleme dirençleriyle hesaplanan çıkış, yükün gerilim aralığında mı?",
-     "Kritik",
+     "Yüksek",
      "Regülatörün FB pinindeki bölücüyü bul (üst direnç çıkışa, alt direnç toprağa); Vout = Vfb × (1 + Rüst/Ralt) "
      "hesapla (Vfb datasheet'ten). Sonucu ray gerilimi ve beslenen entegrelerin besleme aralığıyla karşılaştır.",
      "Vfb 0,8 V, R1 31,6k / R2 10k → 3,33 V; yük 3,0–3,6 V.",
@@ -397,13 +402,13 @@ TEMPLATE: list[tuple[str, str, str, str, str, str]] = [
      "eklem sıcaklığıyla max_ambient_c'de sınırı karşılaştır. Yük akımı bilinmiyorsa varsayımı açıkça yaz.",
      "LDO 5→3,3 V, 0,2 A → 0,34 W; θJA 50 °C/W, 85 °C'de Tj 102 °C < 125 °C.",
      "LDO 12→3,3 V, 0,5 A → 4,35 W, SOT-23 paket."),
-    (_G, "Entegrelere uygulanan besleme gerilimleri, datasheet'te önerilen çalışma aralığında mı?", "Kritik",
+    (_G, "Entegrelere uygulanan besleme gerilimleri, datasheet'te önerilen çalışma aralığında mı?", "Yüksek",
      "Her entegrenin besleme pininin rayını ve onaylı gerilimini bul; datasheet'in önerilen çalışma aralığıyla "
      "(mutlak maksimumla değil) karşılaştır. Çift beslemeli parçalarda V+ − V− farkına da bak.",
      "U5 VCC 3,3 V, aralık 2,7–5,5 V.",
      "U5 VCC 5 V, aralık 1,65–3,6 V."),
     (_G, "Regülatörlere uygulanan giriş gerilimi; sıcaklık, çıkış akımı ve transient dahil tüm çalışma "
-         "koşullarında datasheet aralığında mı?", "Kritik",
+         "koşullarında datasheet aralığında mı?", "Yüksek",
      "Regülatör giriş rayının gerilimini (ve kartın giriş toleransını, varsa) datasheet giriş aralığı, dropout ve "
      "transient (mutlak maksimum) değerleriyle karşılaştır; girişte TVS/kelepçe varsa kelepçe gerilimini de hesaba "
      "kat.",
@@ -460,13 +465,13 @@ TEMPLATE: list[tuple[str, str, str, str, str, str]] = [
      "'değerlendirilemedi' olarak yaz.",
      "U10 0x50 (A0..A2=GND), U11 0x51 (A0=3V3).",
      "U10 ve U11 aynı hatta, adres pinleri ikisinde de GND → 0x50 çakışıyor."),
-    (_F, "FPGA/MCU I/O bank gerilimleri, o bankta kullanılan arayüz standartlarıyla uyumlu mu?", "Kritik",
+    (_F, "FPGA/MCU I/O bank gerilimleri, o bankta kullanılan arayüz standartlarıyla uyumlu mu?", "Yüksek",
      "FPGA/MCU'nun VCCO/VDDIO bank besleme pinlerinin rayını bul; o banktaki sinyallerin bağlandığı karşı "
      "entegrelerin seviyesiyle karşılaştır (LVDS bankı 2,5 V, 3V3 lojik bankı 3,3 V gibi). Kısıt dosyası "
      "(I/O standardı) gelmediği için yalnız gerilim uyumunu değerlendir.",
      "Bank 34 VCCO 3V3, bağlı ADC 3,3 V lojik.",
      "Bank 15 VCCO 1V8, bağlı sensör 3,3 V çıkışlı ve seviye dönüştürücü yok."),
-    (_F, "FPGA/MCU pinleri reset ve konfigürasyon sırasında dış devreleri tehlikeli duruma sokmuyor mu?", "Kritik",
+    (_F, "FPGA/MCU pinleri reset ve konfigürasyon sırasında dış devreleri tehlikeli duruma sokmuyor mu?", "Yüksek",
      "FPGA/MCU pinlerinin sürdüğü kritik çıkışları (güç anahtarı, motor sürücü, röle, EN pinleri) bul; datasheet'e "
      "göre konfigürasyon sırasında pinler yüzer ya da dahili pull-up'lı olabilir; hatta güvenli seviyeye çeken "
      "harici direnç var mı bak.",
@@ -531,14 +536,14 @@ TEMPLATE: list[tuple[str, str, str, str, str, str]] = [
      "TP20 → R120 10k → ADC_CLK.",
      "TP20 doğrudan ADC_CLK'da; R120 1k."),
     (_D, "Kullanılan entegrenin datsheeti referans alındığında, kart üzerinde anlamlı ve doğru kulanılmış mı? "
-         "Devrede kullanılma şekline göre entegrenin fonksiyonel yapısı hedeflenen amaç için uygun mu?", "Kritik",
+         "Devrede kullanılma şekline göre entegrenin fonksiyonel yapısı hedeflenen amaç için uygun mu?", "Yüksek",
      "Her datasheet'li entegrede datasheet'in 'ne işe yarar' ve uygulama notlarını kartta bağlanma şekliyle "
      "karşılaştır: hangi işlevler kullanılmış, kullanılmayanlar uygun bırakılmış mı, bloğun amacına (blok işlevi, "
      "bağlı parçalar) uyuyor mu.",
      "U4 (RS-422 alıcı/verici): DE/RE kontrolü FPGA'dan, hat konnektöre, terminasyon var.",
      "U4 tam çift yönlü sürücü olarak kullanılmış ama DE sabit GND'de, verici hiç açılmıyor."),
     (_D, "Entegre devreler, pasif ve aktif tüm devre elemanları; datasheetindeki mutlak maksimum değerler altında "
-         "kalıyor ve mevcut devre tasarımında fonksiyonlarını tam ve eksiksiz yerine getirebiliyor mu?", "Kritik",
+         "kalıyor ve mevcut devre tasarımında fonksiyonlarını tam ve eksiksiz yerine getirebiliyor mu?", "Yüksek",
      "Pinlere gelen gerilimleri (ray gerilimleri, sinyal seviyeleri, bölücü çıkışları) datasheet mutlak maksimum "
      "değerleriyle karşılaştır (önerilen çalışma aralığı ayrı sorudur); girişi beslemesinden yüksek olabilecek "
      "pinlere ve pasiflerin anma değerlerine bak.",
@@ -552,7 +557,7 @@ TEMPLATE: list[tuple[str, str, str, str, str, str]] = [
      "U1 eFuse: ILIM 2,2k → 2 A; UVLO bölücüsü 18 V'ta açıyor, giriş 24 V.",
      "UVLO bölücüsü 26 V'ta açıyor, giriş 24 V: kart hiç açılmaz."),
     (_D, "Entegre devrelerde güç girişleri, toprak pinleri, entegrenin fonksiyonuna özgün diğer işlevsel pinler "
-         "doğru şekilde devre ile bağlanmış mı?", "Kritik",
+         "doğru şekilde devre ile bağlanmış mı?", "Yüksek",
      "Her entegrenin bütün pinlerini datasheet'teki 'bağlantı şekli' ile karşılaştır: besleme pinleri doğru rayda, "
      "toprak/exposed pad toprakta, BOOT/BST, SS, COMP, REF, VCAP gibi işlevsel pinlerde datasheet'in istediği "
      "parça (kondansatör, direnç, değer) var mı.",

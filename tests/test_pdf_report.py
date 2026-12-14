@@ -65,11 +65,11 @@ def board_doc() -> dict:
 
 def review_result() -> dr.ReviewResult:
     crit = dr.Answer("Q01", "Çıkış", "Açık drenaj çıkışlarda çekme direnci uygun mu?", "model", status=dr.BAD,
-                     summary="U1.3 çıkışındaki R7 100k; datasheet 10 kOhm istiyor.", criticality="Hata/Kritik",
+                     summary="U1.3 çıkışındaki R7 100k; datasheet 10 kOhm istiyor.", criticality="Hata/Yüksek",
                      findings=[dr.Finding("U1.3 (OUT) açık drenaj; R7 (100k) çekme direnci datasheet'teki 10 kOhm "
                                           "değerinden büyük.", ["U1", "R7"], "B01", "model")])
     ok = dr.Answer("Q02", "Besleme", "Besleme aralığı uygun mu?", "model", status=dr.OK, summary="3,3 V aralıkta.",
-                   criticality="Hata/Kritik")
+                   criticality="Hata/Yüksek")
     other = dr.Answer("Q03", "Genel", "Tavsiye sorusu", "model", status=dr.BAD, criticality="Tavsiye/Orta")
     issues = [dr.Issue("M001", "besleme", "U1 besleme gerilimi mutlak maksimuma yakın", ["U1"], "B01",
                        datasheet_claim="Supply Voltage VDD to GND max 6.0 V", netlist_evidence="U1.1 VDD +3V3",
@@ -117,6 +117,12 @@ def test_selected_items_only_critical_errors_and_high_issues():
     qs, issues = pr.selected(review_result())
     assert [a.qid for a in qs] == ["Q01", "Q02"]                   # önce uygun değil
     assert [i.iid for i in issues] == ["M001"]
+    res = review_result()
+    mk = lambda qid, crit, st: dr.Answer(qid, "G", "s", "model", status=st, criticality=crit)  # noqa: E731
+    res.answers += [mk("Q04", "Tavsiye/Yüksek", dr.BAD), mk("Q05", "Hata/Orta", dr.PARTIAL),
+                    mk("Q06", "Hata/Düşük", dr.BAD), mk("Q07", "Hata/Kritik", dr.BAD)]
+    qs, _i = pr.selected(res)                # Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek (kullanıcı, 2026-12-14)
+    assert [a.qid for a in qs] == ["Q01", "Q07", "Q02", "Q05", "Q04"]
 
 
 def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
@@ -140,7 +146,7 @@ def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
     assert len(pdfium.PdfDocument(str(out))) >= 1             # Qt'nin metin katmanı platforma göre değişir
     images: dict = {}
     page = pr.report_html(data, images)
-    assert "Hata/Kritik sorular (2)" in page and "M001" in page and "sayfa 2" in page and "M002" not in page
+    assert "Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek sorular (2)" in page and "M001" in page and "sayfa 2" in page and "M002" not in page
     assert len(images) >= 4
 
 

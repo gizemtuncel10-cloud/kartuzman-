@@ -213,6 +213,7 @@ class AppConfig:
         if cfg.design_review.critical_signals == _LEGACY_CRITICAL_SIGNALS:   # eski varsayılan: RS-232/UART eklenir
             cfg.design_review.critical_signals = fresh_review.critical_signals
         _drop_tp_part_number(cfg.design_review)
+        _upgrade_criticality(cfg.design_review)
         for name in ("last_netlist_path", "last_datasheet_dir", "output_dir"):
             if isinstance(data.get(name), str):
                 setattr(cfg, name, data[name])
@@ -255,6 +256,17 @@ _TP_PART_NUMBER_TEXT = (       # eski şablonun TP seri direnç parça numarası
     ("ve parça numarasını (tp_series_part_number) ", ""), (" ya da farklı parça numarası", ""),
     (" (10023677-457)", ""), ("(10023677-457) ", ""), ("10023677-457", ""),
 )
+
+
+def _upgrade_criticality(review: "DesignReviewSettings") -> None:
+    """Kayıtlı soru listesindeki eski "Kritik" düzeyi "Yüksek" olur (düzeyler 2026-12-14'ten beri Yüksek / Orta /
+    Düşük)."""
+    from .question_sheet import format_criticality, parse_criticality
+    for row in review.question_list:
+        raw = str(row.get("criticality") or "")
+        if "kritik" in raw.lower().replace("İ", "i"):
+            kind, level, _ok = parse_criticality(raw)
+            row["criticality"] = format_criticality(kind, level)
 
 
 def _drop_tp_part_number(review: "DesignReviewSettings") -> None:

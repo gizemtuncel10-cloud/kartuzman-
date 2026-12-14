@@ -173,7 +173,7 @@ class Answer:
     source: str = "code"
     model_notes: list[str] = field(default_factory=list)
     evidence: list[dict] = field(default_factory=list)       # modele giden kanıt (dosyaya sayısı yazılır)
-    criticality: str = ""                                    # Excel listesinden ("Hata/Kritik"…)
+    criticality: str = ""                                    # Excel listesinden ("Hata/Yüksek"…)
     how_to_check: str = ""
     brs: bool = False                                        # BRS'ye bağımlı soru
 
@@ -210,11 +210,11 @@ ISSUE_GROUP = "Sorular dışı uyumsuzluk"
 
 
 UNCLASSIFIED = "Sınıfsız"
-CLASS_ORDER = [f"{k}/{lv}" for k in ("Hata", "Tavsiye") for lv in ("Kritik", "Yüksek", "Orta")]
+CLASS_ORDER = [f"{k}/{lv}" for k in ("Hata", "Tavsiye") for lv in ("Yüksek", "Orta", "Düşük")]
 
 
 def answer_class(a) -> str:
-    """Sorunun sınıfı ("Hata/Kritik"…); tür ya da düzey eksikse "Sınıfsız"."""
+    """Sorunun sınıfı ("Hata/Yüksek"…); tür ya da düzey eksikse "Sınıfsız"."""
     from .question_sheet import format_criticality, parse_criticality
     kind, level, _ok = parse_criticality(a.criticality)
     label = format_criticality(kind, level)
@@ -238,8 +238,8 @@ class ReviewResult:
         return dict(c)
 
     def classified(self) -> list[tuple[str, list[Answer]]]:
-        """Uygun değil / kısmen çıkan sorular kritikliğe göre (kullanıcı isteği, 2026-12-09): Hata/Kritik,
-        Hata/Yüksek, Hata/Orta, Tavsiye/Kritik … ; kritikliği eksik olanlar en sonda "Sınıfsız"."""
+        """Uygun değil / kısmen çıkan sorular kritikliğe göre (kullanıcı isteği, 2026-12-09; düzeyler
+        2026-12-14): Hata/Yüksek, Hata/Orta, Hata/Düşük, Tavsiye/Yüksek … ; kritikliği eksik olanlar en sonda "Sınıfsız"."""
         groups: dict[str, list[Answer]] = {label: [] for label in CLASS_ORDER}
         for a in self.answers:
             if a.status in (BAD, PARTIAL):
@@ -2567,7 +2567,7 @@ not repeat question findings. A question may carry "how_to_check" (the reviewer'
 step by step and say in the reasoning what you checked by it; it guides you, it does not limit you, so report other \
 problems you see for the question too), "good_example" / "bad_example" (they only illustrate the pass/fail \
 criterion with generic names: never search the board for those names or copy them into findings) and "criticality" \
-("Hata/Kritik", "Tavsiye/Yüksek"…: whether a failure is a design error (Hata) or a recommendation (Tavsiye) and how \
+("Hata/Yüksek", "Tavsiye/Düşük"…: whether a failure is a design error (Hata) or a recommendation (Tavsiye) and how \
 serious it is; keep it in mind when you write the risk, but it does not change the status rules). All text values in \
 Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
 

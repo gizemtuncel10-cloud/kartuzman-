@@ -1,6 +1,7 @@
 """Tasarım kontrolü PDF raporu (kullanıcı isteği ve kararları, 2026-12-13).
 
-Rapora giren: Hata/Kritik soruların hepsi (soru, sonuç, gerekçe, bulgular) ve önemi yüksek "sorular dışı"
+Rapora giren: Hata/Yüksek, Hata/Orta ve Tavsiye/Yüksek soruların hepsi (kullanıcı kararı, 2026-12-14; önce
+Hata/Kritik) (soru, sonuç, gerekçe, bulgular) ve önemi yüksek "sorular dışı"
 uyumsuzluklar. Her bulgu için kanıt:
 
 * **Netlist**: bulgudaki pinler (``U5.3``) ya da parçalar arası bağlantılar (kart bilgi JSON'undan, kod üretir).
@@ -30,6 +31,8 @@ from .datasheets.matching import base_mpn, normalize_mpn
 from .text import fold, natural_key
 
 PDF_NAME = dr.FILE_STEM + ".pdf"
+REPORT_CLASSES = ["Hata/Yüksek", "Hata/Orta", "Tavsiye/Yüksek"]   # rapora giren sorular (kullanıcı, 2026-12-14)
+REPORT_CLASSES_TEXT = ", ".join(REPORT_CLASSES)
 MAX_REFS_DS = 2              # bulgu başına datasheet'i gösterilen parça
 MAX_REFS_SCH = 2             # bulgu başına şematik kesiti
 MAX_SNIPPETS = 2             # parça başına datasheet kesiti
@@ -1805,8 +1808,9 @@ _STATUS_ORDER = {dr.BAD: 0, dr.PARTIAL: 1, dr.UNKNOWN: 2, dr.PENDING: 3, dr.OK: 
 
 
 def selected(result: dr.ReviewResult) -> tuple[list[dr.Answer], list[dr.Issue]]:
-    qs = [a for a in result.answers if dr.answer_class(a) == "Hata/Kritik"]
-    qs.sort(key=lambda a: (_STATUS_ORDER.get(a.status, 5), natural_key(a.qid)))
+    qs = [a for a in result.answers if dr.answer_class(a) in REPORT_CLASSES]
+    qs.sort(key=lambda a: (REPORT_CLASSES.index(dr.answer_class(a)), _STATUS_ORDER.get(a.status, 5),
+                           natural_key(a.qid)))
     issues = [i for i in result.issues if i.severity == "high"]
     return qs, issues
 
@@ -1974,8 +1978,8 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
         out.append("<hr>")
         return "".join(out)
 
-    parts.append(f"<h2>Hata/Kritik sorular ({len(data.questions)})</h2>")
-    parts += [item_html(it) for it in data.questions] or ["<p>Hata/Kritik kritiklikli soru yok.</p>"]
+    parts.append(f"<h2>{REPORT_CLASSES_TEXT} sorular ({len(data.questions)})</h2>")
+    parts += [item_html(it) for it in data.questions] or [f"<p>{REPORT_CLASSES_TEXT} kritiklikli soru yok.</p>"]
     parts.append(f"<h2>Sorular dışı uyumsuzluklar: önemi yüksek ({len(data.issues)})</h2>")
     parts += [item_html(it) for it in data.issues] or ["<p>Önemi yüksek uyumsuzluk yok.</p>"]
     if data.notes:
