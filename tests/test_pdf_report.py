@@ -263,10 +263,12 @@ def test_calculation_finding_gets_equation(app, tmp_path):
                  "ICHG = KICHG / RICHG"):
         assert pr._is_equation(line), line
     for line in ("Output Voltage VIN = 12 V, TA = 25 C 1.2 1.3", "fO = 0.1Hz thru 20kHz 0.5 0.8 * *",
-                 "VCC = 5 V", "IL = 10 mA, VIN = 5 V"):
+                 "VCC = 5 V", "IL = 10 mA, VIN = 5 V",
+                 "VO_TC = VO at 25°C after temperature cycle at +25°C to -40°C to"):
         assert not pr._is_equation(line), line
     assert pr.is_calculation_finding("U1.5 (FB) bölücüsündeki R5 değeri yanlış")
     assert not pr.is_calculation_finding("U1 beslemesinde dekuplaj kondansatörü yok")
+    assert not pr.is_calculation_finding("U1.1 VOUT pini R5 üzerinden çıkışa gidiyor.")   # bağlantı bulgusu
     ds = tmp_path / "pdf"
     ds.mkdir()
     path = pr.simple_pdf(ds / "ABC200.pdf", EQ_PAGES, A4)

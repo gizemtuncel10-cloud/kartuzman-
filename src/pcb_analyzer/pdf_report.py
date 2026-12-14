@@ -653,7 +653,7 @@ def figure_region(idx: PdfIndex, page: int, cap: tuple[float, float, float, floa
 _CALC_WORDS = re.compile(
     r"değer|deger|hesap|bölücü|bolucu|kazanç|kazanc|formül|formul|denklem|equation|formula|gain|divider|"
     r"oran|ayarla|programla|eşik|esik|threshold|frekans|frequency|akım\s*sınır|current\s*limit|zaman\s*sabit|"
-    r"soft.?start|gecikme|\bvout\b|\bvfb\b|\bvset\b|\brset\b|\brfb\b|\brlim\b|\brt\b")
+    r"soft.?start|gecikme|zaman\s*sabiti|\brset\b|\brfb\b|\brlim\b")
 _EQ_INTRO = re.compile(r"(?i)\b(given\s+by|calculated|calculate|determined\s+by|set\s+by|following\s+equation|"
                        r"equation|formula|computed|programmed\s+by|as\s+follows|expressed\s+as|using\s+the|"
                        r"can\s+be\s+set|is\s+set|select(ed)?\s+using|use\s+eq)")
@@ -686,7 +686,10 @@ def _is_equation(line: str) -> bool:
              for w in re.findall(r"[A-Za-zµμΩω°][A-Za-z0-9_µμΩω°]*", rhs)]
     variables = [w for w in words if w and w not in _EQ_UNITS]
     rhs_ops = re.sub(r"\(\s*\d{1,2}\s*\)", " ", rhs)                    # "(1)" denklem/dipnot numarası
-    operators = re.search(r"[×*/÷]|[A-Za-z0-9)\]]\s*\+\s*[A-Za-z0-9(]|[A-Za-z0-9)]\s+[−–-]\s+[A-Za-z0-9(]|"
+    prose = [w for w in re.findall(r"\b[a-z]{3,}\b", rhs) if w not in _EQ_UNITS]
+    if len(prose) >= 3:
+        return False                          # tanım cümlesi ("VO at 25°C after temperature cycle…")
+    operators = re.search(r"[×*/÷]|[A-Za-z0-9)\]]\+[A-Za-z0-9(]|[A-Za-z0-9)\]]\s\+\s[A-Za-z0-9(]|[A-Za-z0-9)]\s+[−–-]\s+[A-Za-z0-9(]|"
                           r"\)\s*[−–-]\s*[A-Za-z(]|\([^)]*[A-Za-z][^)]*\)|\bx\b", rhs_ops)
     return bool(variables) and bool(operators)
 
@@ -766,7 +769,7 @@ def equation_regions(idx: PdfIndex, keys: set[str], pages: set[int] | None = Non
         cands = [c for c in cands if c[4] > 0]
     out = []
     for score, p, box, s, _k in sorted(cands, key=lambda c: (-c[0], c[1])):
-        if score < 5 or any(o[1] == p and abs(o[3][1] - box[1]) < 60 for o in out):
+        if score < 6 or any(o[1] == p and abs(o[3][1] - box[1]) < 60 for o in out):
             continue
         if pages and p not in pages and any(c[1] in pages and c[0] >= score - 1 for c in cands):
             continue
