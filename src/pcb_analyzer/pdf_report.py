@@ -645,6 +645,151 @@ def figure_region(idx: PdfIndex, page: int, cap: tuple[float, float, float, floa
     return None
 
 
+# --------------------------------------------------------------------------------------------------------------
+# Hesap denklemi (kullanıcı isteği, 2026-12-14: "gerilim bölücü direnci yanlış takılmış; datasheet'te hesaplama
+# denklemi var, datasheet'in neresini göstereceksin?")
+# --------------------------------------------------------------------------------------------------------------
+
+_CALC_WORDS = re.compile(
+    r"değer|deger|hesap|bölücü|bolucu|kazanç|kazanc|formül|formul|denklem|equation|formula|gain|divider|"
+    r"oran|ayarla|programla|eşik|esik|threshold|frekans|frequency|akım\s*sınır|current\s*limit|zaman\s*sabit|"
+    r"soft.?start|gecikme|\bvout\b|\bvfb\b|\bvset\b|\brset\b|\brfb\b|\brlim\b|\brt\b")
+_EQ_INTRO = re.compile(r"(?i)\b(given\s+by|calculated|calculate|determined\s+by|set\s+by|following\s+equation|"
+                       r"equation|formula|computed|programmed\s+by|as\s+follows|expressed\s+as|using\s+the|"
+                       r"can\s+be\s+set|is\s+set|select(ed)?\s+using|use\s+eq)")
+_EQ_MARK = re.compile(r"(?i)^\s*(equation|eq\.)\s*\(?\d+\)?|\(\s*\d{1,2}\s*\)\s*$")
+_EQ_UNITS = {"v", "mv", "uv", "a", "ma", "ua", "na", "w", "mw", "hz", "khz", "mhz", "ghz", "s", "ms", "us", "ns",
+             "f", "pf", "nf", "uf", "h", "uh", "nh", "mh", "c", "k", "m", "to", "and", "or", "typ", "max", "min",
+             "typical", "for", "at", "with", "ohm", "ohms", "kohm", "db", "ppm", "dc", "ac", "rms", "pp", "vpp"}
+EQ_SCALE = 2.5
+
+
+def is_calculation_finding(text: str) -> bool:
+    """Bulgu bir değer/hesap (bölücü direnci, kazanç, eşik, frekans…) üzerine mi?"""
+    return bool(_CALC_WORDS.search((text or "").lower()))
+
+
+def _is_equation(line: str) -> bool:
+    """"VOUT = VREF × (1 + R1/R2)" gibi denklem mi? Koşul satırları ("VIN = 12 V, TA = 25°C") değil."""
+    s = line.strip()
+    if "=" not in s or len(s) > 140 or re.search(r"\.{4,}|…{2,}", s):
+        return False
+    rhs = s.split("=", 1)[1]
+    lhs = re.sub(r"^[•·▪■\-–\s]+", "", s.split("=", 1)[0]).strip()
+    if not lhs or len(lhs.split()) > 2 or not re.match(r"[A-Za-zΔ∆△(]", lhs):
+        return False
+    if re.search(r"\d\s+[-–]?\d+(?:\.\d+)?\s+[-–]?\d", rhs) or s.count("=") > 2 or \
+            re.search(r",\s*[A-Za-z]{1,6}\s*=", rhs) or re.search(r"(?:^|\s)\*(?:\s|$)", rhs) or \
+            re.search(r"\s[-–]?\d+(?:\.\d+)?\s+[-–]?\d+(?:\.\d+)?\s*$", rhs):
+        return False                          # özellik tablosu satırı / test koşulları
+    words = [w.lower().replace("µ", "u").replace("μ", "u").replace("ω", "").replace("°", "")
+             for w in re.findall(r"[A-Za-zµμΩω°][A-Za-z0-9_µμΩω°]*", rhs)]
+    variables = [w for w in words if w and w not in _EQ_UNITS]
+    rhs_ops = re.sub(r"\(\s*\d{1,2}\s*\)", " ", rhs)                    # "(1)" denklem/dipnot numarası
+    operators = re.search(r"[×*/÷]|[A-Za-z0-9)\]]\s*\+\s*[A-Za-z0-9(]|[A-Za-z0-9)]\s+[−–-]\s+[A-Za-z0-9(]|"
+                          r"\)\s*[−–-]\s*[A-Za-z(]|\([^)]*[A-Za-z][^)]*\)|\bx\b", rhs_ops)
+    return bool(variables) and bool(operators)
+
+
+def equation_keys(ctx: str, pin_names: list[str]) -> set[str]:
+    """Denklemde aranacak adlar: bulgudaki pinlerin datasheet adları ve metindeki VOUT/VFB/RSET gibi adlar."""
+    keys = {n.upper() for n in pin_names if n and len(n) <= 8}
+    keys |= {m.group(0).upper() for m in re.finditer(r"\b(?:V|R|I|C|F|T)[A-Za-z]{2,6}\b", ctx or "")
+             if m.group(0).isupper() or m.group(0)[1:].isupper()}
+    for long, short in (("VOUT", "VO"), ("VIN", "VI"), ("IOUT", "IO")):
+        if long in keys:
+            keys.add(short)
+    return {k for k in keys if k not in {"GND", "NC"}}
+
+
+def _eq_score_keys(line: str, keys: set[str]) -> int:
+    up = re.sub(r"[^A-Z0-9 ]", " ", line.upper())
+    toks = set(up.split())
+    return min(4, 2 * sum(1 for k in keys if k in toks or k.replace("_", "") in toks))
+
+
+def equation_regions(idx: PdfIndex, keys: set[str], pages: set[int] | None = None, limit: int = 2):
+    """Datasheet'te hesap denklemleri: [(puan, sayfa, bölge, denklem kutusu, metin)], puana göre.
+    Metin olarak yazılmış denklem satırı ("VOUT = VREF (1 + R1/R2)") ya da "…is given by:" gibi bir giriş
+    satırının hemen altındaki çizim/görüntü (resim olarak çizilmiş denklem) aranır; giriş cümlesi, "(1)" /
+    "Equation 1" işareti ve bulgudaki pin/sinyal adları puanı artırır."""
+    cands = []
+    for p in range(len(idx)):
+        text = idx.text(p)
+        lines, pos = [], 0
+        for line in text.splitlines(keepends=True):
+            raw = line.rstrip("\r\n")
+            lines.append((pos, raw))
+            pos += len(line)
+        for i, (start, raw) in enumerate(lines):
+            s = raw.strip()
+            if not s:
+                continue
+            prev = " ".join(x[1] for x in lines[max(0, i - 3):i])
+            nxt = lines[i + 1][1].strip() if i + 1 < len(lines) else ""
+            lead = len(raw) - len(raw.lstrip())
+            if _is_equation(s):
+                score = 3
+                if _EQ_MARK.search(s) or _EQ_MARK.search(nxt) or re.match(r"^\(?\d{1,2}\)$", nxt):
+                    score += 3
+                if _EQ_INTRO.search(prev):
+                    score += 3
+                kscore = _eq_score_keys(s, keys)
+                score += kscore
+                lhs = s.split("=", 1)[0].upper()
+                if any(k in re.sub(r"[^A-Z0-9_]", " ", lhs).split() for k in keys):
+                    score += 2                      # denklem bulgudaki sinyali veriyor (VOUT = …)
+                    kscore += 2
+                if re.search(r"\bR[A-Z0-9]{1,5}\b", s.upper()):
+                    score += 1
+                if re.search(r"R\s?\d\s*/\s*\(?\s*R\s?\d|R\s?\d\s*/\s*$", s.upper()):
+                    score += 2                      # direnç oranı (bölücü)
+                box = _line_box(idx, p, start + lead, start + lead + len(s))
+                if box:
+                    cands.append((score, p, box, s, kscore))
+            elif _EQ_INTRO.search(s) and (s.endswith(":") or re.search(r"(?i)following\s+equation|given\s+by", s)):
+                box = _line_box(idx, p, start + lead, start + lead + len(s))
+                if not box:
+                    continue
+                objs, _t = _page_drawings(idx, p)
+                below = [o for o in objs if o[3] <= box[1] + 2 and box[1] - o[3] <= 30 and o[3] - o[1] < 80
+                         and o[0] < box[2] and o[2] > box[0] - 40]
+                if not below:
+                    continue
+                top = max(o[3] for o in below)
+                eq = [o for o in below if top - o[3] <= 12]
+                ebox = (min(o[0] for o in eq), min(o[1] for o in eq), max(o[2] for o in eq), max(o[3] for o in eq))
+                kscore = _eq_score_keys(prev + " " + s, keys)
+                cands.append((4 + kscore, p, ebox, s, kscore))
+    if keys:
+        # bulgunun sinyal/pin adlarını içermeyen denklem (ör. ısıl hesap) gösterilmez
+        cands = [c for c in cands if c[4] > 0]
+    out = []
+    for score, p, box, s, _k in sorted(cands, key=lambda c: (-c[0], c[1])):
+        if score < 5 or any(o[1] == p and abs(o[3][1] - box[1]) < 60 for o in out):
+            continue
+        if pages and p not in pages and any(c[1] in pages and c[0] >= score - 1 for c in cands):
+            continue
+        w, h = idx.page_size(p)
+        # giriş cümlesi ve sonraki satır kesitte görünsün; denklemin yanındaki çizimler (kesir çizgisi) dahil
+        objs, _t = _page_drawings(idx, p)
+        l, b, r, t = box
+        for o in objs:
+            if o[3] >= b - 6 and o[1] <= t + 6 and o[0] <= r + 60 and o[2] >= l - 60 and o[3] - o[1] < 60:
+                l, b, r, t = min(l, o[0]), min(b, o[1]), max(r, o[2]), max(t, o[3])
+        if r <= w * 0.56:                       # iki sütunlu sayfada yalnız denklemin sütunu
+            x0, x1 = 20.0, max(r + 6, w * 0.52)
+        elif l >= w * 0.44:
+            x0, x1 = min(l - 6, w * 0.48), w - 20.0
+        else:
+            x0, x1 = 20.0, w - 20.0
+        region = (max(min(l - 6, x0), 0), max(b - 46, 0), min(max(r + 6, x1), w), min(t + 60, h))
+        out.append((score, p, region, box, s))
+        if len(out) >= limit:
+            break
+    return out
+
+
 @dataclass
 class Snippet:
     file: str
@@ -665,6 +810,8 @@ class PartDatasheet:
     note: str = ""                # bulunamadıysa nedeni
     figures: list[Snippet] = field(default_factory=list)     # bağlantı/uygulama şeması
     figure_note: str = ""
+    equations: list[Snippet] = field(default_factory=list)   # hesap denklemi
+    equation_note: str = ""
 
 
 @dataclass
@@ -764,7 +911,7 @@ class _Locator:
         return lines[:MAX_NETLIST_LINES]
 
     # --- datasheet ------------------------------------------------------------------------------------------
-    def datasheet(self, r: str, ctx: str, connection: bool = False) -> PartDatasheet | None:
+    def datasheet(self, r: str, ctx: str, connection: bool = False, calculation: bool = False) -> PartDatasheet | None:
         raw, ds = component_datasheet(self.view, r)
         if raw is None:
             return None
@@ -807,7 +954,52 @@ class _Locator:
             out.note = f"Datasheet PDF'inde ({path.name}) yeri bulunamadı."
         if connection and not self.cancelled():
             out.figures, out.figure_note = self.figures(idx, mpn)
+        if calculation and not self.cancelled():
+            names = [str(pin.get("datasheet_name") or "") for pin in (c.get("pins") or [])
+                     if str(pin.get("pin")) in pins_hint]
+            out.equations, out.equation_note = self.equations(idx, ctx, mpn, equation_keys(ctx, names))
         return out
+
+    def equations(self, idx: PdfIndex, ctx: str, mpn: str, keys: set[str]) -> tuple[list[Snippet], str]:
+        """Bulgudaki sinyali/pini veren hesap denklemi (kod; bulamazsa model alıntısı, kod doğrular)."""
+        found = equation_regions(idx, keys, self._mpn_pages(idx, mpn) or None, limit=2)
+        out: list[Snippet] = []
+        for k, (score, p, region, box, text) in enumerate(found):
+            if k and score < found[0][0] - 2:
+                break
+            png = idx.crop_png(p, region, [Hit(p, [box])], EQ_SCALE)
+            out.append(Snippet(idx.path.name, p + 1, png, text, "equation", width_pt=region[2] - region[0]))
+        if not out and self.client is not None and self.model_calls < MAX_MODEL_LOOKUPS and not self.cancelled():
+            snip = self._model_equation(idx, ctx, mpn, keys)
+            if snip is not None:
+                out.append(snip)
+        note = "" if out else f"Datasheet PDF'inde ({idx.path.name}) bulguyla ilgili hesap denklemi bulunamadı."
+        return out, note
+
+    def _model_equation(self, idx: PdfIndex, ctx: str, mpn: str, keys: set[str]) -> Snippet | None:
+        def rank(i: int) -> int:
+            lines = idx.text(i).splitlines()
+            return sum(2 for ln in lines if _is_equation(ln.strip())) + \
+                sum(1 for ln in lines if _EQ_INTRO.search(ln)) + _eq_score_keys(idx.text(i), keys)
+        pages = sorted(range(len(idx)), key=lambda i: (-rank(i), i))[:MODEL_PAGES]
+        task = ("The finding below is about a component value or a calculated quantity (divider resistor, gain, "
+                "threshold, frequency, current limit...). Find the datasheet equation used to calculate it (for "
+                "example 'VOUT = VREF x (1 + R1/R2)'). Copy the equation line exactly as it appears in one of the "
+                "given page texts (8-150 characters, same characters and order; do not rewrite, translate or "
+                "complete it). If none of the pages contains such an equation, return null.")
+        snip = self._model_search(idx, ctx, mpn, [], task=task, pages=pages)
+        if snip is None:
+            return None
+        hits = idx.find(snip.quote, MAX_HITS + 1)
+        hit = next((h for h in hits if h.page == snip.page - 1), None)
+        if hit is None:
+            return snip
+        w, h = idx.page_size(hit.page)
+        l, b, r, t = hit.bbox()
+        region = (max(l - 120, 0), max(b - 46, 0), min(r + 120, w), min(t + 60, h))
+        png = idx.crop_png(hit.page, region, [hit], EQ_SCALE)
+        return Snippet(idx.path.name, snip.page, png, snip.quote, "model", snip.other_pages,
+                       width_pt=region[2] - region[0])
 
     def figures(self, idx: PdfIndex, mpn: str) -> tuple[list[Snippet], str]:
         """Datasheet'in bağlantı/uygulama şeması (PDF başına bir kez aranır)."""
@@ -887,12 +1079,16 @@ class _Locator:
         png = idx.crop_png(hit.page, region, [hit], DS_SCALE)
         return Snippet(idx.path.name, hit.page + 1, png, quote, method, others)
 
-    def _model_search(self, idx: PdfIndex, ctx: str, mpn: str, relevant) -> Snippet | None:
+    def _model_search(self, idx: PdfIndex, ctx: str, mpn: str, relevant, task: str | None = None,
+                      pages: list[int] | None = None) -> Snippet | None:
         from .llm.client import JSONParseError, parse_json_response
-        want = tokens(ctx) | set().union(*[tokens(leaf.value) for _s, leaf in relevant[:5]]) if relevant else tokens(ctx)
-        ranked = sorted(range(len(idx)), key=lambda i: (-_score(tokens(idx.text(i)), want), i))[:MODEL_PAGES]
+        if pages is None:
+            want = tokens(ctx) | set().union(*[tokens(leaf.value) for _s, leaf in relevant[:5]]) if relevant \
+                else tokens(ctx)
+            pages = sorted(range(len(idx)), key=lambda i: (-_score(tokens(idx.text(i)), want), i))[:MODEL_PAGES]
+        ranked = pages
         payload = {
-            "task": "Find where the datasheet supports the statement below. Copy ONE short passage (8-150 "
+            "task": task or "Find where the datasheet supports the statement below. Copy ONE short passage (8-150 "
                     "characters) exactly as it appears in one of the given page texts (same words, same order; "
                     "do not translate or paraphrase). If none of the pages contains such a passage, return null.",
             "statement": ctx[:3000], "part": mpn,
@@ -985,7 +1181,8 @@ class _Locator:
         return n
 
     # --- kanıt ----------------------------------------------------------------------------------------------
-    def evidence(self, text: str, refs: list[str], extra_ctx: str = "", connection: bool | None = None) -> Evidence:
+    def evidence(self, text: str, refs: list[str], extra_ctx: str = "", connection: bool | None = None,
+                 calculation: bool | None = None) -> Evidence:
         v = self.view
         found = [r for r in refs if r in v.refdes]
         for r in sorted(dr._mentioned(v, text), key=lambda x: (text.find(x), natural_key(x))):
@@ -996,10 +1193,11 @@ class _Locator:
         ev.netlist = self.netlist_lines(text, found)
         ctx = (text + " " + extra_ctx).strip()
         conn = is_connection_finding(text) if connection is None else connection
+        calc = is_calculation_finding(text) if calculation is None else calculation
         for r in [x for x in found if v.cat(x) not in ("passive", "test_point")][:MAX_REFS_DS]:
             if self.cancelled():
                 break
-            part = self.datasheet(r, ctx, conn)
+            part = self.datasheet(r, ctx, conn, calc)
             if part is not None:
                 ev.datasheets.append(part)
         if not self.cancelled():
@@ -1068,7 +1266,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
             if not cancelled():
                 ctx = " ".join(x for x in (i.text, i.datasheet_claim) if x)
                 ev = loc.evidence(ctx + " " + (i.netlist_evidence or ""), list(i.refs), i.reasoning or "",
-                                  is_connection_finding(f"{i.kind} {ctx}"))
+                                  is_connection_finding(f"{i.kind} {ctx}"),
+                                  is_calculation_finding(f"{i.kind} {ctx} {i.netlist_evidence or ''}"))
                 step(f"{i.iid}")
             item.findings.append(("", ev))
             i_items.append(item)
@@ -1102,7 +1301,7 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
     parts = [f"<h1>{esc(data.title)}</h1>", "<p style='color:#555'>" + "<br>".join(esc(m) for m in data.meta) + "</p>",
              "<p style='color:#555'>Kanıt görüntüleri: datasheet PDF'inde sarı ile vurgulanan yer bulgunun dayandığı "
              "metin, şematik kesitinde vurgulanan refdes'tir. Bağlantıyla ilgili bulgularda datasheet'in bağlantı/uygulama "
-             "şeması (ör. \"Typical Connection Diagram\") şekil başlığından bulunup eklenir. \"Kod\" yeri kodun birebir aramasıyla, \"model\" "
+             "şeması (ör. \"Typical Connection Diagram\") şekil başlığından bulunup eklenir; değer/hesap bulgularında (bölücü direnci, kazanç, eşik…) datasheet'in ilgili hesap denklemi eklenir. \"Kod\" yeri kodun birebir aramasıyla, \"model\" "
              "modelin seçip kodun PDF'te birebir doğruladığı alıntıyla bulunmuştur.</p>"]
     counter = [0]
 
@@ -1114,7 +1313,8 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     def snippet_html(s: Snippet, width: int, label: str) -> str:
         other = f" (ayrıca s. {', '.join(map(str, s.other_pages[:8]))})" if s.other_pages else ""
-        how = {"code": "kod", "model": "model (doğrulandı)", "figure": "şekil başlığından"}.get(s.method, s.method)
+        how = {"code": "kod", "model": "model (doğrulandı)", "figure": "şekil başlığından",
+               "equation": "denklem araması"}.get(s.method, s.method)
         cap = f"{label}: {esc(s.file)}, sayfa {s.page}{other} · {how}"
         if s.width_pt:
             width = min(width, max(260, int(s.width_pt * 1.9)))
@@ -1141,6 +1341,10 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                 out.append(snippet_html(s, 560, "Datasheet bağlantı şeması"))
             if d.figure_note:
                 out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.figure_note)}</p>")
+            for s in d.equations:
+                out.append(snippet_html(s, 560, "Datasheet hesap denklemi"))
+            if d.equation_note:
+                out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.equation_note)}</p>")
         for s in ev.schematic:
             out.append(snippet_html(s, 480, f"Şematik ({s.quote})"))
         if ev.schematic_note:

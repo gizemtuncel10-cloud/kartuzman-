@@ -249,6 +249,54 @@ def test_unnumbered_heading_figure_below(app, tmp_path):
         assert not pr._is_heading(line), line
 
 
+EQ_PAGES = [
+    [(40, 60, "ABC200 Adjustable Regulator"), (40, 100, "Output Voltage VIN = 12 V, TA = 25 C 1.2 1.3"),
+     (40, 120, "Thermal: TJ = TA + PD x RTHJA (2)")],
+    [(40, 60, "Setting the Output Voltage"), (40, 80, "The output voltage is set by the resistor divider at FB:"),
+     (60, 110, "VOUT = VREF x (1 + R1/R2) (1)"), (40, 140, "where VREF = 0.8 V.")],
+]
+
+
+def test_calculation_finding_gets_equation(app, tmp_path):
+    """Değer/hesap bulgusu (bölücü direnci yanlış): datasheet'in hesap denklemi eklenir (kullanıcı, 2026-12-14)."""
+    for line in ("VOUT = VREF x (1 + R1/R2) (1)", "G = 1 + (49.4 k/RG)", "t1 = 0.693 (R1 + R2) C1",
+                 "ICHG = KICHG / RICHG"):
+        assert pr._is_equation(line), line
+    for line in ("Output Voltage VIN = 12 V, TA = 25 C 1.2 1.3", "fO = 0.1Hz thru 20kHz 0.5 0.8 * *",
+                 "VCC = 5 V", "IL = 10 mA, VIN = 5 V"):
+        assert not pr._is_equation(line), line
+    assert pr.is_calculation_finding("U1.5 (FB) bölücüsündeki R5 değeri yanlış")
+    assert not pr.is_calculation_finding("U1 beslemesinde dekuplaj kondansatörü yok")
+    ds = tmp_path / "pdf"
+    ds.mkdir()
+    path = pr.simple_pdf(ds / "ABC200.pdf", EQ_PAGES, A4)
+    idx = pr.PdfIndex(path)
+    keys = pr.equation_keys("U1.5 (FB) bölücüsü VOUT 3,3 V vermiyor", ["FB"])
+    assert {"FB", "VOUT", "VO"} <= keys
+    found = pr.equation_regions(idx, keys)
+    assert found and found[0][1] == 1 and found[0][4].startswith("VOUT = VREF")
+    assert all(not f[4].startswith("TJ") for f in found)            # ısıl denklem bulguyla ilgisiz
+    loc = pr._Locator(None, pr.PdfFolder(None), None)
+    snips, note = loc.equations(idx, "R5 değeri", "ABC200", keys)
+    assert [(s.page, s.method) for s in snips] == [(2, "equation")] and not note
+    snips, note = loc.equations(idx, "", "ABC200", {"ISET"})
+    assert not snips and "hesap denklemi bulunamadı" in note
+    model = pr._Locator(None, pr.PdfFolder(None), None, Locator(["VOUT = VREF x (1 + R1/R2)"]))
+    snips, note = model.equations(idx, "ISET", "ABC200", {"ISET"})     # kod bulamadı: model, kod doğruladı
+    assert [(s.page, s.method) for s in snips] == [(2, "model")] and model.model_calls == 1
+    idx.close()
+    doc = board_doc()
+    doc["components"][0].update(mpn="ABC200", pins=[{"pin": "5", "net": "FB", "datasheet_name": "FB"}])
+    res = review_result()
+    res.answers[2].findings = [dr.Finding("U1.5 (FB) bölücüsündeki R7 değeri yanlış: VOUT 3,3 V olmaz.",
+                                          ["U1", "R7"], "B01", "model")]
+    data = pr.build_report(res, doc, datasheet_pdf_dir=ds)
+    part = data.questions[0].findings[0][1].datasheets[0]
+    assert part.equations and part.equations[0].quote.startswith("VOUT = VREF")
+    images: dict = {}
+    assert "Datasheet hesap denklemi" in pr.report_html(data, images)
+
+
 def test_missing_figure_is_noted(pdfs):
     ds, _sch = pdfs
     data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds)
