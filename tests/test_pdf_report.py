@@ -304,3 +304,68 @@ def test_missing_figure_is_noted(pdfs):
     data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds)
     part = data.questions[0].findings[0][1].datasheets[0]
     assert not part.figures and "bağlantı/uygulama şeması bulunamadı" in part.figure_note
+
+
+LIM_PAGES = [
+    [(40, 60, "ABC300 LDO Regulator"), (40, 100, "ABSOLUTE MAXIMUM RATINGS"), (40, 120, "Parameter Rating Unit"),
+     (40, 140, "Supply Voltage VIN to GND -0.3 to 6.0 V"), (40, 160, "Output Current 500 mA"),
+     (40, 180, "Junction Temperature 150 C"),
+     (40, 230, "RECOMMENDED OPERATING CONDITIONS"), (40, 250, "Parameter Min Max Unit"),
+     (40, 270, "Input Voltage VIN 2.5 5.5 V"),
+     (40, 300, "4 VIN Supply voltage input pin of the regulator."),
+     (40, 330, "Figure 3. Dropout Voltage vs. Supply Voltage")],
+    [(40, 60, "Table 3. Resistor Values for Common Output Voltages"), (40, 80, "VOUT R1 R2"),
+     (40, 95, "1.8 V 12.4k 10k"), (40, 110, "2.5 V 21.5k 10k"), (40, 125, "3.3 V 31.6k 10k"),
+     (40, 200, "Output Capacitor"),
+     (40, 215, "The ABC300 requires a ceramic output capacitor of at least 1 uF placed"),
+     (40, 230, "close to the VOUT pin for stability; ESR must be below 100 mOhm."),
+     (40, 260, "Thermal Considerations"),
+     (40, 275, "The power dissipation of the device must be kept below the package limit")],
+]
+
+
+def test_limit_table_value_table_and_application_note(app, tmp_path):
+    """Sınır bulgusu → sınır tablosu satırı; hesap bulgusu → hazır değer tablosu; kondansatör/ısıl bulgusu →
+    uygulama bilgisi bölümü (kullanıcı isteği, 2026-12-14)."""
+    assert pr.is_limit_finding("U1 besleme gerilimi 7 V, mutlak maksimumu aşıyor")
+    assert pr.is_limit_finding("U1.3 girişi VIH eşiğinin altında")
+    assert not pr.is_limit_finding("U1.3 pini R7 üzerinden konnektöre gidiyor")
+    assert pr.limit_preference("mutlak maksimumu aşıyor") == "abs"
+    assert pr.limit_preference("çalışma aralığının altında") == "rec"
+    assert pr.app_topics("çıkış kondansatörü 100 nF") == ["capacitor"]
+    assert pr.app_topics("açık drenaj çıkışta çekme direnci yok") == ["pullup"]
+    assert "thermal" in pr.app_topics("ısıl: güç kaybı yüksek")
+    ds = tmp_path / "pdf"
+    ds.mkdir()
+    idx = pr.PdfIndex(pr.simple_pdf(ds / "ABC300.pdf", LIM_PAGES, A4))
+    terms = pr.limit_param_terms("U1 besleme gerilimi 7 V mutlak maksimumu aşıyor", ["VIN"])
+    rows = pr.limit_rows(idx, terms, "abs")
+    assert rows and rows[0][1] == 0 and rows[0][6] == "Absolute Maximum Ratings" and "6.0" in rows[0][5]
+    assert len(rows[0][3]) == 2                                  # satır ve tablo başlık satırı vurgulu
+    rows = pr.limit_rows(idx, pr.limit_param_terms("giriş gerilimi çalışma aralığının altında", ["VIN"]), "rec")
+    assert rows and rows[0][6] == "Recommended Operating Conditions" and "5.5" in rows[0][5]
+    assert all("Figure" not in r[5] and "pin of" not in r[5] for r in pr.limit_rows(idx, terms, None, limit=5))
+    tabs = pr.value_tables(idx, {"VOUT", "FB"})
+    assert tabs and tabs[0][1] == 1 and tabs[0][4].startswith("Table 3.")
+    caps = pr.app_sections(idx, ["capacitor"], {"VOUT"})
+    assert caps and caps[0][4] == "Output Capacitor" and caps[0][2][1] > 842 - 262     # sonraki başlıkta durur
+    thr = pr.app_sections(idx, ["thermal"], set())
+    assert thr and thr[0][4] == "Thermal Considerations"
+    assert not pr.app_sections(idx, ["pullup"], set())
+    idx.close()
+    doc = board_doc()
+    doc["components"][0].update(mpn="ABC300", pins=[{"pin": "1", "net": "+3V3", "datasheet_name": "VIN"},
+                                                    {"pin": "5", "net": "FB", "datasheet_name": "FB"}])
+    res = review_result()
+    res.answers[2].findings = [
+        dr.Finding("U1.1 (VIN) besleme gerilimi 7 V, mutlak maksimumu aşıyor.", ["U1"], "B01", "model"),
+        dr.Finding("U1.5 (FB) bölücüsündeki R7 değeri yanlış: VOUT 3,3 V olmaz.", ["U1", "R7"], "B01", "model"),
+        dr.Finding("U1 çıkış kondansatörü 100 nF; datasheet en az 1 uF istiyor.", ["U1", "C4"], "B01", "model")]
+    data = pr.build_report(res, doc, datasheet_pdf_dir=ds)
+    f1, f2, f3 = (ev.datasheets[0] for _t, ev in data.questions[0].findings)
+    assert f1.limits and "Supply Voltage" in f1.limits[0].quote and not f1.tables and not f1.equations
+    assert f2.tables and f2.tables[0].quote.startswith("Table 3.")
+    assert f3.app_notes and f3.app_notes[0].quote == "Output Capacitor"
+    html_text = pr.report_html(data, {})
+    for label in ("Datasheet sınır tablosu", "Datasheet değer tablosu", "Datasheet uygulama notu"):
+        assert label in html_text

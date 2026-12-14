@@ -793,6 +793,409 @@ def equation_regions(idx: PdfIndex, keys: set[str], pages: set[int] | None = Non
     return out
 
 
+# --------------------------------------------------------------------------------------------------------------
+# Sınır tablosu, değer tablosu, uygulama notu (kullanıcı isteği, 2026-12-14: "nasıl hatalar olabilir ve
+# datasheet'ten hangi bilgileri gösterebiliriz" → 1, 2 ve 4)
+# --------------------------------------------------------------------------------------------------------------
+
+_LIMIT_WORDS = re.compile(
+    r"sinir|aralig|araligi|aralik|\bmaks|maksimum|minimum|\bmin\b|\bmax\b|asiyor|asar\b|asil|asilm|mutlak|"
+    r"absolute|rating|derating|tolerans|izin\s*veril|dayanim|\bvih\b|\bvil\b|\bvoh\b|\bvol\b|limit|"
+    r"calisma\s*kosul|recommended|operating|nominal|yetersiz|fazla|yuksek|dusuk")
+_LIMIT_SECTIONS = (
+    ("abs", re.compile(r"(?i)absolute\s+maximum(\s+ratings?)?|maximum\s+ratings?|limiting\s+values")),
+    ("rec", re.compile(r"(?i)recommended\s+operating(\s+conditions?)?|operating\s+(ratings?|conditions?)")),
+    ("elec", re.compile(r"(?i)(dc\s+|ac\s+)?electrical\s+(characteristics|specifications)|specifications|"
+                        r"(dc|ac|switching|timing|static|dynamic)\s+characteristics")),
+)
+# bulgudaki Türkçe sözcük → tablo satırında aranacak İngilizce parametre adı (ağırlık)
+_PARAM_WORDS = (
+    (r"besleme", (("supply voltage", 3), ("supply", 2), ("vcc", 2), ("vdd", 2), ("vs", 1))),
+    (r"giris\s*gerilim|giris\s*seviye", (("input voltage", 3),)),
+    (r"cikis\s*gerilim", (("output voltage", 3),)),
+    (r"cikis\s*akim|yuk\s*akim", (("output current", 3), ("load current", 3))),
+    (r"giris\s*akim|kacak", (("input current", 3), ("leakage", 3))),
+    (r"akim", (("current", 1),)),
+    (r"calisma\s*sicakl|ortam\s*sicakl", (("operating temperature", 4), ("ambient temperature", 3))),
+    (r"sicakl|isil|termal|junction", (("temperature", 3), ("junction", 2), ("thermal", 2))),
+    (r"guc\s*kayb|guc\s*harca|dissip", (("power dissipation", 3), ("dissipation", 2))),
+    (r"frekans|saat|clock", (("frequency", 3), ("clock", 2))),
+    (r"\besd\b", (("esd", 3), ("electrostatic", 3))),
+    (r"lojik|mantik|\bvih\b|\bvil\b|yuksek\s*seviye|dusuk\s*seviye|esik", (
+        ("input high", 3), ("input low", 3), ("high-level input", 3), ("low-level input", 3),
+        ("high level input", 3), ("low level input", 3), ("vih", 3), ("vil", 3), ("threshold", 2), ("logic", 1))),
+    (r"\bvoh\b|\bvol\b|cikis\s*seviye", (("output high", 3), ("output low", 3), ("high-level output", 3),
+                                         ("low-level output", 3), ("voh", 3), ("vol", 3))),
+    (r"referans", (("reference", 2),)),
+    (r"gerilim", (("voltage", 1),)),
+)
+_TABLE_HEAD = re.compile(r"(?i)\b(min(imum)?|max(imum)?|typ(ical)?|parameter|symbol|rating|conditions?|units?|"
+                         r"value|limits?)\b")
+LIMIT_SCALE = 2.0
+TABLE_SCALE = 2.0
+APP_SCALE = 2.0
+
+
+def is_limit_finding(text: str) -> bool:
+    """Bulgu bir sınır/aralık (mutlak maks., çalışma aralığı, VIH/VIL, sıcaklık…) üzerine mi?"""
+    return bool(_LIMIT_WORDS.search(fold(text or "")))
+
+
+def _page_lines(idx: PdfIndex, p: int) -> list[tuple[int, int, str]]:
+    """Sayfa satırları: (başlangıç, girinti, metin)."""
+    cache = idx.__dict__.setdefault("_lines_cache", {})
+    if p not in cache:
+        out, pos = [], 0
+        for line in idx.text(p).splitlines(keepends=True):
+            raw = line.rstrip("\r\n")
+            if raw.strip():
+                out.append((pos, len(raw) - len(raw.lstrip()), raw.strip()))
+            pos += len(line)
+        cache[p] = out
+    return cache[p]
+
+
+def _lbox(idx: PdfIndex, p: int, line: tuple[int, int, str]):
+    start, lead, s = line
+    cache = idx.__dict__.setdefault("_lbox_cache", {})
+    key = (p, start)
+    if key not in cache:
+        cache[key] = _line_box(idx, p, start + lead, start + lead + len(s))
+    return cache[key]
+
+
+def _text_in(idx: PdfIndex, p: int, region) -> str:
+    try:
+        return idx.pages[p][1].get_text_bounded(*region)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _column(idx: PdfIndex, p: int, l: float, r: float, bottom: float, top: float) -> tuple[float, float]:
+    """Satırın sütunu (x0, x1): iki sütunlu sayfada yalnız o sütun (sütundaki satırların kenarına kadar);
+    bölgede sayfa ortasını aşan bir satır (tablo, tam genişlik paragraf) varsa tam genişlik."""
+    w, _h = idx.page_size(p)
+    boxes = []
+    for ln in _page_lines(idx, p):
+        b = _lbox(idx, p, ln)
+        if b is not None and b[1] >= bottom - 1 and b[3] <= top + 1:
+            if b[0] < w * 0.44 and b[2] > w * 0.56:
+                return 20.0, w - 20.0
+            boxes.append(b)
+    if l >= w * 0.44:
+        left = min([b[0] for b in boxes if b[0] >= w * 0.44] + [l])
+        return max(min(left - 6, w * 0.5), w * 0.44), w - 20.0
+    if r <= w * 0.56:
+        right = max([b[2] for b in boxes if b[2] <= w * 0.56] + [r])
+        return 20.0, min(max(right + 6, w * 0.5), w * 0.56)
+    return 20.0, w - 20.0
+
+
+def _is_toc(s: str) -> bool:
+    return bool(re.search(r"\.{4,}|…{2,}|\s\d+\s*$", s))
+
+
+def _section_heading(s: str, rx) -> bool:
+    t = re.sub(r"^[\s■●•▪◆►–-]*(?:\d+(?:\.\d+)*\.?\s+)?", "", s).strip()
+    if not t or len(t.split()) > 8 or _is_toc(t) or t[-1] in ".,;" or not (t[0].isupper() or t[0].isdigit()):
+        return False
+    m = rx.search(t)
+    return bool(m) and m.start() <= 12
+
+
+def limit_param_terms(ctx: str, pin_names: list[str]) -> list[tuple[str, int]]:
+    """Sınır tablosunda aranacak terimler: bulgunun pin/sinyal adları ve Türkçe sözcüklerinin İngilizce
+    parametre adları."""
+    f = fold(ctx or "")
+    terms: dict[str, int] = {}
+    for rx, words in _PARAM_WORDS:
+        if re.search(rx, f):
+            for wd, wt in words:
+                terms[wd] = max(terms.get(wd, 0), wt)
+    for k in equation_keys(ctx, pin_names):
+        if len(k) >= 2:
+            terms[k.lower()] = max(terms.get(k.lower(), 0), 3)
+    for m in re.finditer(r"[A-Za-z][A-Za-z ]{6,40}", ctx or ""):         # İngilizce alıntılar (datasheet iddiası)
+        seg = m.group(0).strip().lower()
+        for wd in ("supply voltage", "input voltage", "output voltage", "output current", "input current",
+                   "junction temperature", "storage temperature", "operating temperature", "power dissipation"):
+            if wd in seg:
+                terms[wd] = 4
+    return sorted(terms.items(), key=lambda x: -x[1])
+
+
+def _row_score(text: str, terms: list[tuple[str, int]]) -> int:
+    low = " " + re.sub(r"[^a-z0-9+\- ]", " ", norm_query(text)) + " "
+    score = 0
+    for wd, wt in terms:
+        if f" {wd} " in low or (len(wd) > 4 and wd in low):
+            score += wt
+    return score
+
+
+def limit_rows(idx: PdfIndex, terms: list[tuple[str, int]], prefer: str | None = None,
+               pages: set[int] | None = None, limit: int = 1):
+    """Sınır tablolarında (Absolute Maximum Ratings, Recommended Operating Conditions, Electrical
+    Characteristics) bulguyla ilgili satır: [(puan, sayfa, bölge, vurgular, bölüm başlığı, satır metni, bölüm)].
+    Satır sayı içermeli; kesit tablonun başlık satırından (Min/Max/Typ/Parameter…) satıra kadar alınır. Bölüm
+    sonraki sayfaya taşabilir (o sayfanın ilk bölüm başlığına kadar)."""
+    if not terms:
+        return []
+    labels = {"abs": "Absolute Maximum Ratings", "rec": "Recommended Operating Conditions",
+              "elec": "Electrical Characteristics"}
+    heads_by_page = {}
+    for p in range(len(idx)):
+        lines = _page_lines(idx, p)
+        heads = []
+        for i, ln in enumerate(lines):
+            for kind, rx in _LIMIT_SECTIONS:
+                if _section_heading(ln[2], rx):
+                    box = _lbox(idx, p, ln)
+                    if box is not None:
+                        heads.append((i, kind, ln, box))
+                    break
+        heads_by_page[p] = heads
+    spans = []          # (sayfa, ilk satır, son satır, tür, başlık metni, başlık kutusu ya da None)
+    for p, heads in heads_by_page.items():
+        lines = _page_lines(idx, p)
+        for k, (i, kind, ln, box) in enumerate(heads):
+            end = heads[k + 1][0] if k + 1 < len(heads) else len(lines)
+            spans.append((p, i + 1, end, kind, ln[2], box))
+            if k + 1 == len(heads) and p + 1 < len(idx):
+                nxt = heads_by_page.get(p + 1) or []
+                spans.append((p + 1, 0, nxt[0][0] if nxt else len(_page_lines(idx, p + 1)), kind, ln[2], None))
+    cands = []
+    for p, first, end, kind, title, hbox in spans:
+        lines = _page_lines(idx, p)
+        w, h = idx.page_size(p)
+        for j in range(first, min(end, first + 160)):
+            ln = lines[j]
+            box = _lbox(idx, p, ln)
+            if box is None or (hbox is not None and box[3] > hbox[1] + 2):
+                continue
+            if len({m.group(1).lower()[:3] for m in _TABLE_HEAD.finditer(ln[2])}) >= 2:
+                continue                                    # tablonun başlık satırı
+            ref_l = hbox[0] if hbox else box[0]
+            ref_t = hbox[3] if hbox else min(box[3] + 200, h)
+            x0, x1 = _column(idx, p, ref_l, max(hbox[2] if hbox else 0, box[2]), box[1], ref_t)
+            strip = (x0, box[1] - 1, x1, box[3] + 1)
+            row = _text_in(idx, p, strip)
+            nums = re.findall(r"[-+±–−]?\d+(?:[.,]\d+)?", row)
+            if not nums or _CAPTION.match(ln[2]) or re.search(r"(?i)unless\s+otherwise|^\s*(\(|note|at\s+t)", ln[2]) or re.match(r"(?i)\s*(figure|fig\.|table)\s*\d", ln[2]) or \
+                    re.search(r"\bD\d{3}\b", row) or (len(nums) < 2 and not re.search(r"\d\s*[mµunkM]?(V|A|W|Hz|°C|Ω)\b", row)):
+                continue                                    # şekil/tablo başlığı, pin tablosu satırı
+            if len(re.findall(r"\b[a-z]{3,}\b", ln[2])) >= 7:
+                continue                                    # not/açıklama paragrafı
+            # parametre adı tablonun sol kısmındadır (koşullar sütunundaki "VIN = 0 V" sayılmaz)
+            xa, xb = x0 + (x1 - x0) * 0.25, x0 + (x1 - x0) * 0.45
+            name = _text_in(idx, p, (x0, strip[1], xa, strip[3]))
+            below = _text_in(idx, p, (x0, strip[1] - 11, xa, strip[1] - 1))
+            if below.strip() and not re.search(r"\d", below):
+                name += " " + below                         # çok satırlı hücre ("HIGH-level / input voltage")
+            score = _row_score(name, terms) + _row_score(_text_in(idx, p, (xa, strip[1], xb, strip[3])), terms) // 2
+            if re.search(r"(?i)rejection|regulation|ripple|noise|drift|coefficient|hysteresis", name):
+                score -= 3                                  # "Supply voltage rejection" sınır değil
+            if score < 2:
+                continue
+            score += 2 if kind == prefer else 0
+            score += 1 if pages and p in pages else 0
+            if score < 4:
+                continue
+            header = None
+            for q in range(j - 1, max(first - 2, -1), -1):
+                hb = _lbox(idx, p, lines[q])
+                if hb is None or hb[1] < box[3]:
+                    continue
+                if len({m.group(1).lower()[:3] for m in _TABLE_HEAD.finditer(lines[q][2])}) >= 2:
+                    header = hb
+                    break
+            marks = [Hit(p, [strip])]
+            top = header[3] if header else (hbox[3] if hbox else box[3] + 40)
+            if top - box[3] > 300:
+                top = box[3] + 40
+            elif header:
+                marks.append(Hit(p, [(x0, header[1] - 1, x1, header[3] + 1)]))
+                if hbox is not None and 0 <= hbox[1] - header[3] <= 70:
+                    top = hbox[3] - 12                      # bölüm başlığı da görünsün
+            region = (max(x0 - 4, 0), max(box[1] - 14, 0), min(x1 + 4, w), min(top + 16, h))
+            cands.append((score, p, region, marks, title, " ".join(row.split())[:160], labels[kind]))
+    cands.sort(key=lambda c: (-c[0], c[1]))
+    out = []
+    for c in cands:
+        if any(o[1] == c[1] and abs(o[2][1] - c[2][1]) < 30 for o in out):
+            continue
+        out.append(c)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def limit_preference(text: str) -> str | None:
+    f = fold(text or "")
+    if re.search(r"mutlak|absolute|hasar|stress|asiyor|asar\b|asil", f):
+        return "abs"
+    if re.search(r"calisma|aralig|onerilen|recommended|operating", f):
+        return "rec"
+    if re.search(r"\bvih\b|\bvil\b|\bvoh\b|\bvol\b|esik|threshold|karakteristik|typ", f):
+        return "elec"
+    return None
+
+
+_VALUE_TABLE = re.compile(
+    r"(?i)^\s*(?:table|tablo)\s*\d+(?:[-.]\d+)?[.:—–-]?\s+(.{3,140})$")
+_VALUE_TABLE_TOPIC = re.compile(
+    r"(?i)(resistor|component|capacitor|inductor|divider)s?\s+(values?|selection|settings?|choices?)|values?\s+for|"
+    r"for\s+(common|standard|various|typical|selected)|(output\s+voltage|gain|frequency|current\s+limit)\s+"
+    r"(settings?|selection|programming|vs\.?\s+r)|(current|voltage|gain|frequency|threshold|limit)\s+"
+    r"(settings?|selection|programming)|adjustment\s+range|trim|(selection|setting|design)\s+(guide|table)|"
+    r"programming|"
+    r"recommended\s+(component|resistor|capacitor|inductor|values?)")
+_VALUE_HEADING = re.compile(
+    r"(?i)^(?:\d+(?:\.\d+)*\.?\s+)?((standard|recommended|typical|common)\s+)?(resistor|component|capacitor|"
+    r"inductor|gain|output\s+voltage|frequency)\s+(values?|selection|settings?)(\s+table)?\s*$")
+
+
+def value_tables(idx: PdfIndex, keys: set[str], pages: set[int] | None = None, limit: int = 1):
+    """Hesap bulgusu için datasheet'in hazır değer tablosu ("Table 3. Resistor Values for Common Output
+    Voltages"): [(puan, sayfa, bölge, başlık kutusu, başlık)]. Tablo başlığın altında aranır."""
+    cands = []
+    for p in range(len(idx)):
+        lines = _page_lines(idx, p)
+        for i, ln in enumerate(lines):
+            s = ln[2]
+            m = _VALUE_TABLE.match(s)
+            if m:
+                title = m.group(1)
+                if _is_toc(s) or not _VALUE_TABLE_TOPIC.search(title):
+                    continue
+            elif not _VALUE_HEADING.match(s):
+                continue
+            box = _lbox(idx, p, ln)
+            if box is None:
+                continue
+            w, h = idx.page_size(p)
+            x0, x1 = _column(idx, p, box[0], box[2], max(box[1] - 40, 0), box[3])
+            bottom, last = max(box[1] - 260, 36.0), box[1]
+            for q in range(i + 1, min(len(lines), i + 80)):  # sonraki tablo/şekil başlığı, bölüm, düz yazı, boşluk
+                nb = _lbox(idx, p, lines[q])
+                if nb is None or nb[3] > box[1] or nb[2] < x0 or nb[0] > x1:
+                    continue
+                t2 = lines[q][2]
+                if nb[3] < last - 40:
+                    bottom = max(bottom, last - 4)
+                    break
+                if nb[1] < box[1] - 20 and (_VALUE_TABLE.match(t2) or _CAPTION.match(t2) or
+                                            len(re.findall(r"[A-Za-z]{3,}", t2)) >= 8):
+                    bottom = max(bottom, nb[3] + 2)
+                    break
+                last = min(last, nb[1])
+            region = (max(x0 - 4, 0), bottom, min(x1 + 4, w), min(box[3] + 6, h))
+            body = _text_in(idx, p, (region[0], region[1], region[2], box[1] - 1))
+            numeric = [x for x in body.splitlines() if re.search(r"\d", x)]
+            if len(numeric) < 3:
+                continue
+            score = 3 + _eq_score_keys(s + " " + body, keys)
+            if re.search(r"(?i)\bR\s?\d\b|resistor", s + " " + body):
+                score += 2
+            if pages and p in pages:
+                score += 1
+            cands.append((score, p, region, box, s))
+    cands.sort(key=lambda c: (-c[0], c[1]))
+    return [c for c in cands if c[0] >= 5][:limit]
+
+
+_APP_TOPICS = (
+    ("capacitor", r"kondansat|kapasit|dekuplaj|decoupl|bypass|capacitor|\bcap\b|\bmlcc\b",
+     r"(input|output|external|bypass|decoupling|bulk|load|filter|bootstrap|compensation|timing|soft.?start|"
+     r"reference|supply)\s+capacitors?|capacitors?\s*(selection|requirements?|/\s*stability)|^capacitors?$|"
+     r"bypassing|decoupling|power\s+supply\s+(bypassing|decoupling)|(no\s+)?load\s+capacitor|"
+     r"capacitor\s+considerations?"),
+    ("pullup", r"cekme|pull.?up|pull.?down|acik\s*drenaj|open.?drain|open.?collector",
+     r"pull.?up|pull.?down|open.?drain|open.?collector"),
+    ("thermal", r"isil|termal|sicaklik|guc\s*kayb|guc\s*harca|derating|sogut|junction|thermal|dissip",
+     r"thermal\s+(considerations?|management|design|performance|information|characteristics|data|"
+     r"resistance|impedance|protection|shutdown)|power\s+dissipation|heat\s*sink(ing)?|junction\s+temperature|"
+     r"^thermal$"),
+    ("inductor", r"bobin|indukt|inductor", r"inductor\s+(selection|requirements?|considerations?)|^inductors?$|"
+                                         r"(output|input|power)\s+inductors?"),
+    ("layout", r"yerlesim|layout|serim|iz\s*genis", r"layout"),
+)
+
+
+def app_topics(text: str) -> list[str]:
+    f = fold(text or "")
+    return [name for name, rx, _h in _APP_TOPICS if re.search(rx, f)]
+
+
+def _heading_like(s: str) -> bool:
+    if re.match(r"\s*[■●•▪◆►–\-*]", s):
+        return False                            # madde
+    t = re.sub(r"^\s*(?:\d+(?:\.\d+)*\.?\s+)?", "", s).strip()
+    if not t or len(t.split()) > 6 or t[-1] in ".,;:" or _is_toc(t) or re.search(r"[=(),]|\d", t):
+        return False
+    words = [x for x in re.findall(r"[A-Za-z][\w-]*", t)]
+    if not words or not t[0].isupper():
+        return False
+    small = {"and", "or", "of", "the", "for", "to", "in", "on", "with", "a", "an", "vs"}
+    caps = sum(1 for x in words if x[0].isupper() or x.lower() in small)
+    return caps == len(words)
+
+
+def app_sections(idx: PdfIndex, topics: list[str], keys: set[str], pages: set[int] | None = None, limit: int = 1):
+    """Uygulama bilgisi alt bölümü ("Output Capacitor", "Thermal Considerations", "Pull-Up Resistor"):
+    [(puan, sayfa, bölge, başlık kutusu, başlık)]. Başlık ve altındaki paragraf (sonraki başlığa ya da 200 pt'ye
+    kadar) alınır."""
+    rx = [re.compile(r"(?i)" + h) for name, _r, h in _APP_TOPICS if name in topics]
+    if not rx:
+        return []
+    cands = []
+    for p in range(len(idx)):
+        lines = _page_lines(idx, p)
+        for i, ln in enumerate(lines):
+            s = ln[2]
+            t = re.sub(r"^\s*(?:\d+(?:\.\d+)*\.?\s+)?", "", s).strip()
+            if not _heading_like(s) or not any(r.search(t) for r in rx) or _CAPTION.match(s) or \
+                    _VALUE_TABLE.match(s):
+                continue
+            box = _lbox(idx, p, ln)
+            if box is None:
+                continue
+            w, h = idx.page_size(p)
+            x0, x1 = _column(idx, p, box[0], box[2], max(box[1] - 120, 0), box[3])
+            bottom, prose = max(box[1] - 200, 36.0), 0
+            for q in range(i + 1, min(len(lines), i + 60)):
+                nb = _lbox(idx, p, lines[q])
+                if nb is None or nb[3] > box[1] + 1 or nb[2] < x0 or nb[0] > x1:
+                    continue
+                if nb[1] < bottom:
+                    break
+                t2 = lines[q][2]
+                if prose and (_heading_like(t2) or _CAPTION.match(t2) or _VALUE_TABLE.match(t2)):
+                    bottom = nb[3] + 3
+                    break
+                if len(re.findall(r"\b[a-z]{3,}\b", t2)) >= 4 and nb[3] >= box[1] - 45 and \
+                        not re.search(r"\d\s+[-–]?\d", t2) and not _CAPTION.match(t2):
+                    prose += 1                  # başlığın hemen altında paragraf (tablo satırı değil)
+            if prose < 1:
+                continue                        # başlık değil (tablo satırı, şekil etiketi)
+            region = (max(x0 - 4, 0), bottom, min(x1 + 4, w), min(box[3] + 8, h))
+            body = _text_in(idx, p, region)
+            score = 3 + _eq_score_keys(body, keys) + sum(2 for r in rx if r.search(s))
+            if re.search(r"(?i)selection|consideration|recommend|requirement|application|guideline", s):
+                score += 1
+            if pages and p in pages:
+                score += 1
+            cands.append((score, p, region, box, s))
+    cands.sort(key=lambda c: (-c[0], c[1]))
+    out = []
+    for c in cands:
+        if not any(o[1] == c[1] and abs(o[3][1] - c[3][1]) < 40 for o in out):
+            out.append(c)
+        if len(out) >= limit:
+            break
+    return out
+
+
 @dataclass
 class Snippet:
     file: str
@@ -815,6 +1218,12 @@ class PartDatasheet:
     figure_note: str = ""
     equations: list[Snippet] = field(default_factory=list)   # hesap denklemi
     equation_note: str = ""
+    limits: list[Snippet] = field(default_factory=list)      # sınır tablosu satırı
+    limit_note: str = ""
+    tables: list[Snippet] = field(default_factory=list)      # hazır değer tablosu
+    table_note: str = ""
+    app_notes: list[Snippet] = field(default_factory=list)   # uygulama bilgisi alt bölümü
+    app_note: str = ""
 
 
 @dataclass
@@ -914,7 +1323,8 @@ class _Locator:
         return lines[:MAX_NETLIST_LINES]
 
     # --- datasheet ------------------------------------------------------------------------------------------
-    def datasheet(self, r: str, ctx: str, connection: bool = False, calculation: bool = False) -> PartDatasheet | None:
+    def datasheet(self, r: str, ctx: str, connection: bool = False, calculation: bool = False,
+                  limit: bool = False, topics: list[str] | None = None) -> PartDatasheet | None:
         raw, ds = component_datasheet(self.view, r)
         if raw is None:
             return None
@@ -957,10 +1367,34 @@ class _Locator:
             out.note = f"Datasheet PDF'inde ({path.name}) yeri bulunamadı."
         if connection and not self.cancelled():
             out.figures, out.figure_note = self.figures(idx, mpn)
+        names = [str(pin.get("datasheet_name") or "") for pin in (c.get("pins") or [])
+                 if str(pin.get("pin")) in pins_hint]
+        mpn_pages = self._mpn_pages(idx, mpn) or None
         if calculation and not self.cancelled():
-            names = [str(pin.get("datasheet_name") or "") for pin in (c.get("pins") or [])
-                     if str(pin.get("pin")) in pins_hint]
-            out.equations, out.equation_note = self.equations(idx, ctx, mpn, equation_keys(ctx, names))
+            keys = equation_keys(ctx, names)
+            out.equations, out.equation_note = self.equations(idx, ctx, mpn, keys)
+            for score, p, region, box, title in value_tables(idx, keys, mpn_pages, limit=1):
+                png = idx.crop_png(p, region, [Hit(p, [box])], TABLE_SCALE)
+                out.tables.append(Snippet(idx.path.name, p + 1, png, title, "table", width_pt=region[2] - region[0]))
+            if not out.tables:
+                out.table_note = f"Datasheet PDF'inde ({path.name}) hazır değer tablosu bulunamadı."
+        if limit and not self.cancelled():
+            terms = limit_param_terms(ctx, names)
+            for score, p, region, marks, title, row, label in limit_rows(idx, terms, limit_preference(ctx),
+                                                                        mpn_pages, limit=1):
+                png = idx.crop_png(p, region, marks, LIMIT_SCALE)
+                out.limits.append(Snippet(idx.path.name, p + 1, png, f"{title} · {row}", "limit",
+                                          width_pt=region[2] - region[0]))
+            if not out.limits:
+                out.limit_note = (f"Datasheet PDF'inde ({path.name}) bulguyla ilgili sınır tablosu satırı "
+                                  "bulunamadı.")
+        if topics and not self.cancelled():
+            for score, p, region, box, title in app_sections(idx, topics, equation_keys(ctx, names), mpn_pages):
+                png = idx.crop_png(p, region, [Hit(p, [box])], APP_SCALE)
+                out.app_notes.append(Snippet(idx.path.name, p + 1, png, title, "section",
+                                             width_pt=region[2] - region[0]))
+            if not out.app_notes:
+                out.app_note = f"Datasheet PDF'inde ({path.name}) ilgili uygulama bilgisi bölümü bulunamadı."
         return out
 
     def equations(self, idx: PdfIndex, ctx: str, mpn: str, keys: set[str]) -> tuple[list[Snippet], str]:
@@ -1185,7 +1619,8 @@ class _Locator:
 
     # --- kanıt ----------------------------------------------------------------------------------------------
     def evidence(self, text: str, refs: list[str], extra_ctx: str = "", connection: bool | None = None,
-                 calculation: bool | None = None) -> Evidence:
+                 calculation: bool | None = None, limit: bool | None = None,
+                 topics: list[str] | None = None) -> Evidence:
         v = self.view
         found = [r for r in refs if r in v.refdes]
         for r in sorted(dr._mentioned(v, text), key=lambda x: (text.find(x), natural_key(x))):
@@ -1197,10 +1632,12 @@ class _Locator:
         ctx = (text + " " + extra_ctx).strip()
         conn = is_connection_finding(text) if connection is None else connection
         calc = is_calculation_finding(text) if calculation is None else calculation
+        lim = is_limit_finding(text) if limit is None else limit
+        tops = app_topics(text) if topics is None else topics
         for r in [x for x in found if v.cat(x) not in ("passive", "test_point")][:MAX_REFS_DS]:
             if self.cancelled():
                 break
-            part = self.datasheet(r, ctx, conn, calc)
+            part = self.datasheet(r, ctx, conn, calc, lim, tops)
             if part is not None:
                 ev.datasheets.append(part)
         if not self.cancelled():
@@ -1270,7 +1707,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
                 ctx = " ".join(x for x in (i.text, i.datasheet_claim) if x)
                 ev = loc.evidence(ctx + " " + (i.netlist_evidence or ""), list(i.refs), i.reasoning or "",
                                   is_connection_finding(f"{i.kind} {ctx}"),
-                                  is_calculation_finding(f"{i.kind} {ctx} {i.netlist_evidence or ''}"))
+                                  is_calculation_finding(f"{i.kind} {ctx} {i.netlist_evidence or ''}"),
+                                  is_limit_finding(f"{i.kind} {ctx}"), app_topics(f"{i.kind} {ctx}"))
                 step(f"{i.iid}")
             item.findings.append(("", ev))
             i_items.append(item)
@@ -1304,7 +1742,7 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
     parts = [f"<h1>{esc(data.title)}</h1>", "<p style='color:#555'>" + "<br>".join(esc(m) for m in data.meta) + "</p>",
              "<p style='color:#555'>Kanıt görüntüleri: datasheet PDF'inde sarı ile vurgulanan yer bulgunun dayandığı "
              "metin, şematik kesitinde vurgulanan refdes'tir. Bağlantıyla ilgili bulgularda datasheet'in bağlantı/uygulama "
-             "şeması (ör. \"Typical Connection Diagram\") şekil başlığından bulunup eklenir; değer/hesap bulgularında (bölücü direnci, kazanç, eşik…) datasheet'in ilgili hesap denklemi eklenir. \"Kod\" yeri kodun birebir aramasıyla, \"model\" "
+             "şeması (ör. \"Typical Connection Diagram\") şekil başlığından bulunup eklenir; değer/hesap bulgularında (bölücü direnci, kazanç, eşik…) datasheet'in ilgili hesap denklemi ve varsa hazır değer tablosu, sınır/aralık bulgularında sınır tablosunun ilgili satırı (Absolute Maximum Ratings, Recommended Operating Conditions, Electrical Characteristics; başlık satırıyla), kondansatör/çekme direnci/ısıl bulgularında datasheet'in uygulama bilgisi bölümü eklenir. \"Kod\" yeri kodun birebir aramasıyla, \"model\" "
              "modelin seçip kodun PDF'te birebir doğruladığı alıntıyla bulunmuştur.</p>"]
     counter = [0]
 
@@ -1317,11 +1755,12 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
     def snippet_html(s: Snippet, width: int, label: str) -> str:
         other = f" (ayrıca s. {', '.join(map(str, s.other_pages[:8]))})" if s.other_pages else ""
         how = {"code": "kod", "model": "model (doğrulandı)", "figure": "şekil başlığından",
-               "equation": "denklem araması"}.get(s.method, s.method)
+               "equation": "denklem araması", "limit": "sınır tablosu araması",
+               "table": "tablo başlığından", "section": "bölüm başlığından"}.get(s.method, s.method)
         cap = f"{label}: {esc(s.file)}, sayfa {s.page}{other} · {how}"
         if s.width_pt:
             width = min(width, max(260, int(s.width_pt * 1.9)))
-        if s.quote and s.method == "figure":
+        if s.quote and s.method in ("figure", "table", "section", "limit"):
             cap += f"<br><b>{esc(_short(s.quote, 160))}</b>"
         elif s.quote and label.startswith("Datasheet"):
             cap += f"<br><i>“{esc(_short(s.quote, 200))}”</i>"
@@ -1348,6 +1787,17 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                 out.append(snippet_html(s, 560, "Datasheet hesap denklemi"))
             if d.equation_note:
                 out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.equation_note)}</p>")
+            for s in d.tables:
+                out.append(snippet_html(s, 560, "Datasheet değer tablosu"))
+            # değer tablosu her datasheet'te yoktur: bulunamaması ayrıca yazılmaz (denklem notu yeterli)
+            for s in d.limits:
+                out.append(snippet_html(s, 600, "Datasheet sınır tablosu"))
+            if d.limit_note:
+                out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.limit_note)}</p>")
+            for s in d.app_notes:
+                out.append(snippet_html(s, 560, "Datasheet uygulama notu"))
+            if d.app_note:
+                out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.app_note)}</p>")
         for s in ev.schematic:
             out.append(snippet_html(s, 480, f"Şematik ({s.quote})"))
         if ev.schematic_note:
