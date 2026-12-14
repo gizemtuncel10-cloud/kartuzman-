@@ -44,7 +44,7 @@ SCH_SCALE = 3.0
 SCH_PAD = 110.0              # şematikte refdes çevresi (PDF birimi, 1/72 inç)
 DS_PAD = 40.0
 FIG_SCALE = 2.5
-FIG_MAX_HEIGHT = 420.0       # şekil başlığının üstünde aranacak en fazla yükseklik
+FIG_MAX_HEIGHT = 620.0       # şekil başlığından uzaklaşarak aranacak en fazla yükseklik
 
 _MAP = {"μ": "µ", "−": "-", "–": "-", "—": "-", " ": " ", " ": " ", " ": " ", "“": '"', "”": '"',
         "’": "'", "‘": "'", "≤": "<=", "≥": ">="}
@@ -341,26 +341,62 @@ class PdfFolder:
 
 # --------------------------------------------------------------------------------------------------------------
 # Bağlantı / uygulama şeması (kullanıcı isteği, 2026-12-14: bağlantıyla ilgili bulguda datasheet'in
-# "Typical Connection Diagram" gibi şekli gösterilsin)
+# "Typical Connection Diagram" gibi şekli gösterilsin; üreticiden bağımsız çalışsın)
 # --------------------------------------------------------------------------------------------------------------
 
-_CAPTION = re.compile(r"(?im)^[ \t]*(?:figure|fig\.|şekil)[ \t]*(\d+[a-z]?)[ \t]*[.:][ \t]+(\S[^\r\n]{2,140})")
-# öncelik sırasıyla şekil adları; test devreleri ve grafikler alınmaz
+# Numaralı şekil başlığı: "Figure 10.", "Fig 1.", "Fig. 3:", "FIGURE 2-1:", "Figure 8-1.", "Şekil 4." ...
+_FIG_NUM = r"(?:figure|fig\.?|şekil)[ \t]*(\d+(?:[-–.]\d+)?[a-z]?)[ \t]*[.:—–-][ \t]*"
+_CAPTION = re.compile(rf"(?im)^[ \t]*{_FIG_NUM}(\S[^\r\n]{{2,140}})")
+_FIG_SPLIT = re.compile(rf"(?i)\s+(?={_FIG_NUM}\S)")
+# öncelik sırasıyla şekil adları
 _FIGURE_KINDS = [
-    re.compile(r"typical\s+(connection|application|operating\s+circuit|circuit|configuration|hook)|"
-               r"application\s+(circuit|diagram|schematic|example)|connection\s+diagram|"
-               r"(basic|recommended|reference)\s+(connection|circuit|application|schematic)|"
-               r"uygulama\s+devresi|bağlantı\s+şeması|tipik\s+(uygulama|bağlantı)"),
-    re.compile(r"(functional\s+)?block\s+diagram|simplified\s+schematic|functional\s+diagram|"
-               r"blok\s+diyagram"),
-    re.compile(r"pin\s+(configuration|diagram|assignment|out)|pinout|pin\s+dizilimi"),
+    re.compile(r"typical\s+(connection|application|operating\s+circuit|circuit|configuration|hook|schematic|"
+               r"wiring)|application(s)?\s+(circuit|diagram|schematic|example)|"
+               r"(basic|recommended|reference|simple|standard)\s+(connection|circuit|application|schematic|"
+               r"configuration)|\bapplication\b|uygulama\s+devresi|bağlantı\s+şeması|tipik\s+(uygulama|bağlantı)"),
+    re.compile(r"block\s+diagram|logic\s+diagram|simplified\s+schematic|functional\s+diagram|equivalent\s+circuit|"
+               r"internal\s+(circuit|schematic|diagram)|blok\s+diyagram"),
+    re.compile(r"pin\s*(configuration|diagram|assignment|out|connection)s?|connection\s+diagrams?|pin\s+dizilimi"),
 ]
-_FIGURE_SKIP = re.compile(r"test\s+circuit|vs\.?|versus|distribution|response|characteristic|outline|"
-                          r"tape|reel|footprint|land\s+pattern|dimension")
+_FIGURE_SKIP = re.compile(r"test\s+(circuit|setup|load)|measurement|\bvs\.?\b|versus|distribution|response|"
+                          r"characteristic|outline|tape|reel|footprint|land\s+pattern|dimension|timing|waveform|"
+                          r"histogram|layout|marking|package|evaluation|application\s+note|soldering|reflow|"
+                          r"performance|thermal|\bnoise\b|spectrum|curve|plot|\besd\b")
+# Numarasız bölüm/şekil başlığı ("Typical Applications", "TYPICAL APPLICATION", "Internal Block Diagram");
+# yalnız kısa ve tek başına satır, metin içindeki geçişler değil
+_HEADING = re.compile(
+    r"(?i)^(?:\d+(?:\.\d+)*\.?\s+)?(typical\s+(applications?(\s+(circuit|diagram|schematic)s?)?|operating\s+"
+    r"circuits?|connection(\s+diagram)?s?|application\s+circuits?|circuits?)|applications?\s+(circuit|diagram|"
+    r"schematic)s?|(basic|simple|recommended)\s+(application|connection|circuit)s?|"
+    r"(functional|internal|simplified)?\s*block\s+diagrams?|functional\s+diagrams?|simplified\s+schematics?|"
+    r"equivalent\s+circuits?|internal\s+(circuit|schematic|equivalent\s+circuit)s?|"
+    r"pin\s*(configurations?|connections?|assignments?|diagrams?|outs?)|connection\s+diagrams?)\s*$")
+_HEAD_KIND = (r"typical\s+(applications?(\s+(circuit|diagram|schematic)s?)?|operating\s+circuits?|"
+              r"connection(\s+diagram)?s?|application\s+circuits?|circuits?)|applications?\s+(circuit|diagram|"
+              r"schematic)s?|(basic|simple|recommended)\s+(\w+\s+)?(application|connection|circuit)s?|"
+              r"block\s+diagrams?|functional\s+diagrams?|logic\s+diagrams?|simplified\s+schematics?|"
+              r"equivalent\s+circuits?|internal\s+(circuit|schematic|equivalent\s+circuit)s?|"
+              r"pin\s*(configurations?|connections?|assignments?|diagrams?|outs?)|connection\s+diagrams?")
+# başlığın önünde en fazla üç büyük harfle başlayan sözcük ("Internal", "ADM232L", "Schematic and")
+_HEADING2 = re.compile(rf"(?:(?:[A-Z0-9][\w/&()+-]*|and|&)\s+){{0,3}}(?i:{_HEAD_KIND})(?i:\s+examples?|\s*\([^)]*\))?")
+
+
+def _is_heading(line: str) -> bool:
+    """Numarasız kısa başlık satırı mı ("Typical Applications", "■ Block Diagram", "10.2 Typical Application",
+    "Schematic and Connection Diagrams")? Cümle, içindekiler satırı ya da madde metni değil."""
+    s = re.sub(r"^[\s■●•▪◆►–-]*(?:\d+(?:\.\d+)*\.?\s+)?", "", line).strip()
+    if not s or len(s.split()) > 7 or s[-1] in ".,;:" or re.search(r"\.{4,}|…{2,}|\s\d+$", s):
+        return False
+    if not (s[0].isupper() or s[0].isdigit()):
+        return False
+    return bool(_HEADING.match(line.strip()) or _HEADING2.fullmatch(s))
+
+
 _CONNECTION_WORDS = re.compile(
     r"bağla|bagla|bağlı|bagli|\bpin|çekme|cekme|pull|seri|dekuplaj|decoupl|bypass|kondansatör|kondansator|"
     r"direnç|direnc|giriş|giris|çıkış|cikis|ground|\bgnd|besleme|kısa\s*devre|boşta|bosta|yüzer|floating|"
     r"sonland|terminat|ferrit|filtre|bobin|\bnc\b|\bvout|\bvin|\bvdd|\bvcc|\bout\b|\bin\b")
+FIG_ATTACH = 40.0              # başlık ile çizim arasında en büyük boşluk
 
 
 def is_connection_finding(text: str) -> bool:
@@ -368,72 +404,245 @@ def is_connection_finding(text: str) -> bool:
     return bool(_CONNECTION_WORDS.search((text or "").lower())) or bool(re.search(r"\b[A-Za-z]+\d+\.\w+", text or ""))
 
 
-def figure_captions(idx: PdfIndex) -> list[tuple[int, int, str, str]]:
-    """(öncelik, sayfa, numara, başlık): bağlantı şeması olabilecek şekil başlıkları, öncelik sırasıyla."""
-    out = []
+def _figure_rank(title: str, numbered: bool) -> int | None:
+    low = title.lower()
+    if numbered and (_FIGURE_SKIP.search(low) or re.search(r"\.{4,}|…{2,}|\s\d+\s*$", title)):
+        return None                      # grafik, test devresi, içindekiler satırı
+    for rank, rx in enumerate(_FIGURE_KINDS):
+        if rx.search(low):
+            if not numbered and rank == 0 and _FIGURE_SKIP.search(low):
+                return None
+            return rank
+    return None
+
+
+@dataclass
+class FigureCaption:
+    rank: int
+    page: int                     # 0 tabanlı
+    label: str                    # "Figure 10. Typical Connection Diagram" / "Typical Applications"
+    box: tuple[float, float, float, float]
+    numbered: bool
+
+
+def _line_box(idx: PdfIndex, page: int, start: int, end: int):
+    _p, tp, _t, _n, _idx = idx.pages[page]
+    boxes = []
+    for k in range(start, end):
+        try:
+            b = tp.get_charbox(k)
+        except Exception:  # noqa: BLE001
+            continue
+        if b[2] > b[0] and b[3] > b[1]:
+            boxes.append(b)
+    if not boxes:
+        return None
+    # metin sırası görsel sıradan farklı olabilir (başka satırdan karakterler): en kalabalık satır alınır
+    groups: dict[int, list] = {}
+    for b in boxes:
+        groups.setdefault(round((b[1] + b[3]) / 2 / 4), []).append(b)
+    best = max(groups.values(), key=len)
+    mid = sum((b[1] + b[3]) / 2 for b in best) / len(best)
+    hgt = max(max(b[3] - b[1] for b in best), 2.0)
+    boxes = [b for b in boxes if abs((b[1] + b[3]) / 2 - mid) <= hgt]
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def figure_captions(idx: PdfIndex) -> list[FigureCaption]:
+    """Bağlantı şeması olabilecek şekil başlıkları, öncelik sırasıyla: numaralı şekil başlıkları ("Figure 10.
+    Typical Connection Diagram", "FIGURE 6-1: Typical Application Circuit", "Fig 1. Functional diagram") ve
+    numarasız kısa başlık satırları ("Typical Applications", "TYPICAL APPLICATION", "Block Diagram")."""
+    out: list[FigureCaption] = []
+    lines_by_page: dict[int, list] = {}
     for p in range(len(idx)):
-        for m in _CAPTION.finditer(idx.text(p)):
-            line = f"{m.group(1)}. " + re.sub(r"\s+", " ", m.group(2)).strip()
-            # iki sütunlu sayfada yan sütunun başlığı aynı satıra düşebilir: her başlık ayrı
-            for seg in re.split(r"\s+(?=(?:figure|fig\.|şekil)\s*\d+[a-z]?\s*[.:]\s)", line, flags=re.I):
-                sm = re.match(r"(?:(?:figure|fig\.|şekil)\s*)?(\d+[a-z]?)\s*[.:]\s*(.+)", seg, re.I)
-                if not sm:
+        text = idx.text(p)
+        pos = 0
+        for line in text.splitlines(keepends=True):
+            start, raw = pos, line.rstrip("\r\n")
+            pos += len(line)
+            stripped = raw.strip()
+            if not stripped or len(stripped) > 160:
+                continue
+            lead = len(raw) - len(raw.lstrip())
+            if _CAPTION.match(raw):
+                # iki sütunlu sayfada yan sütunun başlığı aynı satıra düşebilir: her başlık ayrı
+                parts, off = [], lead
+                for seg in _FIG_SPLIT.split(stripped):
+                    k = raw.find(seg, off)
+                    parts.append((seg, k if k >= 0 else off))
+                    off = (k if k >= 0 else off) + len(seg)
+                for seg, k in parts:
+                    m = re.match(rf"(?i){_FIG_NUM}(.+)", seg)
+                    if not m:
+                        continue
+                    box = _line_box(idx, p, start + k, start + k + len(seg))
+                    if not box:
+                        continue
+                    lines_by_page.setdefault(p, []).append(box)
+                    title = re.sub(r"\s+", " ", m.group(2)).strip()
+                    rank = _figure_rank(title, True)
+                    if rank is not None:
+                        out.append(FigureCaption(rank, p, f"Figure {m.group(1)}. {title}", box, True))
+            elif len(stripped) <= 60 and _is_heading(stripped):
+                box = _line_box(idx, p, start + lead, start + lead + len(stripped))
+                if not box:
                     continue
-                num, title = sm.group(1), sm.group(2).strip()
-                if re.search(r"\.{4,}|…{2,}", title):      # içindekiler / revizyon listesi
-                    continue
-                low = title.lower()
-                for rank, rx in enumerate(_FIGURE_KINDS):
-                    if rx.search(low) and not (rank and _FIGURE_SKIP.search(low)) and "test circuit" not in low:
-                        out.append((rank, p, num, title))
-                        break
-    out.sort(key=lambda x: (x[0], x[1]))
+                lines_by_page.setdefault(p, []).append(box)
+                rank = _figure_rank(stripped, False)
+                if rank is not None:
+                    out.append(FigureCaption(rank, p, re.sub(r"\s+", " ", stripped), box, False))
+    idx.__dict__["_caption_lines"] = lines_by_page
+    out.sort(key=lambda c: (c.rank, c.page, not c.numbered))
     return out
 
 
-def figure_region(idx: PdfIndex, page: int, cap: tuple[float, float, float, float]):
-    """Şekil başlığının üstündeki çizim alanı (sol, alt, sağ, üst); çizim yoksa None.
-    Başlığın sütunundaki çizim/görüntü nesneleri başlıktan yukarı doğru, aralarında büyük boşluk kalmayana
-    kadar birleştirilir; çizimin yanındaki kısa etiketler (V_OUT, 1µF) de alınır."""
+def caption_lines(idx: PdfIndex) -> dict[int, list[tuple[float, float, float, float]]]:
+    """Sayfa başına bütün şekil başlığı satırlarının kutuları (seçilmeyenler dahil): şeklin sınırı."""
+    cache = idx.__dict__.get("_caption_lines")
+    if cache is not None:
+        return cache
+    figure_captions(idx)
+    return idx.__dict__.get("_caption_lines", {})
+
+
+def _page_drawings(idx: PdfIndex, page: int):
+    """(çizim/görüntü kutuları, metin kutuları); üst/alt bilgi ve sayfa çerçevesi hariç."""
     import pypdfium2.raw as pdfium_c
+    cache = idx.__dict__.setdefault("_draw_cache", {})
+    if page in cache:
+        return cache[page]
     w, h = idx.page_size(page)
-    cl, cb, cr, ct = cap
-    col = (0.0, w / 2) if (cl + cr) / 2 < w / 2 else (w / 2, w)
-    if cr - cl > w * 0.45:                     # sayfa genişliğinde başlık
-        col = (0.0, w)
     objs, texts = [], []
     try:
-        objects = list(idx.pages[page][0].get_objects(max_depth=1))
+        objects = list(idx.pages[page][0].get_objects(max_depth=3))
     except Exception:  # noqa: BLE001
-        return None
+        objects = []
+    # form (XObject) içindeki nesnelerin kutuları formun kendi koordinatlarındadır: formun matrisiyle sayfaya
+    # çevrilir; sayfanın büyük kısmını kaplamayan form tek bir çizim sayılır
+    stack: list = []                      # (seviye, matris, tek parça mı)
     for o in objects:
+        level = getattr(o, "level", 0)
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        if stack and stack[-1][2]:
+            continue
         try:
             l, b, r, t = o.get_bounds()
+            if stack:
+                a_, b_, c_, d_, e_, f_ = stack[-1][1]
+                xs, ys = [], []
+                for x, y in ((l, b), (l, t), (r, b), (r, t)):
+                    xs.append(a_ * x + c_ * y + e_)
+                    ys.append(b_ * x + d_ * y + f_)
+                l, b, r, t = min(xs), min(ys), max(xs), max(ys)
+            if o.type == pdfium_c.FPDF_PAGEOBJ_FORM:
+                whole = (r - l) * (t - b) < 0.6 * w * h
+                m = o.get_matrix().get()
+                if stack:
+                    p_ = stack[-1][1]
+                    m = (m[0] * p_[0] + m[1] * p_[2], m[0] * p_[1] + m[1] * p_[3],
+                         m[2] * p_[0] + m[3] * p_[2], m[2] * p_[1] + m[3] * p_[3],
+                         m[4] * p_[0] + m[5] * p_[2] + p_[4], m[4] * p_[1] + m[5] * p_[3] + p_[5])
+                stack.append((level, m, whole))
+                if not whole:
+                    continue
         except Exception:  # noqa: BLE001
             continue
-        if t > h - 60 or b < 25 or b < ct - 2 or b > ct + FIG_MAX_HEIGHT:
-            continue
-        if not (col[0] - 5 <= (l + r) / 2 <= col[1] + 5):
+        if t > h - 36 or b < 40 or (r - l <= 0 and t - b <= 0):
             continue
         if o.type == pdfium_c.FPDF_PAGEOBJ_TEXT:
             texts.append((l, b, r, t))
-        elif r - l <= 0.5 * w or col == (0.0, w):
+        elif not (r - l > 0.85 * w and t - b < 4) and not (r - l > 0.85 * w and t - b > 0.7 * h):
             objs.append((l, b, r, t))
-    top, changed = ct, True
-    while changed:
-        changed = False
-        for l, b, r, t in objs:
-            if b <= top + 25 and t > top and t <= ct + FIG_MAX_HEIGHT:
-                top, changed = t, True
-    sel = [o for o in objs if o[3] <= top + 0.1]
-    if not sel or top - ct < 30:
-        return None
-    left, right = min(min(o[0] for o in sel), cl), max(max(o[2] for o in sel), cr)
-    for l, b, r, t in texts:                    # çizimin kenarındaki etiketler
-        if b >= ct and t <= top + 14 and r - l < 70 and l >= left - 45 and r <= right + 45 and b < top:
-            left, right, top = min(left, l), max(right, r), max(top, t)
-    return (left - 6, cb - 6, right + 6, top + 4)
+    cache[page] = (objs, texts)
+    return objs, texts
 
+
+def _looks_like_text_block(idx: PdfIndex, page: int, region) -> bool:
+    """Bölge çizim değil tablo/düz yazı mı (uzun satırlar, içindekiler noktaları)?"""
+    try:
+        text = idx.pages[page][1].get_text_bounded(*region)
+    except Exception:  # noqa: BLE001
+        return False
+    lines = [x.strip() for x in text.splitlines() if x.strip()]
+    if not lines:
+        return False
+    long = [x for x in lines if len(x.split()) >= 6]
+    leaders = [x for x in lines if re.search(r"\.{5,}", x)]
+    return len(leaders) >= 2 or (len(long) >= 4 and len(long) >= 0.35 * len(lines))
+
+
+def figure_region(idx: PdfIndex, page: int, cap: tuple[float, float, float, float], heading: bool = False,
+                  barriers: list | None = None):
+    """Şekil başlığına ait çizim alanı ((sol, alt, sağ, üst), yön); çizim yoksa None.
+    Başlığa en yakın çizim parçasından başlanır, birbirine yakın (yatay 14, dikey 28 pt) çizim/görüntü
+    nesneleri birleştirilir; başka bir şekil başlığının ötesine geçilmez. Başlık şeklin altında (ADI, ST, TI)
+    ya da üstünde (Microchip, NXP'nin bir kısmı, bölüm başlıkları) olabilir: numarasız başlıkta önce alt taraf,
+    numaralı başlıkta yakın olan taraf. Tablo ya da düz yazı çıkan bölge alınmaz."""
+    w, h = idx.page_size(page)
+    cl, cb, cr, ct = cap
+    objs, texts = _page_drawings(idx, page)
+    barriers = barriers or []
+    sides = ["below"] if heading else ["above", "below"]      # bölüm başlığı şeklin üstündedir
+    found = []
+    for side in sides:
+        if side == "above":
+            pool = [o for o in objs if o[1] >= ct - 3 and o[3] <= ct + FIG_MAX_HEIGHT]
+            stop = min((bx[1] for bx in barriers if bx[1] > ct + 2 and bx[0] < cr and bx[2] > cl),
+                       default=h)
+            pool = [o for o in pool if o[3] <= stop + 2]
+            gap = lambda o: o[1] - ct          # noqa: E731
+        else:
+            pool = [o for o in objs if o[3] <= cb + 3 and o[1] >= cb - FIG_MAX_HEIGHT]
+            stop = max((bx[3] for bx in barriers if bx[3] < cb - 2 and bx[0] < cr and bx[2] > cl),
+                       default=0.0)
+            pool = [o for o in pool if o[1] >= stop - 2]
+            gap = lambda o: cb - o[3]          # noqa: E731
+        # bölüm başlığı ile çizim arasında alt başlık/etiket satırları olabilir
+        reach, side_w = (FIG_ATTACH * 1.75, 250) if heading else (FIG_ATTACH, 120)
+        seeds = [o for o in pool if gap(o) <= reach and o[0] < cr + side_w and o[2] > cl - side_w]
+        if not seeds:
+            continue
+        # başlığın altına/üstüne denk gelen parça yan sütundaki tablodan önce gelir
+        score = lambda o: gap(o) + (0 if o[0] < cr and o[2] > cl else 30)   # noqa: E731
+        seed = min(seeds, key=score)
+        g0 = gap(seed)
+        L, B, R, T = seed
+        rest = [o for o in pool if o is not seed]
+        changed = True
+        while changed:
+            changed = False
+            keep = []
+            for o in rest:
+                if o[0] <= R + 14 and o[2] >= L - 14 and o[1] <= T + 28 and o[3] >= B - 28:
+                    L, B, R, T = min(L, o[0]), min(B, o[1]), max(R, o[2]), max(T, o[3])
+                    changed = True
+                else:
+                    keep.append(o)
+            rest = keep
+        if T - B < 30 or R - L < 30:
+            continue
+        found.append((g0 - (15 if side == sides[0] else 0), side, (L, B, R, T)))
+    if not found:
+        return None
+    found.sort(key=lambda f: f[0])
+    for _g, side, (L, B, R, T) in found:
+        if side == "above":
+            B = min(B, cb)
+            T = max(T, B)
+        else:
+            T = max(T, ct)
+        for l, b, r, t in texts:                    # çizimin içindeki ve kenarındaki kısa etiketler
+            if r - l < 90 and b >= B - 10 and t <= T + 10 and l >= L - 50 and r <= R + 50:
+                L, B, R, T = min(L, l), min(B, b), max(R, r), max(T, t)
+        L, R = min(L, cl), max(R, cr)
+        region = (max(L - 6, 0), max(B - 6, 0), min(R + 6, w), min(T + 4, h))
+        draw = (region[0], max(region[1], ct + 1), region[2], region[3]) if side == "above" else \
+            (region[0], region[1], region[2], min(region[3], cb - 1))
+        if draw[3] - draw[1] > 10 and _looks_like_text_block(idx, page, draw):
+            continue
+        return region, side
+    return None
 
 
 @dataclass
@@ -606,20 +815,17 @@ class _Locator:
             return self._fig_cache[idx.path]
         caps = figure_captions(idx)
         mpn_pages = self._mpn_pages(idx, mpn)
-        caps.sort(key=lambda c: (c[0], 0 if not mpn_pages or c[1] in mpn_pages else 1, c[1]))
+        caps.sort(key=lambda c: (c.rank, 0 if not mpn_pages or c.page in mpn_pages else 1, c.page, not c.numbered))
         found: list[Snippet] = []
-        for rank, page, num, title in caps:
-            if found and rank > 0:
-                break
-            hits = idx.find(f"{num}. {title[:40]}", 3) or idx.find(title[:40], 3)
-            hits = [h for h in hits if h.page == page] or hits
-            if not hits:
+        lines = caption_lines(idx)
+        for cap in caps[:40]:
+            got = figure_region(idx, cap.page, cap.box, heading=not cap.numbered,
+                                barriers=[b for b in lines.get(cap.page, []) if b != cap.box])
+            if got is None:
                 continue
-            region = figure_region(idx, hits[0].page, hits[0].bbox())
-            if region is None:
-                continue
-            png = idx.crop_png(hits[0].page, region, [], FIG_SCALE)
-            found.append(Snippet(idx.path.name, hits[0].page + 1, png, f"Figure {num}. {title}", "figure",
+            region, _direction = got
+            png = idx.crop_png(cap.page, region, [], FIG_SCALE)
+            found.append(Snippet(idx.path.name, cap.page + 1, png, cap.label, "figure",
                                  width_pt=region[2] - region[0]))
             break
         note = "" if found else f"Datasheet PDF'inde ({idx.path.name}) bağlantı/uygulama şeması bulunamadı."

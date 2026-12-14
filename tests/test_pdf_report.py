@@ -202,9 +202,11 @@ def test_connection_finding_gets_typical_application_figure(app, tmp_path):
     path = pr.simple_pdf(ds / "MAKER_XYZ100-TR.pdf", FIG_PAGES, A4, FIG_DRAWINGS)
     idx = pr.PdfIndex(path)
     caps = pr.figure_captions(idx)
-    assert [(c[0], c[1], c[2]) for c in caps] == [(0, 1, "2")]    # içindekiler, grafik ve test devresi alınmaz
+    # içindekiler, grafik ve test devresi alınmaz
+    assert [(c.rank, c.page, c.label) for c in caps] == [(0, 1, "Figure 2. Typical Application Circuit")]
     hit = idx.find("Figure 2. Typical Application Circuit")[0]
-    l, b, r, t = pr.figure_region(idx, 1, hit.bbox())
+    (l, b, r, t), side = pr.figure_region(idx, 1, hit.bbox())
+    assert side == "above"
     assert l <= 70 and r >= 210 and t >= 842 - 110                 # çizimin tamamı, başlığın üstü
     assert r < 330                                                  # yan sütundaki test devresi alınmaz
     idx.close()
@@ -222,6 +224,29 @@ def test_connection_finding_gets_typical_application_figure(app, tmp_path):
     data = pr.build_report(res, board_doc(), datasheet_pdf_dir=ds)
     part = data.questions[0].findings[0][1].datasheets[0]
     assert not part.figures and not part.figure_note               # bağlantıyla ilgisiz bulguda şema yok
+
+
+def test_unnumbered_heading_figure_below(app, tmp_path):
+    """Numarasız bölüm başlığı ("Typical Applications"): şekil başlığın altındadır; başlık sırası öncelikle."""
+    pages = [[(40, 60, "ABC123 Regulator"), (40, 120, "Pin Configuration"), (40, 400, "Typical Applications"),
+              (40, 420, "The circuit below shows a typical use of the regulator in a power supply design.")]]
+    drawings = [[(60, 140, 80, 80), (60, 440, 200, 120), (120, 560, 20, 40)]]
+    path = pr.simple_pdf(tmp_path / "ABC123.pdf", pages, A4, drawings)
+    idx = pr.PdfIndex(path)
+    caps = pr.figure_captions(idx)
+    assert [(c.rank, c.label, c.numbered) for c in caps] == [(0, "Typical Applications", False),
+                                                             (2, "Pin Configuration", False)]
+    (l, b, r, t), side = pr.figure_region(idx, 0, caps[0].box, heading=True)
+    assert side == "below" and b <= 842 - 600 and t >= 842 - 405 and r >= 260
+    snips, note = pr._Locator(None, pr.PdfFolder(None), None).figures(idx, "ABC123")
+    assert snips and snips[0].quote == "Typical Applications" and not note
+    idx.close()
+    for line in ("Typical Applications", "■ Block Diagram", "10.2 Typical Application", "TYPICAL APPLICATION",
+                 "Schematic and Connection Diagrams", "Internal Block Diagram", "Pin Configuration (top view)"):
+        assert pr._is_heading(line), line
+    for line in ("The typical application circuit is shown below.", "Block Diagram ........ 4",
+                 "Typical Performance Characteristics", "1. Cautions for a basic circuit"):
+        assert not pr._is_heading(line), line
 
 
 def test_missing_figure_is_noted(pdfs):
