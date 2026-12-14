@@ -369,3 +369,38 @@ def test_limit_table_value_table_and_application_note(app, tmp_path):
     html_text = pr.report_html(data, {})
     for label in ("Datasheet sınır tablosu", "Datasheet değer tablosu", "Datasheet uygulama notu"):
         assert label in html_text
+
+
+MODEL_PAGES_PDF = [
+    [(40, 60, "DEF400 Driver"), (40, 100, "STRESS VALUES"), (40, 120, "Parameter Min Max Unit"),
+     (40, 140, "Supply Voltage VDD -0.3 6.0 V"),
+     (40, 200, "Divider chart"), (40, 215, "VOUT R1 R2"), (40, 230, "1.8 V 12.4k 10k"),
+     (40, 245, "3.3 V 31.6k 10k"), (40, 300, "Choosing The Output Cap"),
+     (40, 315, "A ceramic output capacitor of at least 1 uF is required close to the VOUT pin."),
+     (40, 330, "Its ESR must stay below 100 mOhm for stable operation of the loop.")],
+]
+
+
+def test_model_finds_limit_table_and_section_when_code_cannot(app, tmp_path):
+    """Kod bulamazsa model alıntı seçer, kod PDF'te birebir doğrulayıp kesiti kendisi kırpar (kullanıcı isteği,
+    2026-12-14: "model de arasın")."""
+    idx = pr.PdfIndex(pr.simple_pdf(tmp_path / "DEF400.pdf", MODEL_PAGES_PDF, A4))
+    terms = pr.limit_param_terms("besleme gerilimi mutlak maksimumu aşıyor", ["VDD"])
+    assert not pr.limit_rows(idx, terms, "abs")
+    assert not pr.value_tables(idx, {"VOUT"})
+    assert not pr.app_sections(idx, ["capacitor"], {"VOUT"})
+    loc = pr._Locator(None, pr.PdfFolder(None), None,
+                      Locator(["Supply Voltage VDD -0.3 6.0 V", "Divider chart", "Choosing The Output Cap",
+                               "uydurma satır yok"]))
+    lim = loc._model_limit(idx, "besleme gerilimi mutlak maksimumu aşıyor", "DEF400", terms)
+    assert lim and lim.method == "model" and lim.page == 1
+    tab = loc._model_table(idx, "R1 değeri yanlış", "DEF400", {"VOUT"})
+    assert tab and tab.method == "model" and tab.quote == "Divider chart"
+    sec = loc._model_section(idx, "çıkış kondansatörü 100 nF", "DEF400", ["capacitor"])
+    assert sec and sec.quote == "Choosing The Output Cap"
+    # PDF'te geçmeyen alıntı kullanılmaz (ikinci tur da geçmezse)
+    assert loc._model_limit(idx, "x", "DEF400", terms) is None
+    assert loc.model_calls == 5
+    region, marks = pr._limit_region(idx, 0, idx.find("Supply Voltage VDD")[0].bbox())
+    assert len(marks) == 2 and region[3] >= 842 - 100          # başlık satırı ve bölüm başlığı kesitte
+    idx.close()

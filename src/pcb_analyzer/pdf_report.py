@@ -35,7 +35,7 @@ MAX_REFS_SCH = 2             # bulgu başına şematik kesiti
 MAX_SNIPPETS = 2             # parça başına datasheet kesiti
 MAX_NETLIST_LINES = 10
 MAX_JSON_LINES = 3
-MAX_MODEL_LOOKUPS = 30       # raporda en fazla model çağrısı (yer bulma)
+MAX_MODEL_LOOKUPS = 60       # raporda en fazla model çağrısı (yer bulma)
 MODEL_PAGES = 3
 MODEL_PAGE_CHARS = 6000
 MAX_HITS = 6                 # bundan çok yerde geçen parça ayırt edici değildir
@@ -1055,6 +1055,30 @@ _VALUE_HEADING = re.compile(
     r"inductor|gain|output\s+voltage|frequency)\s+(values?|selection|settings?)(\s+table)?\s*$")
 
 
+def _table_region(idx: PdfIndex, p: int, i: int, box):
+    """Tablo başlığının (``i``. satır, kutusu ``box``) altındaki tablo: (bölge, metin, sayılı satır sayısı)."""
+    lines = _page_lines(idx, p)
+    w, h = idx.page_size(p)
+    x0, x1 = _column(idx, p, box[0], box[2], max(box[1] - 40, 0), box[3])
+    bottom, last = max(box[1] - 260, 36.0), box[1]
+    for q in range(i + 1, min(len(lines), i + 80)):      # sonraki tablo/şekil başlığı, bölüm, düz yazı, boşluk
+        nb = _lbox(idx, p, lines[q])
+        if nb is None or nb[3] > box[1] or nb[2] < x0 or nb[0] > x1:
+            continue
+        t2 = lines[q][2]
+        if nb[3] < last - 40:
+            bottom = max(bottom, last - 4)
+            break
+        if nb[1] < box[1] - 20 and (_VALUE_TABLE.match(t2) or _CAPTION.match(t2) or
+                                    len(re.findall(r"[A-Za-z]{3,}", t2)) >= 8):
+            bottom = max(bottom, nb[3] + 2)
+            break
+        last = min(last, nb[1])
+    region = (max(x0 - 4, 0), bottom, min(x1 + 4, w), min(box[3] + 6, h))
+    body = _text_in(idx, p, (region[0], region[1], region[2], box[1] - 1))
+    return region, body, len([x for x in body.splitlines() if re.search(r"\d", x)])
+
+
 def value_tables(idx: PdfIndex, keys: set[str], pages: set[int] | None = None, limit: int = 1):
     """Hesap bulgusu için datasheet'in hazır değer tablosu ("Table 3. Resistor Values for Common Output
     Voltages"): [(puan, sayfa, bölge, başlık kutusu, başlık)]. Tablo başlığın altında aranır."""
@@ -1073,26 +1097,8 @@ def value_tables(idx: PdfIndex, keys: set[str], pages: set[int] | None = None, l
             box = _lbox(idx, p, ln)
             if box is None:
                 continue
-            w, h = idx.page_size(p)
-            x0, x1 = _column(idx, p, box[0], box[2], max(box[1] - 40, 0), box[3])
-            bottom, last = max(box[1] - 260, 36.0), box[1]
-            for q in range(i + 1, min(len(lines), i + 80)):  # sonraki tablo/şekil başlığı, bölüm, düz yazı, boşluk
-                nb = _lbox(idx, p, lines[q])
-                if nb is None or nb[3] > box[1] or nb[2] < x0 or nb[0] > x1:
-                    continue
-                t2 = lines[q][2]
-                if nb[3] < last - 40:
-                    bottom = max(bottom, last - 4)
-                    break
-                if nb[1] < box[1] - 20 and (_VALUE_TABLE.match(t2) or _CAPTION.match(t2) or
-                                            len(re.findall(r"[A-Za-z]{3,}", t2)) >= 8):
-                    bottom = max(bottom, nb[3] + 2)
-                    break
-                last = min(last, nb[1])
-            region = (max(x0 - 4, 0), bottom, min(x1 + 4, w), min(box[3] + 6, h))
-            body = _text_in(idx, p, (region[0], region[1], region[2], box[1] - 1))
-            numeric = [x for x in body.splitlines() if re.search(r"\d", x)]
-            if len(numeric) < 3:
+            region, body, numeric = _table_region(idx, p, i, box)
+            if numeric < 3:
                 continue
             score = 3 + _eq_score_keys(s + " " + body, keys)
             if re.search(r"(?i)\bR\s?\d\b|resistor", s + " " + body):
@@ -1141,6 +1147,70 @@ def _heading_like(s: str) -> bool:
     return caps == len(words)
 
 
+def _section_region(idx: PdfIndex, p: int, i: int, box):
+    """Bölüm başlığı (``i``. satır) ve altındaki paragraf: (bölge, başlığın hemen altındaki düz yazı satırı
+    sayısı). Sonraki başlıkta ya da 200 pt'de durur."""
+    lines = _page_lines(idx, p)
+    w, h = idx.page_size(p)
+    x0, x1 = _column(idx, p, box[0], box[2], max(box[1] - 120, 0), box[3])
+    bottom, prose = max(box[1] - 200, 36.0), 0
+    for q in range(i + 1, min(len(lines), i + 60)):
+        nb = _lbox(idx, p, lines[q])
+        if nb is None or nb[3] > box[1] + 1 or nb[2] < x0 or nb[0] > x1:
+            continue
+        if nb[1] < bottom:
+            break
+        t2 = lines[q][2]
+        if prose and (_heading_like(t2) or _CAPTION.match(t2) or _VALUE_TABLE.match(t2)):
+            bottom = nb[3] + 3
+            break
+        if len(re.findall(r"\b[a-z]{3,}\b", t2)) >= 4 and nb[3] >= box[1] - 45 and \
+                not re.search(r"\d\s+[-–]?\d", t2) and not _CAPTION.match(t2):
+            prose += 1                          # başlığın hemen altında paragraf (tablo satırı değil)
+    return (max(x0 - 4, 0), bottom, min(x1 + 4, w), min(box[3] + 8, h)), prose
+
+
+def _limit_region(idx: PdfIndex, p: int, box):
+    """Model alıntısıyla bulunan sınır tablosu satırı: (bölge, vurgular). Satır sütun boyunca, tablo başlık
+    satırı (Min/Max/Typ…) ve bölüm başlığı üstteyse kesite alınır."""
+    lines = _page_lines(idx, p)
+    w, h = idx.page_size(p)
+    x0, x1 = _column(idx, p, box[0], box[2], box[1], min(box[3] + 300, h))
+    strip = (x0, box[1] - 1, x1, box[3] + 1)
+    marks = [Hit(p, [strip])]
+    top = box[3] + 40
+    header = None
+    for ln in lines:
+        hb = _lbox(idx, p, ln)
+        if hb is None or hb[1] < box[3] or hb[1] - box[3] > 300 or hb[2] < x0 or hb[0] > x1:
+            continue
+        if len({m.group(1).lower()[:3] for m in _TABLE_HEAD.finditer(ln[2])}) >= 2 and \
+                (header is None or hb[1] < header[1]):
+            header = hb
+    if header is not None:
+        marks.append(Hit(p, [(x0, header[1] - 1, x1, header[3] + 1)]))
+        top = header[3] + 16
+        for ln in lines:
+            hb = _lbox(idx, p, ln)
+            if hb is not None and 0 <= hb[1] - header[3] <= 70 and \
+                    any(_section_heading(ln[2], rx) for _k, rx in _LIMIT_SECTIONS):
+                top = max(top, hb[3] + 4)
+    return (max(x0 - 4, 0), max(box[1] - 14, 0), min(x1 + 4, w), min(top, h)), marks
+
+
+def _line_at(idx: PdfIndex, p: int, hit: Hit) -> int | None:
+    """Vurgunun düştüğü satırın sayfadaki sırası."""
+    l, b, r, t = hit.bbox()
+    best = None
+    for i, ln in enumerate(_page_lines(idx, p)):
+        bx = _lbox(idx, p, ln)
+        if bx is None or bx[3] < b - 1 or bx[1] > t + 1 or bx[2] < l or bx[0] > r:
+            continue
+        if best is None or abs(bx[1] - b) < best[0]:
+            best = (abs(bx[1] - b), i, bx)
+    return None if best is None else best[1]
+
+
 def app_sections(idx: PdfIndex, topics: list[str], keys: set[str], pages: set[int] | None = None, limit: int = 1):
     """Uygulama bilgisi alt bölümü ("Output Capacitor", "Thermal Considerations", "Pull-Up Resistor"):
     [(puan, sayfa, bölge, başlık kutusu, başlık)]. Başlık ve altındaki paragraf (sonraki başlığa ya da 200 pt'ye
@@ -1160,25 +1230,9 @@ def app_sections(idx: PdfIndex, topics: list[str], keys: set[str], pages: set[in
             box = _lbox(idx, p, ln)
             if box is None:
                 continue
-            w, h = idx.page_size(p)
-            x0, x1 = _column(idx, p, box[0], box[2], max(box[1] - 120, 0), box[3])
-            bottom, prose = max(box[1] - 200, 36.0), 0
-            for q in range(i + 1, min(len(lines), i + 60)):
-                nb = _lbox(idx, p, lines[q])
-                if nb is None or nb[3] > box[1] + 1 or nb[2] < x0 or nb[0] > x1:
-                    continue
-                if nb[1] < bottom:
-                    break
-                t2 = lines[q][2]
-                if prose and (_heading_like(t2) or _CAPTION.match(t2) or _VALUE_TABLE.match(t2)):
-                    bottom = nb[3] + 3
-                    break
-                if len(re.findall(r"\b[a-z]{3,}\b", t2)) >= 4 and nb[3] >= box[1] - 45 and \
-                        not re.search(r"\d\s+[-–]?\d", t2) and not _CAPTION.match(t2):
-                    prose += 1                  # başlığın hemen altında paragraf (tablo satırı değil)
+            region, prose = _section_region(idx, p, i, box)
             if prose < 1:
                 continue                        # başlık değil (tablo satırı, şekil etiketi)
-            region = (max(x0 - 4, 0), bottom, min(x1 + 4, w), min(box[3] + 8, h))
             body = _text_in(idx, p, region)
             score = 3 + _eq_score_keys(body, keys) + sum(2 for r in rx if r.search(s))
             if re.search(r"(?i)selection|consideration|recommend|requirement|application|guideline", s):
@@ -1376,6 +1430,10 @@ class _Locator:
             for score, p, region, box, title in value_tables(idx, keys, mpn_pages, limit=1):
                 png = idx.crop_png(p, region, [Hit(p, [box])], TABLE_SCALE)
                 out.tables.append(Snippet(idx.path.name, p + 1, png, title, "table", width_pt=region[2] - region[0]))
+            if not out.tables and self._can_ask():
+                snip = self._model_table(idx, ctx, mpn, keys)
+                if snip is not None:
+                    out.tables.append(snip)
             if not out.tables:
                 out.table_note = f"Datasheet PDF'inde ({path.name}) hazır değer tablosu bulunamadı."
         if limit and not self.cancelled():
@@ -1385,6 +1443,10 @@ class _Locator:
                 png = idx.crop_png(p, region, marks, LIMIT_SCALE)
                 out.limits.append(Snippet(idx.path.name, p + 1, png, f"{title} · {row}", "limit",
                                           width_pt=region[2] - region[0]))
+            if not out.limits and self._can_ask():
+                snip = self._model_limit(idx, ctx, mpn, terms)
+                if snip is not None:
+                    out.limits.append(snip)
             if not out.limits:
                 out.limit_note = (f"Datasheet PDF'inde ({path.name}) bulguyla ilgili sınır tablosu satırı "
                                   "bulunamadı.")
@@ -1393,6 +1455,10 @@ class _Locator:
                 png = idx.crop_png(p, region, [Hit(p, [box])], APP_SCALE)
                 out.app_notes.append(Snippet(idx.path.name, p + 1, png, title, "section",
                                              width_pt=region[2] - region[0]))
+            if not out.app_notes and self._can_ask():
+                snip = self._model_section(idx, ctx, mpn, topics)
+                if snip is not None:
+                    out.app_notes.append(snip)
             if not out.app_notes:
                 out.app_note = f"Datasheet PDF'inde ({path.name}) ilgili uygulama bilgisi bölümü bulunamadı."
         return out
@@ -1412,6 +1478,96 @@ class _Locator:
                 out.append(snip)
         note = "" if out else f"Datasheet PDF'inde ({idx.path.name}) bulguyla ilgili hesap denklemi bulunamadı."
         return out, note
+
+    def _can_ask(self) -> bool:
+        return self.client is not None and self.model_calls < MAX_MODEL_LOOKUPS and not self.cancelled()
+
+    def _model_hit(self, idx: PdfIndex, ctx: str, mpn: str, task: str, rank) -> tuple[Hit, Snippet] | None:
+        """Model en ilgili 3 sayfanın metninden birebir alıntı seçer; kod PDF'te geçtiği yeri bulur."""
+        pages = sorted(range(len(idx)), key=lambda i: (-rank(i), i))[:MODEL_PAGES]
+        snip = self._model_search(idx, ctx, mpn, [], task=task, pages=pages)
+        if snip is None:
+            return None
+        hits = idx.find(snip.quote, MAX_HITS + 1)
+        hit = next((h for h in hits if h.page == snip.page - 1), None)
+        return None if hit is None else (hit, snip)
+
+    def _model_limit(self, idx: PdfIndex, ctx: str, mpn: str, terms) -> Snippet | None:
+        """Sınır tablosu satırı (kod bulamadıysa): model satırın parametre metnini alıntılar."""
+        def rank(i: int) -> int:
+            text = idx.text(i)
+            heads = sum(3 for ln in _page_lines(idx, i) for _k, rx in _LIMIT_SECTIONS if _section_heading(ln[2], rx))
+            return heads + _row_score(text, terms)
+        task = ("The finding below is about a limit or range (absolute maximum rating, recommended operating "
+                "condition, input threshold, temperature, current...). Find the table row in the datasheet "
+                "(Absolute Maximum Ratings, Recommended Operating Conditions or Electrical Characteristics) that "
+                "gives this limit. Copy the row's parameter name or the row text exactly as it appears in one of "
+                "the given page texts (8-150 characters, same characters and order; do not rewrite or translate). "
+                "If none of the pages contains such a row, return null.")
+        got = self._model_hit(idx, ctx, mpn, task, rank)
+        if got is None:
+            return None
+        hit, snip = got
+        region, marks = _limit_region(idx, hit.page, hit.bbox())
+        png = idx.crop_png(hit.page, region, marks, LIMIT_SCALE)
+        return Snippet(idx.path.name, hit.page + 1, png, snip.quote, "model", snip.other_pages,
+                       width_pt=region[2] - region[0])
+
+    def _model_table(self, idx: PdfIndex, ctx: str, mpn: str, keys: set[str]) -> Snippet | None:
+        """Hazır değer tablosu (kod bulamadıysa): model tablonun başlığını alıntılar."""
+        def rank(i: int) -> int:
+            lines = _page_lines(idx, i)
+            return sum(3 for ln in lines if _VALUE_TABLE.match(ln[2])) + \
+                sum(1 for ln in lines if re.search(r"(?i)resistor|\bR\d\b", ln[2])) + _eq_score_keys(idx.text(i), keys)
+        task = ("The finding below is about a component value or a calculated quantity. Find a datasheet table that "
+                "lists ready-made component values for it (for example resistor values for common output voltages, "
+                "gain settings, timing or current-limit resistor values). Copy the table's title or caption exactly "
+                "as it appears in one of the given page texts (8-150 characters, same characters and order). If "
+                "none of the pages contains such a table, return null.")
+        got = self._model_hit(idx, ctx, mpn, task, rank)
+        if got is None:
+            return None
+        hit, snip = got
+        i = _line_at(idx, hit.page, hit)
+        if i is None:
+            return snip
+        region, _body, numeric = _table_region(idx, hit.page, i, hit.bbox())
+        if numeric < 2:
+            return snip
+        png = idx.crop_png(hit.page, region, [hit], TABLE_SCALE)
+        return Snippet(idx.path.name, hit.page + 1, png, snip.quote, "model", snip.other_pages,
+                       width_pt=region[2] - region[0])
+
+    def _model_section(self, idx: PdfIndex, ctx: str, mpn: str, topics: list[str]) -> Snippet | None:
+        """Uygulama bilgisi bölümü (kod bulamadıysa): model bölüm başlığını alıntılar."""
+        rx = [re.compile(r"(?i)" + r) for name, _f, r in _APP_TOPICS if name in topics]
+        words = re.compile(r"(?i)capacitor|decoupl|bypass|pull.?up|open.?drain|thermal|dissipation|heat\s*sink|"
+                           r"inductor|layout|application")
+
+        def rank(i: int) -> int:
+            lines = _page_lines(idx, i)
+            return sum(3 for ln in lines if _heading_like(ln[2]) and any(r.search(ln[2]) for r in rx)) + \
+                len(words.findall(idx.text(i)))
+        topic_txt = {"capacitor": "capacitor selection / decoupling", "pullup": "pull-up resistor / open-drain output",
+                     "thermal": "thermal considerations / power dissipation", "inductor": "inductor selection",
+                     "layout": "PCB layout"}
+        task = ("The finding below is about " + ", ".join(topic_txt.get(t, t) for t in topics) + ". Find the "
+                "application-information section of the datasheet that explains this (for example 'Output "
+                "Capacitor', 'Thermal Considerations', 'Pull-Up Resistors'). Copy that section's heading exactly "
+                "as it appears in one of the given page texts (same characters and order; if the heading is "
+                "shorter than 8 characters copy the heading and the first words after it). If none of the pages "
+                "contains such a section, return null.")
+        got = self._model_hit(idx, ctx, mpn, task, rank)
+        if got is None:
+            return None
+        hit, snip = got
+        i = _line_at(idx, hit.page, hit)
+        if i is None:
+            return snip
+        region, _prose = _section_region(idx, hit.page, i, hit.bbox())
+        png = idx.crop_png(hit.page, region, [hit], APP_SCALE)
+        return Snippet(idx.path.name, hit.page + 1, png, snip.quote, "model", snip.other_pages,
+                       width_pt=region[2] - region[0])
 
     def _model_equation(self, idx: PdfIndex, ctx: str, mpn: str, keys: set[str]) -> Snippet | None:
         def rank(i: int) -> int:
