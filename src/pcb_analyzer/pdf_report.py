@@ -43,6 +43,8 @@ DS_SCALE = 2.0
 SCH_SCALE = 3.0
 SCH_PAD = 110.0              # şematikte refdes çevresi (PDF birimi, 1/72 inç)
 DS_PAD = 40.0
+FIG_SCALE = 2.5
+FIG_MAX_HEIGHT = 420.0       # şekil başlığının üstünde aranacak en fazla yükseklik
 
 _MAP = {"μ": "µ", "−": "-", "–": "-", "—": "-", " ": " ", " ": " ", " ": " ", "“": '"', "”": '"',
         "’": "'", "‘": "'", "≤": "<=", "≥": ">="}
@@ -337,14 +339,112 @@ class PdfFolder:
 # Rapor verisi
 # --------------------------------------------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------------------------------------------
+# Bağlantı / uygulama şeması (kullanıcı isteği, 2026-12-14: bağlantıyla ilgili bulguda datasheet'in
+# "Typical Connection Diagram" gibi şekli gösterilsin)
+# --------------------------------------------------------------------------------------------------------------
+
+_CAPTION = re.compile(r"(?im)^[ \t]*(?:figure|fig\.|şekil)[ \t]*(\d+[a-z]?)[ \t]*[.:][ \t]+(\S[^\r\n]{2,140})")
+# öncelik sırasıyla şekil adları; test devreleri ve grafikler alınmaz
+_FIGURE_KINDS = [
+    re.compile(r"typical\s+(connection|application|operating\s+circuit|circuit|configuration|hook)|"
+               r"application\s+(circuit|diagram|schematic|example)|connection\s+diagram|"
+               r"(basic|recommended|reference)\s+(connection|circuit|application|schematic)|"
+               r"uygulama\s+devresi|bağlantı\s+şeması|tipik\s+(uygulama|bağlantı)"),
+    re.compile(r"(functional\s+)?block\s+diagram|simplified\s+schematic|functional\s+diagram|"
+               r"blok\s+diyagram"),
+    re.compile(r"pin\s+(configuration|diagram|assignment|out)|pinout|pin\s+dizilimi"),
+]
+_FIGURE_SKIP = re.compile(r"test\s+circuit|vs\.?|versus|distribution|response|characteristic|outline|"
+                          r"tape|reel|footprint|land\s+pattern|dimension")
+_CONNECTION_WORDS = re.compile(
+    r"bağla|bagla|bağlı|bagli|\bpin|çekme|cekme|pull|seri|dekuplaj|decoupl|bypass|kondansatör|kondansator|"
+    r"direnç|direnc|giriş|giris|çıkış|cikis|ground|\bgnd|besleme|kısa\s*devre|boşta|bosta|yüzer|floating|"
+    r"sonland|terminat|ferrit|filtre|bobin|\bnc\b|\bvout|\bvin|\bvdd|\bvcc|\bout\b|\bin\b")
+
+
+def is_connection_finding(text: str) -> bool:
+    """Bulgu bir bağlantıyla (pin, çevre parçası, besleme/çıkış yolu) ilgili mi?"""
+    return bool(_CONNECTION_WORDS.search((text or "").lower())) or bool(re.search(r"\b[A-Za-z]+\d+\.\w+", text or ""))
+
+
+def figure_captions(idx: PdfIndex) -> list[tuple[int, int, str, str]]:
+    """(öncelik, sayfa, numara, başlık): bağlantı şeması olabilecek şekil başlıkları, öncelik sırasıyla."""
+    out = []
+    for p in range(len(idx)):
+        for m in _CAPTION.finditer(idx.text(p)):
+            line = f"{m.group(1)}. " + re.sub(r"\s+", " ", m.group(2)).strip()
+            # iki sütunlu sayfada yan sütunun başlığı aynı satıra düşebilir: her başlık ayrı
+            for seg in re.split(r"\s+(?=(?:figure|fig\.|şekil)\s*\d+[a-z]?\s*[.:]\s)", line, flags=re.I):
+                sm = re.match(r"(?:(?:figure|fig\.|şekil)\s*)?(\d+[a-z]?)\s*[.:]\s*(.+)", seg, re.I)
+                if not sm:
+                    continue
+                num, title = sm.group(1), sm.group(2).strip()
+                if re.search(r"\.{4,}|…{2,}", title):      # içindekiler / revizyon listesi
+                    continue
+                low = title.lower()
+                for rank, rx in enumerate(_FIGURE_KINDS):
+                    if rx.search(low) and not (rank and _FIGURE_SKIP.search(low)) and "test circuit" not in low:
+                        out.append((rank, p, num, title))
+                        break
+    out.sort(key=lambda x: (x[0], x[1]))
+    return out
+
+
+def figure_region(idx: PdfIndex, page: int, cap: tuple[float, float, float, float]):
+    """Şekil başlığının üstündeki çizim alanı (sol, alt, sağ, üst); çizim yoksa None.
+    Başlığın sütunundaki çizim/görüntü nesneleri başlıktan yukarı doğru, aralarında büyük boşluk kalmayana
+    kadar birleştirilir; çizimin yanındaki kısa etiketler (V_OUT, 1µF) de alınır."""
+    import pypdfium2.raw as pdfium_c
+    w, h = idx.page_size(page)
+    cl, cb, cr, ct = cap
+    col = (0.0, w / 2) if (cl + cr) / 2 < w / 2 else (w / 2, w)
+    if cr - cl > w * 0.45:                     # sayfa genişliğinde başlık
+        col = (0.0, w)
+    objs, texts = [], []
+    try:
+        objects = list(idx.pages[page][0].get_objects(max_depth=1))
+    except Exception:  # noqa: BLE001
+        return None
+    for o in objects:
+        try:
+            l, b, r, t = o.get_bounds()
+        except Exception:  # noqa: BLE001
+            continue
+        if t > h - 60 or b < 25 or b < ct - 2 or b > ct + FIG_MAX_HEIGHT:
+            continue
+        if not (col[0] - 5 <= (l + r) / 2 <= col[1] + 5):
+            continue
+        if o.type == pdfium_c.FPDF_PAGEOBJ_TEXT:
+            texts.append((l, b, r, t))
+        elif r - l <= 0.5 * w or col == (0.0, w):
+            objs.append((l, b, r, t))
+    top, changed = ct, True
+    while changed:
+        changed = False
+        for l, b, r, t in objs:
+            if b <= top + 25 and t > top and t <= ct + FIG_MAX_HEIGHT:
+                top, changed = t, True
+    sel = [o for o in objs if o[3] <= top + 0.1]
+    if not sel or top - ct < 30:
+        return None
+    left, right = min(min(o[0] for o in sel), cl), max(max(o[2] for o in sel), cr)
+    for l, b, r, t in texts:                    # çizimin kenarındaki etiketler
+        if b >= ct and t <= top + 14 and r - l < 70 and l >= left - 45 and r <= right + 45 and b < top:
+            left, right, top = min(left, l), max(right, r), max(top, t)
+    return (left - 6, cb - 6, right + 6, top + 4)
+
+
+
 @dataclass
 class Snippet:
     file: str
     page: int                     # 1 tabanlı
     png: bytes
     quote: str = ""
-    method: str = "code"          # code | model
+    method: str = "code"          # code | model | figure
     other_pages: list[int] = field(default_factory=list)
+    width_pt: float = 0.0         # kesitin PDF genişliği (0: sayfa genişliği)
 
 
 @dataclass
@@ -354,6 +454,8 @@ class PartDatasheet:
     json_lines: list[str] = field(default_factory=list)
     snippets: list[Snippet] = field(default_factory=list)
     note: str = ""                # bulunamadıysa nedeni
+    figures: list[Snippet] = field(default_factory=list)     # bağlantı/uygulama şeması
+    figure_note: str = ""
 
 
 @dataclass
@@ -398,6 +500,7 @@ class _Locator:
         self.notes: list[str] = []
         self.model_calls = 0
         self._sch_cache: dict[str, list[Hit]] = {}
+        self._fig_cache: dict[Path, tuple[list[Snippet], str]] = {}
 
     # --- pdf açma -------------------------------------------------------------------------------------------
     def _open(self, path: Path) -> PdfIndex | None:
@@ -452,7 +555,7 @@ class _Locator:
         return lines[:MAX_NETLIST_LINES]
 
     # --- datasheet ------------------------------------------------------------------------------------------
-    def datasheet(self, r: str, ctx: str) -> PartDatasheet | None:
+    def datasheet(self, r: str, ctx: str, connection: bool = False) -> PartDatasheet | None:
         raw, ds = component_datasheet(self.view, r)
         if raw is None:
             return None
@@ -493,7 +596,35 @@ class _Locator:
                 out.snippets = [snip]
         if not out.snippets:
             out.note = f"Datasheet PDF'inde ({path.name}) yeri bulunamadı."
+        if connection and not self.cancelled():
+            out.figures, out.figure_note = self.figures(idx, mpn)
         return out
+
+    def figures(self, idx: PdfIndex, mpn: str) -> tuple[list[Snippet], str]:
+        """Datasheet'in bağlantı/uygulama şeması (PDF başına bir kez aranır)."""
+        if idx.path in self._fig_cache:
+            return self._fig_cache[idx.path]
+        caps = figure_captions(idx)
+        mpn_pages = self._mpn_pages(idx, mpn)
+        caps.sort(key=lambda c: (c[0], 0 if not mpn_pages or c[1] in mpn_pages else 1, c[1]))
+        found: list[Snippet] = []
+        for rank, page, num, title in caps:
+            if found and rank > 0:
+                break
+            hits = idx.find(f"{num}. {title[:40]}", 3) or idx.find(title[:40], 3)
+            hits = [h for h in hits if h.page == page] or hits
+            if not hits:
+                continue
+            region = figure_region(idx, hits[0].page, hits[0].bbox())
+            if region is None:
+                continue
+            png = idx.crop_png(hits[0].page, region, [], FIG_SCALE)
+            found.append(Snippet(idx.path.name, hits[0].page + 1, png, f"Figure {num}. {title}", "figure",
+                                 width_pt=region[2] - region[0]))
+            break
+        note = "" if found else f"Datasheet PDF'inde ({idx.path.name}) bağlantı/uygulama şeması bulunamadı."
+        self._fig_cache[idx.path] = (found, note)
+        return found, note
 
     def _mpn_pages(self, idx: PdfIndex, mpn: str) -> set[int]:
         base = re.match(r"[A-Za-z]+\d+", mpn or "")
@@ -648,7 +779,7 @@ class _Locator:
         return n
 
     # --- kanıt ----------------------------------------------------------------------------------------------
-    def evidence(self, text: str, refs: list[str], extra_ctx: str = "") -> Evidence:
+    def evidence(self, text: str, refs: list[str], extra_ctx: str = "", connection: bool | None = None) -> Evidence:
         v = self.view
         found = [r for r in refs if r in v.refdes]
         for r in sorted(dr._mentioned(v, text), key=lambda x: (text.find(x), natural_key(x))):
@@ -658,10 +789,11 @@ class _Locator:
         ev = Evidence(found)
         ev.netlist = self.netlist_lines(text, found)
         ctx = (text + " " + extra_ctx).strip()
+        conn = is_connection_finding(text) if connection is None else connection
         for r in [x for x in found if v.cat(x) not in ("passive", "test_point")][:MAX_REFS_DS]:
             if self.cancelled():
                 break
-            part = self.datasheet(r, ctx)
+            part = self.datasheet(r, ctx, conn)
             if part is not None:
                 ev.datasheets.append(part)
         if not self.cancelled():
@@ -729,7 +861,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
             ev = None
             if not cancelled():
                 ctx = " ".join(x for x in (i.text, i.datasheet_claim) if x)
-                ev = loc.evidence(ctx + " " + (i.netlist_evidence or ""), list(i.refs), i.reasoning or "")
+                ev = loc.evidence(ctx + " " + (i.netlist_evidence or ""), list(i.refs), i.reasoning or "",
+                                  is_connection_finding(f"{i.kind} {ctx}"))
                 step(f"{i.iid}")
             item.findings.append(("", ev))
             i_items.append(item)
@@ -762,7 +895,8 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
     esc = html.escape
     parts = [f"<h1>{esc(data.title)}</h1>", "<p style='color:#555'>" + "<br>".join(esc(m) for m in data.meta) + "</p>",
              "<p style='color:#555'>Kanıt görüntüleri: datasheet PDF'inde sarı ile vurgulanan yer bulgunun dayandığı "
-             "metin, şematik kesitinde vurgulanan refdes'tir. \"Kod\" yeri kodun birebir aramasıyla, \"model\" "
+             "metin, şematik kesitinde vurgulanan refdes'tir. Bağlantıyla ilgili bulgularda datasheet'in bağlantı/uygulama "
+             "şeması (ör. \"Typical Connection Diagram\") şekil başlığından bulunup eklenir. \"Kod\" yeri kodun birebir aramasıyla, \"model\" "
              "modelin seçip kodun PDF'te birebir doğruladığı alıntıyla bulunmuştur.</p>"]
     counter = [0]
 
@@ -774,11 +908,16 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     def snippet_html(s: Snippet, width: int, label: str) -> str:
         other = f" (ayrıca s. {', '.join(map(str, s.other_pages[:8]))})" if s.other_pages else ""
-        how = "kod" if s.method == "code" else "model (doğrulandı)"
+        how = {"code": "kod", "model": "model (doğrulandı)", "figure": "şekil başlığından"}.get(s.method, s.method)
         cap = f"{label}: {esc(s.file)}, sayfa {s.page}{other} · {how}"
-        if s.quote and label.startswith("Datasheet"):
+        if s.width_pt:
+            width = min(width, max(260, int(s.width_pt * 1.9)))
+        if s.quote and s.method == "figure":
+            cap += f"<br><b>{esc(_short(s.quote, 160))}</b>"
+        elif s.quote and label.startswith("Datasheet"):
             cap += f"<br><i>“{esc(_short(s.quote, 200))}”</i>"
-        return f"<p style='font-size:8pt;color:#333'>{cap}</p><p>{img(s.png, width)}</p>"
+        # başlık görüntünün altında: görüntü sonraki sayfaya geçerse başlık da onunla gider
+        return f"<p style='margin-bottom:0'>{img(s.png, width)}</p><p style='font-size:8pt;color:#333;margin-top:2px'>{cap}</p>"
 
     def evidence_html(ev: Evidence) -> str:
         out = []
@@ -792,6 +931,10 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                 out.append(snippet_html(s, 620, "Datasheet PDF"))
             if d.note:
                 out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.note)}</p>")
+            for s in d.figures:
+                out.append(snippet_html(s, 560, "Datasheet bağlantı şeması"))
+            if d.figure_note:
+                out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.figure_note)}</p>")
         for s in ev.schematic:
             out.append(snippet_html(s, 480, f"Şematik ({s.quote})"))
         if ev.schematic_note:
@@ -850,7 +993,8 @@ def write_report(data: ReportData, path: Path) -> Path:
 
 
 def simple_pdf(path: Path, pages: list[list[tuple[float, float, str]]],
-               size: tuple[float, float] = (595.0, 842.0)) -> Path:
+               size: tuple[float, float] = (595.0, 842.0),
+               drawings: list[list[tuple[float, float, float, float]]] | None = None) -> Path:
     """Metni her yerde okunabilen basit PDF (standart Helvetica, Latin-1). (x, y) sol üstten, PDF birimi.
     Testler ve .exe öz-denetimi içindir (Qt'nin yazdığı PDF'te metin katmanı platforma göre değişir)."""
     def esc(t: str) -> str:
@@ -859,8 +1003,10 @@ def simple_pdf(path: Path, pages: list[list[tuple[float, float, str]]],
     objs = ["<< /Type /Catalog /Pages 2 0 R >>", None,
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
     kids = []
-    for items in pages:
+    for k, items in enumerate(pages):
         stream = "".join(f"BT /F1 8 Tf {x:g} {h - y:g} Td ({esc(t)}) Tj ET\n" for x, y, t in items)
+        rects = (drawings[k] if drawings and k < len(drawings) else [])      # (x, y, gen, yük) sol üstten
+        stream += "".join(f"{x:g} {h - y - rh:g} {rw:g} {rh:g} re S\n" for x, y, rw, rh in rects)
         data = stream.encode("latin-1")
         objs.append(f"<< /Length {len(data)} >>\nstream\n" + stream + "endstream")
         objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:g} {h:g}] /Resources << /Font << /F1 3 0 R >> >> "

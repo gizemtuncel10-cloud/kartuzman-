@@ -185,3 +185,47 @@ def test_model_fallback_quote_is_verified(pdfs):
     part = data.questions[0].findings[0][1].datasheets[0]
     assert not part.snippets and "yeri bulunamadı" in part.note and len(bad.calls) >= 2
     assert any("model çağrısı" in n for n in data.notes)
+
+
+FIG_PAGES = [
+    [(40, 60, "XYZ100 Precision Sensor"), (40, 80, "Figure 2 ........................ 2"),
+     (60, 400, "Figure 1. Output Voltage vs. Temperature")],
+    [(40, 60, "XYZ100 application"), (80, 130, "VOUT"), (220, 130, "VIN"), (60, 240, "Figure 2. Typical Application Circuit"),
+     (330, 240, "Figure 3. Output Impedance Test Circuit")],
+]
+FIG_DRAWINGS = [[(60, 300, 150, 80)], [(70, 110, 140, 110), (100, 150, 40, 40), (340, 120, 120, 100)]]
+
+
+def test_connection_finding_gets_typical_application_figure(app, tmp_path):
+    ds = tmp_path / "pdf"
+    ds.mkdir()
+    path = pr.simple_pdf(ds / "MAKER_XYZ100-TR.pdf", FIG_PAGES, A4, FIG_DRAWINGS)
+    idx = pr.PdfIndex(path)
+    caps = pr.figure_captions(idx)
+    assert [(c[0], c[1], c[2]) for c in caps] == [(0, 1, "2")]    # içindekiler, grafik ve test devresi alınmaz
+    hit = idx.find("Figure 2. Typical Application Circuit")[0]
+    l, b, r, t = pr.figure_region(idx, 1, hit.bbox())
+    assert l <= 70 and r >= 210 and t >= 842 - 110                 # çizimin tamamı, başlığın üstü
+    assert r < 330                                                  # yan sütundaki test devresi alınmaz
+    idx.close()
+    assert pr.is_connection_finding("U1.3 (OUT) çekme direnci büyük")
+    assert not pr.is_connection_finding("Çalışma sıcaklığı aralığı 85 °C için yetersiz.")
+
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds)
+    part = data.questions[0].findings[0][1].datasheets[0]
+    assert [(f.page, f.quote, f.method) for f in part.figures] == [(2, "Figure 2. Typical Application Circuit", "figure")]
+    images: dict = {}
+    assert "Datasheet bağlantı şeması" in pr.report_html(data, images)
+
+    res = review_result()
+    res.answers[2].findings = [dr.Finding("Çalışma sıcaklığı aralığı 85 °C için yetersiz.", ["U1"], "B01", "model")]
+    data = pr.build_report(res, board_doc(), datasheet_pdf_dir=ds)
+    part = data.questions[0].findings[0][1].datasheets[0]
+    assert not part.figures and not part.figure_note               # bağlantıyla ilgisiz bulguda şema yok
+
+
+def test_missing_figure_is_noted(pdfs):
+    ds, _sch = pdfs
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds)
+    part = data.questions[0].findings[0][1].datasheets[0]
+    assert not part.figures and "bağlantı/uygulama şeması bulunamadı" in part.figure_note
