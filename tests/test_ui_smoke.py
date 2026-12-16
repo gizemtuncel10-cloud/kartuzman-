@@ -490,6 +490,9 @@ def test_review_page_own_netlist_and_datasheets(window, app, tmp_path):
     assert review.active_board() is review.board and window.state.board is None   # uygulamanın kartı değişmez
     assert "Kullanılıyor" in review.board_label.text() and "datasheet'i" in review.board_label.text()
     from test_design_review import AllReviewer
+    assert review.start(client=AllReviewer(), issues_only=True)      # yalnız uyumsuzluk (kullanıcı, 2026-12-16)
+    _wait_for_tasks(app)
+    assert review.result.answers == [] and any(i.source == "model" for i in review.result.issues)
     assert review.start(client=AllReviewer())
     _wait_for_tasks(app)
     assert not any("netlist'i yüklü değil" in n for n in review.result.notes)

@@ -2281,7 +2281,12 @@ def ask_model(payload: dict, client, refdes: set[str], max_rounds: int = 3,
             continue
         try:
             obj = parse_json_response(text)
-            got, errors = _parse_answers(obj, asked, refdes)
+            if asked:
+                got, errors = _parse_answers(obj, asked, refdes)
+            else:                           # yalnız uyumsuzluk kontrolü: cevapta "other_issues" listesi olmalı
+                got = {}
+                errors = [] if isinstance(obj, dict) and isinstance(obj.get("other_issues"), list) else \
+                    ['the JSON object must have an "other_issues" array (see response_template)']
             found = _parse_issues(obj, refdes)
             if need_out is not None and isinstance(obj, dict) and isinstance(obj.get("need_datasheets"), list):
                 need_out[:] = [str(x).strip() for x in obj["need_datasheets"] if isinstance(x, (str, int))]
@@ -2571,6 +2576,8 @@ criterion with generic names: never search the board for those names or copy the
 serious it is; keep it in mind when you write the risk, but it does not change the status rules). All text values in \
 Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
 
+SYSTEM_REVIEW_ISSUES = """You are an experienced electrical/electronic board DESIGN REVIEW and TEST DESIGN engineer. You check ONE functional block of a board (or a part group of it) for problems. The connectivity (component pins, the nets they are on, the other parts on each net) comes from the netlist and is exact. Datasheet data may contain errors; if a datasheet contradicts the netlist, report it. Compare every datasheet pin (supply, ground, enable, select, address, NC, input, output…) with how it is connected on the board; a datasheet pin listed under "pins_not_in_netlist" is not connected on the board. Also check pin count, part type, supply/voltage ranges against the verified rails, NC pins used, floating inputs, missing or wrong connections and wrong values. Use only the given data; never invent part numbers, values, currents or limits. Parts marked DNP ("populated": false, "dnp_parts", "dnp_on_net", "[DNP, dizili değil]") are NOT mounted: leave them out of calculations but report a problem their absence causes. "paths" of a pin are traced by code over the WHOLE board through two-pin series parts ([Bxx] is the block of a part): use them to judge where a signal comes from or goes to; never say a connection "cannot be determined from this block's data" when the paths show it. List every problem in "other_issues", each with kind, a short text, refs (REFDES or REFDES.PIN), what the datasheet says, what the netlist shows, a detailed reasoning (risk and what should be done) and severity; an empty list if none. All text values in Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
+
 OTHER_ISSUES_TEMPLATE = [{"kind": "pin_function_mismatch | pin_count_mismatch | type_mismatch | supply_out_of_range | "
                                   "nc_pin_connected | missing_connection | wrong_value | diğer",
                           "text": "Türkçe kısa tanım", "refs": ["U3.6"], "datasheet_claim": "datasheet ne diyor",
@@ -2786,17 +2793,25 @@ def _review_rails(view: BoardView) -> list[dict]:
 
 
 def build_all_model_requests(view: BoardView, questions: list[Question], settings, budget_tokens: int,
-                             chars_per_token: float = 3.0, max_output_tokens: int = 8192, board=None) -> list[dict]:
-    """Her blok (ve KART) için bütün sorular; soru grupları çıktı sınırına, parça grupları girdi bütçesine göre."""
+                             chars_per_token: float = 3.0, max_output_tokens: int = 8192, board=None,
+                             issues_only: bool = False) -> list[dict]:
+    """Her blok (ve KART) için bütün sorular; soru grupları çıktı sınırına, parça grupları girdi bütçesine göre.
+    ``issues_only``: soru yok, her blok parça grubunda yalnız sorular dışı uyumsuzluklar istenir (KART kapsamı yok)."""
     from .tokens import estimate_tokens
     # Ayrıntılı gerekçe (kullanıcı isteği, 2026-12-07): soru başına ~700 token cevap payı. Düşünen modeller çıktı
     # sınırını düşünmeye harcadığı için (kullanıcı bildirimi, 2026-12-10: 27 soruluk grupta 32.256 token'ın tamamı
     # düşünmeye gitti) çağrı başına en fazla MAX_QUESTIONS_PER_CALL soru.
     per_call = max(3, min(len(questions) or 1, int(max_output_tokens * 0.6 / 700), MAX_QUESTIONS_PER_CALL))
     batches = [questions[i:i + per_call] for i in range(0, len(questions), per_call)]
+    if issues_only:
+        batches = [[]]
     rules, rails = _review_rules(settings), _review_rails(view)
 
     def payload(scope: dict, batch: list[Question], issues: bool = False) -> dict:
+        if issues_only:
+            return {"task": "Find every datasheet vs netlist mismatch and design problem in this scope.",
+                    "scope": scope, "rules": rules, "verified_rails": rails, "questions": [],
+                    "report_other_issues": True, "response_template": {"other_issues": OTHER_ISSUES_TEMPLATE}}
         template = dict(RESPONSE_TEMPLATE_ALL, other_issues=OTHER_ISSUES_TEMPLATE) if issues else RESPONSE_TEMPLATE_ALL
         return {"task": "Answer every design review question for this scope by checking the data yourself.",
                 "scope": scope, "rules": rules, "verified_rails": rails,
@@ -2853,6 +2868,8 @@ def build_all_model_requests(view: BoardView, questions: list[Question], setting
                 scope["part"] = f"{i + 1}/{len(chunks)} (blok bütçe nedeniyle parça gruplarına bölündü)"
             for k, batch in enumerate(batches):     # sorular dışı uyumsuzluklar parça grubu başına bir kez
                 out.append({"group": bid, "payload": payload(scope, batch, issues=(k == 0))})
+    if issues_only:
+        return out
     card = _shrink_scope(_card_scope(view), budget_tokens - 3_000, chars_per_token)
     for batch in batches:
         out.append({"group": CARD, "payload": payload(card, batch)})
@@ -3369,6 +3386,61 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
     return result
 
 
+def run_issues_review(doc: dict, settings, board=None, client=None, budget_tokens: int = 40_000,
+                      chars_per_token: float = 3.0, max_rounds: int = 3, max_output_tokens: int = 8192,
+                      progress=None, cancelled=None, source: str = "", model_name: str | None = None,
+                      notes: list[str] | None = None) -> ReviewResult:
+    """Yüklenen sorular dışında yalnız uyumsuzluklar (kullanıcı isteği, 2026-12-16): her blok (parça grubu) için
+    tek çağrıda ``other_issues``; analiz dosyasının uyumsuzluk kayıtları da listelenir. Soru cevabı yoktur."""
+    doc, added = with_board_datasheets(doc, board)
+    view = BoardView(doc, board, settings)
+    result = ReviewResult([], (doc.get("meta") or {}).get("board_name") or "", source, model_name, list(notes or []))
+    result.notes.append("Yöntem: yalnız uyumsuzluk kontrolü (yüklenen sorular sorulmadı; model her blokta "
+                        "datasheet ile netlist'i karşılaştırdı).")
+    if ((doc.get("meta") or {}).get("model") or {}).get("role") != "netlist_only":
+        result.issues = analysis_issues(doc)
+    if added:
+        result.notes.append(f"Datasheet klasöründen {len(added)} parçaya datasheet eklendi: {', '.join(added[:20])}"
+                            + (" …" if len(added) > 20 else ""))
+    if client is None:
+        result.notes.append("Model seçilmediği için uyumsuzluk kontrolü yapılmadı.")
+        return result
+    requests = build_all_model_requests(view, [], settings, budget_tokens, chars_per_token, max_output_tokens, board,
+                                        issues_only=True)
+    report = progress or (lambda *_: None)
+    seen: set = set()
+    for k, req in enumerate(requests):
+        if cancelled and cancelled():
+            result.notes.append("Kullanıcı durdurdu; kalan bloklar kontrol edilmedi.")
+            break
+        group = req["group"]
+        part = req["payload"]["scope"].get("part")
+        label = group + (f" ({part.split(' ')[0]})" if part else "")
+        report(k, len(requests), f"{label}: uyumsuzluklar")
+        found: list[dict] = []
+        flags: dict = {}
+        try:
+            _got, problem = ask_model(req["payload"], client, view.refdes, max_rounds, system=SYSTEM_REVIEW_ISSUES,
+                                      issues_out=found, flags=flags)
+        except Exception as exc:          # noqa: BLE001 - bir bloğun hatası diğerlerini durdurmasın
+            problem = f"{type(exc).__name__}: {exc}"
+        result.calls += 1
+        if flags.get("exhausted") and not found:
+            problem = (problem or "") + " (model çıktı sınırını düşünmeye harcadı: Ayarlar'da \"Maks. çıktı token\" artırılabilir)"
+        if problem:
+            result.notes.append(f"{label}: {problem}")
+        for it in found:
+            key = (frozenset(it["refs"]), fold(it["text"].split(" [kod:")[0]))
+            if key in seen:
+                continue
+            seen.add(key)
+            result.issues.append(Issue(f"M{sum(i.source == 'model' for i in result.issues) + 1:03d}", it["kind"],
+                                       it["text"], it["refs"], group, it["datasheet_claim"], it["netlist_evidence"],
+                                       it["reasoning"], it["severity"], "model"))
+    report(1, 1, "Tamamlandı")
+    return result
+
+
 # --------------------------------------------------------------------------------------------------------------
 # Dosyalar
 # --------------------------------------------------------------------------------------------------------------
@@ -3414,6 +3486,8 @@ def markdown(result: ReviewResult) -> str:
              "| Sonuç | Sayı |", "|---|---|"]
     for s in (BAD, PARTIAL, UNKNOWN, OK):
         lines.append(f"| {STATUS_LABELS[s]} | {c.get(s, 0)} |")
+    if not result.answers:                 # yalnız uyumsuzluk kontrolü
+        lines = lines[:4] + [f"Yalnız uyumsuzluk kontrolü: soru sorulmadı, {len(result.issues)} uyumsuzluk."]
     if result.notes:
         lines += ["", "## Notlar", ""] + [f"- {n}" for n in result.notes]
     classes = result.classified()

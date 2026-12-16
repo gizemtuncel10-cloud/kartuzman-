@@ -130,9 +130,16 @@ class ReviewPage(QWidget):
         row.addWidget(self.model_combo)
         self.start_button = theme.mark(QPushButton("Kontrolü başlat"))
         self.start_button.clicked.connect(lambda: self.start())
+        # Yüklenen sorular olmadan yalnız sorular dışı uyumsuzluklar (kullanıcı isteği, 2026-12-16)
+        self.issues_button = QPushButton("Yalnız uyumsuzluk kontrolü")
+        self.issues_button.setToolTip("Excel'deki sorular sorulmaz: model her blokta datasheet ile netlist'i "
+                                      "karşılaştırıp yalnız uyumsuzlukları listeler (analiz dosyasının uyumsuzlukları "
+                                      "da eklenir).")
+        self.issues_button.clicked.connect(lambda: self.start(issues_only=True))
         self.stop_button = QPushButton("Durdur")
         self.stop_button.clicked.connect(lambda: self.stop())
         row.addWidget(self.start_button)
+        row.addWidget(self.issues_button)
         row.addWidget(self.stop_button)
         row.addStretch(1)
         row.addWidget(QLabel("Göster:"))
@@ -342,9 +349,9 @@ class ReviewPage(QWidget):
 
     # --- çalıştırma ---------------------------------------------------------------------------------------
 
-    def start(self, client=None) -> bool:
+    def start(self, client=None, issues_only: bool = False) -> bool:
         """Bütün sorular modelle: belge (analiz dosyası yoksa netlist'ten) ve değerlendirme arka planda; sonuç
-        bitince gösterilir. ``client`` testler içindir."""
+        bitince gösterilir. ``issues_only``: sorular sorulmaz, yalnız uyumsuzluklar. ``client`` testler içindir."""
         from ...llm import make_client
         from ...tokens import PROMPT_RESERVE_TOKENS, block_budget
         if self._task is not None or self._load_task is not None:
@@ -355,10 +362,10 @@ class ReviewPage(QWidget):
         if model is None and client is None:
             self.status.setText("Model yok: Ayarlar'da kullanılabilir bir model tanımlayın ve seçin.")
             return False
-        if not settings.question_list:            # Excel tek kaynak (kullanıcı kararı, 2026-12-08)
+        if not issues_only and not settings.question_list:     # Excel tek kaynak (kullanıcı kararı, 2026-12-08)
             self.status.setText(NO_QUESTIONS)
             return False
-        if not dr.excel_questions(settings):
+        if not issues_only and not dr.excel_questions(settings):
             self.status.setText("Bütün soruların işareti kaldırılmış: Ayarlar → Tasarım kontrolü'nde en az bir soru "
                                 "işaretleyin.")
             return False
@@ -396,14 +403,14 @@ class ReviewPage(QWidget):
             if d is None:
                 report(0, 1, "netlist'ten belge kuruluyor (raylar, bloklar)")
                 d, notes = dr.board_document(board, config, rails, blocks, discs, split_budget)
-            res = dr.run_all_model_review(d, settings, board, client, budget, cpt, rounds, max_out, report,
-                                          cancelled, source, name, notes)
+            run = dr.run_issues_review if issues_only else dr.run_all_model_review
+            res = run(d, settings, board, client, budget, cpt, rounds, max_out, report, cancelled, source, name, notes)
             return run_id, res, d, board
 
         self.result, self.written = None, []
         self.pdf_path = None
         self._fill_table()
-        self.status.setText("Sorular modele soruluyor…")
+        self.status.setText("Uyumsuzluklar modelle aranıyor…" if issues_only else "Sorular modele soruluyor…")
         task = BackgroundTask(work)
         task.signals.progress.connect(lambda done, total, msg: self.status.setText(
             f"Çalışıyor ({done + 1 if done < total else done}/{total}): {msg}"))
@@ -597,6 +604,7 @@ class ReviewPage(QWidget):
         has_questions = bool(dr.excel_questions(self.config.design_review))
         self.start_button.setEnabled(has_input and has_model and has_questions and not running and not loading)
         self.start_button.setToolTip("" if has_questions else NO_QUESTIONS)
+        self.issues_button.setEnabled(has_input and has_model and not running and not loading)
         self.stop_button.setEnabled(running or self._pdf_task is not None)
         self.open_button.setEnabled(not running)
         self.netlist_button.setEnabled(not running and not loading)

@@ -669,3 +669,21 @@ def test_board_stage_downgrades_ok_based_on_unsent_datasheet(analysed, monkeypat
     res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
     q = {x.qid: x for x in res.answers}["Q02"]
     assert q.status == dr.PARTIAL and "Gönderilemeyen datasheet" in q.summary
+
+
+def test_issues_only_review_asks_no_questions(analysed, tmp_path):
+    """Kullanıcı isteği (2026-12-16): yüklenen sorular olmadan yalnız sorular dışı uyumsuzluklar."""
+    doc, board, _ = analysed
+    rev = AllReviewer()
+    res = dr.run_issues_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    assert res.answers == [] and rev.calls and not rev.board_calls
+    assert all(task["questions"] == [] and task["report_other_issues"] for _, task in rev.calls)
+    assert all(task["scope"]["scope"] == "blok" for _, task in rev.calls)     # KART kapsamı yok
+    assert all(system == dr.SYSTEM_REVIEW_ISSUES for system, _ in rev.calls)
+    analiz = [i for i in res.issues if i.source == "analiz"]
+    model = [i for i in res.issues if i.source == "model"]
+    assert len(analiz) == len(doc["discrepancies"]) and model and model[0].iid == "M001"
+    assert all(i.block_id for i in model) and all("QQ77" not in i.refs for i in model)
+    assert "Yalnız uyumsuzluk kontrolü" in dr.markdown(res)
+    written = dr.write_outputs(res, tmp_path)
+    assert all(p.exists() for p in written)
