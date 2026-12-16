@@ -497,6 +497,7 @@ def test_report_toc_links_work_in_pdf(pdfs, tmp_path):
     page = pr.report_html(data, {})
     toc = page[page.index("name='toc'"):page.index("name='sec_q'")]
     assert "href='#gq0'>Hata/Yüksek (2)" in toc and "href='#q_Q01'>Q01</a>" in toc
+    assert 'font-family:"Segoe UI",Arial,sans-serif' in page          # Windows'ta Segoe UI, yoksa Arial
     out = pr.write_report(data, tmp_path / pr.PDF_NAME)
     pdf = pdfium.PdfDocument(str(out))
     dests = []
@@ -507,3 +508,24 @@ def test_report_toc_links_work_in_pdf(pdfs, tmp_path):
         if dest:
             dests.append(raw.FPDFDest_GetDestPageIndex(pdf.raw, dest))
     assert len(dests) >= 5 and max(dests) >= 1                  # içindekiler satırları ileri sayfalara gider
+
+
+def test_schematic_hit_needs_netlist_neighbors(app, tmp_path):
+    """Şematikte "U1" düz yazıyla da geçebilir (not, revizyon tablosu): yanında netlist'te U1'e bağlı parça ya da
+    net adı olmayan yer gösterilmez; dekuplaj kondansatörü (iki ray paylaşan) komşu sayılır."""
+    sch = write_pdf(tmp_path / "sema.pdf", [
+        [(40, 40, "NOT: U1 yerine muadil kullanilabilir")],               # metin: komşusu yok
+        [(100, 100, "U1"), (260, 110, "R7"), (600, 600, "U10")],         # sembol: R7 aynı net'te
+        [(200, 200, "C4"), (240, 200, "U1")],                           # güç kısmı: C4 iki ray paylaşıyor
+    ], A3)
+    ctx = pr._Locator(dr.BoardView(board_doc()), pr.PdfFolder(None), sch)
+    assert "R7" in ctx.schematic_neighbors("U1") and "SENS_OUT" in ctx.schematic_neighbors("U1")
+    assert "C4" in ctx.schematic_neighbors("U1")
+    good, _counts, checked = ctx.verified_schematic_hits("U1")
+    assert checked and sorted(h.page for h in good) == [1, 2]
+    snips, note = ctx.schematic_snippets(["U1"])
+    assert snips[0].page == 2 and snips[0].other_pages == [3]          # 1. sayfadaki not ne seçildi ne listelendi
+    only_text = write_pdf(tmp_path / "sema2.pdf", [[(40, 40, "NOT: U1 yerine muadil")], [(300, 300, "R9")]], A3)
+    ctx2 = pr._Locator(dr.BoardView(board_doc()), pr.PdfFolder(None), only_text)
+    snips, note = ctx2.schematic_snippets(["U1"])
+    assert not snips and "U1 yazıyor ama yanında" in note

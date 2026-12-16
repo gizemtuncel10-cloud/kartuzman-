@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import html
 import json
+from collections import defaultdict
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -35,6 +36,8 @@ REPORT_CLASSES = ["Hata/Yüksek", "Hata/Orta", "Tavsiye/Yüksek"]   # rapora gir
 REPORT_CLASSES_TEXT = ", ".join(REPORT_CLASSES)
 MAX_REFS_DS = 2              # bulgu başına datasheet'i gösterilen parça
 MAX_REFS_SCH = 2             # bulgu başına şematik kesiti
+SCH_NEIGH_PAD = 360.0        # şematik bulgusu doğrulanırken netlist komşularının aranacağı uzaklık (PDF birimi)
+MAX_SCH_NEIGH = 40           # doğrulamada aranan en fazla komşu (parça + net adı)
 MAX_SNIPPETS = 2             # parça başına datasheet kesiti
 MAX_NETLIST_LINES = 10
 MAX_JSON_LINES = 3
@@ -1355,6 +1358,7 @@ class _Locator:
         self.notes: list[str] = []
         self.model_calls = 0
         self._sch_cache: dict[str, list[Hit]] = {}
+        self._sch_neigh: dict[str, list[str]] = {}
         self._fig_cache: dict[Path, tuple[list[Snippet], str]] = {}
 
     # --- pdf açma -------------------------------------------------------------------------------------------
@@ -1777,6 +1781,56 @@ class _Locator:
             self._sch_cache[r] = idx.find_word(r)
         return self._sch_cache[r]
 
+    def schematic_neighbors(self, r: str) -> list[str]:
+        """Şematikte ``r``'nin yanında görülmesi beklenen adlar: netlist'te aynı (ray dışı) net'teki parçalar, raylarda
+        en az iki net paylaşan parçalar (dekuplaj) ve ray dışı net'lerin anlamlı adları (otomatik "N$12" hariç)."""
+        if r in self._sch_neigh:
+            return self._sch_neigh[r]
+        v = self.view
+        nets = [p.get("net") for p in (v.comps.get(r, {}).get("pins") or []) if p.get("net")]
+        sig = [n for n in nets if n not in v.rails]
+        out: list[str] = []
+        for n in sig:
+            for o, _pin in v.all_members.get(n, []):
+                if o != r and o not in out:
+                    out.append(o)
+        shared: dict[str, int] = defaultdict(int)          # raylarda: en az iki net paylaşan (dekuplaj kondansatörü)
+        for n in set(nets) - set(sig):
+            for o in {o for o, _pin in v.all_members.get(n, []) if o != r}:
+                shared[o] += 1
+        out += sorted((o for o, k in shared.items() if k >= 2 and o not in out), key=natural_key)
+        for n in sig:
+            name = str(n).rsplit("/", 1)[-1]
+            if len(name) >= 3 and not re.match(r"(?i)^(n\$|net\d|unnamed|\$)", name) and name not in out:
+                out.append(name)
+        self._sch_neigh[r] = out[:MAX_SCH_NEIGH]
+        return self._sch_neigh[r]
+
+    def _neighbor_count(self, hit: Hit, neigh: list[str]) -> int:
+        l, b, rr, t = hit.bbox()
+        cx, cy = (l + rr) / 2, (b + t) / 2
+        n = 0
+        for o in neigh:
+            for x in self.schematic_hits(o):
+                if x.page != hit.page:
+                    continue
+                ol, ob, orr, ot = x.bbox()
+                if abs((ol + orr) / 2 - cx) <= SCH_NEIGH_PAD and abs((ob + ot) / 2 - cy) <= SCH_NEIGH_PAD:
+                    n += 1
+                    break
+        return n
+
+    def verified_schematic_hits(self, r: str) -> tuple[list[Hit], dict[int, int], bool]:
+        """Şematikte ``r`` yazan yerlerden yalnız yakınında netlist komşusu (bağlı parça ya da net adı) olanlar;
+        başka bir yerde düz yazıyla geçen "U2104" gösterilmez. Komşusu hiç bilinmeyen parçada süzme yapılmaz."""
+        hits = self.schematic_hits(r)[:50]
+        neigh = self.schematic_neighbors(r)
+        if not hits or not neigh:
+            return hits, {}, False
+        counts = {i: self._neighbor_count(h, neigh) for i, h in enumerate(hits)}
+        good = [h for i, h in enumerate(hits) if counts[i] > 0]
+        return good, {id(h): counts[i] for i, h in enumerate(hits)}, True
+
     def schematic_snippets(self, refs: list[str]) -> tuple[list[Snippet], str]:
         idx = self.schematic()
         if self.schematic_path is None:
@@ -1785,17 +1839,24 @@ class _Locator:
             return [], "Şematik PDF açılamadı."
         order = sorted(refs, key=lambda r: (self.view.cat(r) == "passive", refs.index(r)))
         out: list[Snippet] = []
-        missing = []
-        all_hits = {r: self.schematic_hits(r) for r in refs}
+        missing, rejected = [], []
+        all_hits: dict[str, list[Hit]] = {}
+        counts: dict[int, int] = {}
+        for r in refs:
+            raw = self.schematic_hits(r)
+            good, cnt, _checked = self.verified_schematic_hits(r)
+            counts.update(cnt)
+            all_hits[r] = good
+            if not raw:
+                missing.append(r)
+            elif not good:
+                rejected.append(r)
         covered: set[str] = set()
         for r in order:
             hits = all_hits[r]
-            if not hits:
-                missing.append(r)
+            if not hits or r in covered or len(out) >= MAX_REFS_SCH:
                 continue
-            if r in covered or len(out) >= MAX_REFS_SCH:
-                continue
-            hit = max(hits[:20], key=lambda x: (self._near(x, all_hits, r), -x.page))   # parçalar birlikteyse
+            hit = max(hits[:20], key=lambda x: (self._near(x, all_hits, r), counts.get(id(x), 0), -x.page))
             region = self._sch_region(hit)
             marks = [hit]
             for other, oh in all_hits.items():
@@ -1809,8 +1870,13 @@ class _Locator:
             png = idx.crop_png(hit.page, region, marks, SCH_SCALE)
             pages = sorted({x.page + 1 for x in hits if x.page != hit.page})
             out.append(Snippet(idx.path.name, hit.page + 1, png, r, "code", pages))
-        note = f"Şematikte bulunamadı: {', '.join(missing)}." if missing else ""
-        return out, note
+        notes = []
+        if missing:
+            notes.append(f"Şematikte bulunamadı: {', '.join(missing)}.")
+        if rejected:
+            notes.append(f"Şematikte {', '.join(rejected)} yazıyor ama yanında netlist'teki bağlı parçaları ya da "
+                         "net'leri yok (sembol değil, metin olabilir); gösterilmedi.")
+        return out, " ".join(notes)
 
     @staticmethod
     def _sch_region(hit: Hit) -> tuple[float, float, float, float]:
@@ -2236,7 +2302,7 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
         parts.append("<hr>")
     if data.notes:
         parts.append("<h2><a name='sec_n'></a>Notlar</h2><ul>" + "".join(f"<li>{esc(n)}</li>" for n in data.notes) + "</ul>")
-    return "<html><body style='font-family:sans-serif;font-size:9pt'>" + "".join(parts) + "</body></html>"
+    return "<html><body style='font-family:\"Segoe UI\",Arial,sans-serif;font-size:9pt'>" + "".join(parts) + "</body></html>"
 
 
 def write_report(data: ReportData, path: Path) -> Path:
