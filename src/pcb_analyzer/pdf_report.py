@@ -29,6 +29,7 @@ from pathlib import Path
 
 from . import design_review as dr
 from .datasheets.matching import base_mpn, normalize_mpn
+from .payload import _keep as _keep_value
 from .text import fold, natural_key
 
 PDF_NAME = dr.FILE_STEM + ".pdf"
@@ -54,6 +55,7 @@ SCH_SCALE = 3.0
 SCH_PAD = 110.0              # şematikte refdes çevresi (PDF birimi, 1/72 inç)
 DS_PAD = 40.0
 FIG_SCALE = 2.5
+FIG_CANDIDATES = 8  # pin adına göre seçim için PDF başına aday şekil sayısı
 FIG_MAX_HEIGHT = 620.0       # şekil başlığından uzaklaşarak aranacak en fazla yükseklik
 
 _MAP = {"μ": "µ", "−": "-", "–": "-", "—": "-", " ": " ", " ": " ", " ": " ", "“": '"', "”": '"',
@@ -283,7 +285,7 @@ def _leaves(obj, path: str = "", pin: str | None = None) -> list[Leaf]:
         for i, v in enumerate(obj):
             out += _leaves(v, f"{path}[{i + 1}]", pin)
     elif isinstance(obj, str):
-        if obj.strip():
+        if obj.strip() and _keep_value(obj):  # "Datasheet'te bulunmuyor" gibi boş değerler kanıt değil
             out.append(Leaf(path, obj.strip(), pin))
     elif isinstance(obj, (int, float)) and not isinstance(obj, bool):
         out.append(Leaf(path, str(obj), pin))
@@ -395,7 +397,7 @@ _FIGURE_KINDS = [
 _FIGURE_SKIP = re.compile(r"test\s+(circuit|setup|load)|measurement|\bvs\.?\b|versus|distribution|response|"
                           r"characteristic|outline|tape|reel|footprint|land\s+pattern|dimension|timing|waveform|"
                           r"histogram|layout|marking|package|evaluation|application\s+note|soldering|reflow|"
-                          r"performance|thermal|\bnoise\b|spectrum|curve|plot|\besd\b")
+                          r"performance(?!\s+line)|thermal|\bnoise\b|spectrum|curve|plot|\besd\b")
 # Numarasız bölüm/şekil başlığı ("Typical Applications", "TYPICAL APPLICATION", "Internal Block Diagram");
 # yalnız kısa ve tek başına satır, metin içindeki geçişler değil
 _HEADING = re.compile(
@@ -1392,7 +1394,8 @@ class _Locator:
         self.model_calls = 0
         self._sch_cache: dict[str, list[Hit]] = {}
         self._sch_neigh: dict[str, list[str]] = {}
-        self._fig_cache: dict[Path, tuple[list[Snippet], str]] = {}
+        self._fig_cache: dict[Path, list] = {}
+        self._fig_png: dict[tuple, tuple[bytes, float]] = {}
 
     # --- pdf açma -------------------------------------------------------------------------------------------
     def _open(self, path: Path) -> PdfIndex | None:
@@ -1465,8 +1468,11 @@ class _Locator:
         out = PartDatasheet(r, mpn)
         ctx_tok = tokens(ctx)
         pins_hint = {m.group(1) for m in re.finditer(rf"\b{re.escape(r)}\.([A-Za-z0-9+\-_]+)", ctx)}
-        pins_hint |= {m.group(1) for m in re.finditer(r"\bpin\s*(\d+)", fold(ctx))}
-        pins_hint |= set(named_pins(self.view, r, ctx))
+        pins_hint |= {m.group(1) for m in re.finditer(r"\bpin(?:i|in|e|de)?\s*(\d+)\b", fold(ctx))}
+        if not pins_hint:  # metindeki pin adları ("GND") yalnız pin numarası yoksa
+            pins_hint = set(named_pins(self.view, r, ctx))
+        names = [str(pin.get("datasheet_name") or "") for pin in (c.get("pins") or [])
+                 if str(pin.get("pin")) in pins_hint]
         if figure_only:
             path = self.ds_folder.for_part(ds.file_stem if ds is not None else None, mpn)
             if self.ds_folder.folder is None:
@@ -1476,19 +1482,21 @@ class _Locator:
             elif (idx := self._open(path)) is None:
                 out.note = f"{path.name} açılamadı."
             elif not self.cancelled():
-                out.figures, out.figure_note = self.figures(idx, mpn)
+                out.figures, out.figure_note = self.figures(idx, mpn, names)
             return out
         leaves = _leaves(raw)
         scored = []
         for leaf in leaves:
-            s = _score(tokens(leaf.path + " " + leaf.value), ctx_tok)
+            # alan yolundaki bölüm/sıra numaraları ("1. TEMEL BİLGİLER", "[3]") bulgudaki "pin 1" ile eşleşmesin
+            path_tok = {t for t in tokens(leaf.path) if not t[0].isdigit()}
+            s = _score(path_tok | tokens(leaf.value), ctx_tok)
             if leaf.pin and leaf.pin in pins_hint:
                 s += 3
             scored.append((s, leaf))
         scored.sort(key=lambda x: -x[0])
         relevant = [(s, leaf) for s, leaf in scored if s > 0]
         out.json_lines = [f"{leaf.path}: {_short(leaf.value, 300)}" for _s, leaf in relevant
-                          if len(leaf.value) >= 6][:MAX_JSON_LINES]
+                          if len(leaf.value) >= 6 and fold(leaf.value) != fold(mpn)][:MAX_JSON_LINES]
         path = self.ds_folder.for_part(ds.file_stem if ds is not None else None, mpn)
         if self.ds_folder.folder is None:
             out.note = "Datasheet PDF klasörü seçilmedi."
@@ -1510,9 +1518,7 @@ class _Locator:
         if not out.snippets:
             out.note = f"Datasheet PDF'inde ({path.name}) yeri bulunamadı."
         if connection and not self.cancelled():
-            out.figures, out.figure_note = self.figures(idx, mpn)
-        names = [str(pin.get("datasheet_name") or "") for pin in (c.get("pins") or [])
-                 if str(pin.get("pin")) in pins_hint]
+            out.figures, out.figure_note = self.figures(idx, mpn, names)
         mpn_pages = self._mpn_pages(idx, mpn) or None
         if calculation and not self.cancelled():
             keys = equation_keys(ctx, names)
@@ -1684,28 +1690,38 @@ class _Locator:
         return Snippet(idx.path.name, snip.page, png, snip.quote, "model", snip.other_pages,
                        width_pt=idx.last_width)
 
-    def figures(self, idx: PdfIndex, mpn: str) -> tuple[list[Snippet], str]:
-        """Datasheet'in bağlantı/uygulama şeması (PDF başına bir kez aranır)."""
-        if idx.path in self._fig_cache:
-            return self._fig_cache[idx.path]
-        caps = figure_captions(idx)
-        mpn_pages = self._mpn_pages(idx, mpn)
-        caps.sort(key=lambda c: (c.rank, 0 if not mpn_pages or c.page in mpn_pages else 1, c.page, not c.numbered))
-        found: list[Snippet] = []
-        lines = caption_lines(idx)
-        for cap in caps[:40]:
-            got = figure_region(idx, cap.page, cap.box, heading=not cap.numbered,
-                                barriers=[b for b in lines.get(cap.page, []) if b != cap.box])
-            if got is None:
-                continue
-            region, _direction = got
-            png = idx.crop_png(cap.page, region, [], FIG_SCALE)
-            found.append(Snippet(idx.path.name, cap.page + 1, png, cap.label, "figure",
-                                 width_pt=idx.last_width))
-            break
-        note = "" if found else f"Datasheet PDF'inde ({idx.path.name}) bağlantı/uygulama şeması bulunamadı."
-        self._fig_cache[idx.path] = (found, note)
-        return found, note
+    def figures(self, idx: PdfIndex, mpn: str, pin_names: list[str] | None = None) -> tuple[list[Snippet], str]:
+        """Datasheet'in bağlantı/uygulama şeması. Şekiller PDF başına bir kez aranır; öncelikli şekilde
+        bulgunun pin adları yoksa o pinleri gösteren sonraki şekil seçilir (ör. BOOT0 için pin diyagramı)."""
+        if idx.path not in self._fig_cache:
+            caps = figure_captions(idx)
+            mpn_pages = self._mpn_pages(idx, mpn)
+            caps.sort(key=lambda c: (c.rank, 0 if not mpn_pages or c.page in mpn_pages else 1, c.page,
+                                     not c.numbered))
+            regions = []
+            lines = caption_lines(idx)
+            for cap in caps[:40]:
+                got = figure_region(idx, cap.page, cap.box, heading=not cap.numbered,
+                                    barriers=[b for b in lines.get(cap.page, []) if b != cap.box])
+                if got is not None:
+                    regions.append((cap, got[0], _text_in(idx, cap.page, got[0])))
+                    if len(regions) >= FIG_CANDIDATES:
+                        break
+            self._fig_cache[idx.path] = regions
+        regions = self._fig_cache[idx.path]
+        if not regions:
+            return [], f"Datasheet PDF'inde ({idx.path.name}) bağlantı/uygulama şeması bulunamadı."
+        pats = [re.compile(rf"(?<![A-Za-z0-9_]){re.escape(n)}(?![A-Za-z0-9_])")
+                for n in {n.strip() for n in (pin_names or [])} if len(n) >= 2]
+        pick = regions[0]
+        if pats and not any(pt.search(pick[2]) for pt in pats):
+            pick = next((reg for reg in regions if any(pt.search(reg[2]) for pt in pats)), pick)
+        cap, region, _text = pick
+        key = (idx.path, cap.page, tuple(region))
+        if key not in self._fig_png:
+            self._fig_png[key] = (idx.crop_png(cap.page, region, [], FIG_SCALE), idx.last_width)
+        png, width = self._fig_png[key]
+        return [Snippet(idx.path.name, cap.page + 1, png, cap.label, "figure", width_pt=width)], ""
 
     def _mpn_pages(self, idx: PdfIndex, mpn: str) -> set[int]:
         base = re.match(r"[A-Za-z]+\d+", mpn or "")

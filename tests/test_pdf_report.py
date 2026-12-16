@@ -667,3 +667,16 @@ def test_rotated_datasheet_page_crop(app, tmp_path):
     assert img.height() > img.width()                # dik çevrildi: 300 pt genişlik görüntüde yükseklik oldu
     assert abs(idx.last_width - (min(t + 40, 842) - (b - 40))) < 1
     assert idx.crop_png(0, (0, 900, 300, 950), [], 1.0)    # sayfa dışı bölge çökmez
+
+
+def test_empty_datasheet_values_are_not_evidence():
+    from pcb_analyzer.pdf_report import _leaves
+    raw = {"3. TEKNİK ÖZELLİKLER": {"Besleme": "Datasheet'te bulunmuyor", "Akım": "Uygulanmaz.",
+                                   "Gerilim": "1.2 V ile 3.6 V arası"}}
+    assert [leaf.value for leaf in _leaves(raw)] == ["1.2 V ile 3.6 V arası"]
+
+
+def test_pinout_caption_with_performance_line_is_a_pin_figure():
+    from pcb_analyzer.pdf_report import _figure_rank
+    assert _figure_rank("STM32F103xx performance line LQFP48 pinout", True) == 2
+    assert _figure_rank("Performance characteristics", True) is None
