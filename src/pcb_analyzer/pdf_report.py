@@ -44,6 +44,7 @@ MAX_JSON_LINES = 3
 RELEVANCE_CHARS = 900        # ilgi kontrolünde kesit başına modele giden metin
 RELEVANCE_BATCH = 8          # ilgi kontrolünde çağrı başına bulgu
 MAX_RELEVANCE_CALLS = 40
+RELEVANCE_OUT_PER_CAND = 60  # aday başına tahmini cevap token'ı (id + kısa gerekçe)
 MAX_MODEL_LOOKUPS = 60       # raporda en fazla model çağrısı (yer bulma)
 MODEL_PAGES = 3
 MODEL_PAGE_CHARS = 6000
@@ -2001,7 +2002,8 @@ found in that region). Decide for every candidate whether it really supports or 
 signal, parameter, circuit or requirement the finding is about). Generic or merely similar-word text (another pin, \
 another parameter, ordering info, unrelated table) is NOT relevant. A typical application / connection diagram is \
 relevant for a finding about how the part's pins are connected. Answer ONLY with JSON: \
-{"checks": [{"id": "3.2", "relevant": true, "reason": "kısa Türkçe gerekçe"}]} with one entry per candidate id."""
+{"checks": [{"id": "3.2", "relevant": true, "reason": "kısa Türkçe gerekçe"}]} with one entry per candidate id. \
+Keep each reason under 12 words."""
 
 _KIND_TR = {"json": "datasheet JSON alanı", "code": "PDF metin alıntısı", "model": "PDF metin alıntısı",
             "figure": "şekil (bağlantı/uygulama şeması)", "equation": "hesap denklemi", "table": "değer tablosu",
@@ -2056,24 +2058,61 @@ def check_relevance(items: list, client, pdfs: list, cancelled=None) -> tuple[in
     if not jobs:
         return 0, []
     calls, dropped, checked, notes = 0, 0, 0, []
-    for b in range(0, len(jobs), RELEVANCE_BATCH):
+    # Token sınırı (kullanıcı isteği, 2026-12-16: "toplu sorması token limitine takılmasın"): bir çağrıya giren bulgular
+    # modelin girdi bütçesine (pencere × oran) ve cevabın çıktı sınırına göre seçilir; cevap boş/kesik gelirse grup
+    # ikiye bölünüp yeniden sorulur (tek bulguya kadar).
+    from .tokens import estimate_tokens
+    m = getattr(client, "model", None)
+    window = int(getattr(m, "context_window", 0) or 128_000)
+    max_out = int(getattr(m, "max_output_tokens", 0) or 8192)
+    ratio = float(getattr(m, "input_budget_ratio", 0) or 0.55)
+    in_budget = max(2000, int(window * ratio) - estimate_tokens(SYSTEM_RELEVANCE, 3.0) - 500)
+    out_budget = max(300, int(max_out * 0.6))
+
+    def entry(f: int, job) -> dict:
+        ctx, part, cands = job
+        return {"id": str(f + 1), "finding": _short(ctx, 1500), "part": f"{part.refdes} ({part.mpn})",
+                "candidates": [dict(c, id=f"{f + 1}.{n + 1}") for n, (_a, _k, c) in enumerate(cands)]}
+
+    groups: list[list] = []
+    cur: list = []
+    cur_in = cur_out = 0
+    for job in jobs:
+        tin = estimate_tokens(entry(0, job), 3.0)
+        tout = RELEVANCE_OUT_PER_CAND * len(job[2]) + 20
+        if cur and (len(cur) >= RELEVANCE_BATCH or cur_in + tin > in_budget or cur_out + tout > out_budget):
+            groups.append(cur)
+            cur, cur_in, cur_out = [], 0, 0
+        cur.append(job)
+        cur_in += tin
+        cur_out += tout
+    if cur:
+        groups.append(cur)
+    left = sum(len(g) for g in groups)
+    while groups:
+        batch = groups.pop(0)
         if (cancelled and cancelled()) or calls >= MAX_RELEVANCE_CALLS:
-            notes.append(f"{len(jobs) - b} bulgunun datasheet kesitleri modelle ilgi açısından kontrol edilmedi "
+            notes.append(f"{left} bulgunun datasheet kesitleri modelle ilgi açısından kontrol edilmedi "
                          "(durduruldu ya da çağrı sınırı).")
             break
-        batch = jobs[b:b + RELEVANCE_BATCH]
-        payload = {"findings": [{"id": str(f + 1), "finding": _short(ctx, 1500), "part": f"{part.refdes} ({part.mpn})",
-                                 "candidates": [dict(c, id=f"{f + 1}.{n + 1}") for n, (_a, _k, c) in enumerate(cands)]}
-                                for f, (ctx, part, cands) in enumerate(batch)]}
+        payload = {"findings": [entry(f, job) for f, job in enumerate(batch)]}
+        calls += 1
         try:
             res = client.chat([{"role": "system", "content": SYSTEM_RELEVANCE},
                                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}], json_mode=True)
-            calls += 1
+            if not (res.content or "").strip() or getattr(res, "finish_reason", "") == "length":
+                raise JSONParseError("cevap boş ya da çıktı sınırında kesildi")
             obj = parse_json_response(res.content or "")
-        except (JSONParseError, Exception) as exc:      # noqa: BLE001 - ilgi kontrolü raporu durdurmasın
-            calls += 1
-            notes.append(f"Datasheet kesitlerinin ilgi kontrolü alınamadı: {type(exc).__name__}: {exc}")
+        except Exception as exc:      # noqa: BLE001 - ilgi kontrolü raporu durdurmasın
+            if len(batch) > 1:        # daha küçük gruplarla yeniden
+                half = len(batch) // 2
+                groups[:0] = [batch[:half], batch[half:]]
+                continue
+            notes.append(f"Datasheet kesitlerinin ilgi kontrolü alınamadı ({batch[0][1].refdes}): "
+                         f"{type(exc).__name__}: {exc}")
+            left -= len(batch)
             continue
+        left -= len(batch)
         verdict: dict[str, bool] = {}
         items_ = obj.get("checks") if isinstance(obj, dict) else obj
         for it in items_ if isinstance(items_, list) else []:

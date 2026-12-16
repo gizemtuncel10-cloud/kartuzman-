@@ -587,3 +587,42 @@ def test_model_drops_irrelevant_datasheet_snippets(pdfs):
     assert "bulguyla ilgili sınır tablosu satırı bulunamadı" in issue_part.limit_note
     assert not any("Supply" in line for line in issue_part.json_lines)
     assert any("model ilgisiz dediği" in n for n in data.notes)
+
+
+def test_relevance_batches_fit_token_limits_and_split_on_truncation(pdfs):
+    """Kullanıcı isteği (2026-12-16): toplu ilgi kontrolü token sınırına takılmasın; kesik cevapta grup bölünür."""
+    ds, _sch = pdfs
+
+    class FakeRes:
+        def __init__(self, content, finish="stop"):
+            self.content, self.reasoning, self.finish_reason = content, "", finish
+
+    class Model:
+        context_window, max_output_tokens, input_budget_ratio = 128_000, 8192, 0.55
+
+    class Small:
+        model = Model()
+
+        def __init__(self):
+            self.sizes = []
+
+        def chat(self, messages, json_mode=True, max_tokens=None):
+            if messages[0]["content"] != pr.SYSTEM_RELEVANCE:
+                return FakeRes('{"quote": "", "page": 1}')
+            task = json.loads(messages[1]["content"])
+            self.sizes.append(len(task["findings"]))
+            if len(task["findings"]) > 1:                     # çok bulgulu grupta cevap kesilir
+                return FakeRes('{"checks": [', "length")
+            return FakeRes(json.dumps({"checks": [{"id": c["id"], "relevant": True}
+                                                  for f in task["findings"] for c in f["candidates"]]}))
+
+    cl = Small()
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=cl)
+    assert cl.sizes[0] > 1 and cl.sizes[-1] == 1 and cl.sizes.count(1) >= 2   # bölündü, tek tek soruldu
+    assert any("ilgisi açısından modelle kontrol edildi" in n for n in data.notes)
+    assert not any("alınamadı" in n for n in data.notes)
+
+    Model.max_output_tokens = 200                                  # küçük çıktı sınırı: her bulgu ayrı çağrı
+    cl2 = Small()
+    pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=cl2)
+    assert cl2.sizes and set(cl2.sizes) == {1}
