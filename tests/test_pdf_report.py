@@ -116,7 +116,7 @@ def test_pdf_folder_matches_json_stem_and_mpn(tmp_path):
 def test_selected_items_only_critical_errors_and_high_issues():
     qs, issues = pr.selected(review_result())
     assert [a.qid for a in qs] == ["Q01", "Q02"]                   # önce uygun değil
-    assert [i.iid for i in issues] == ["M001"]
+    assert [i.iid for i in issues] == ["M001", "M002"]             # bütün uyumsuzluklar, gruplu
     res = review_result()
     mk = lambda qid, crit, st: dr.Answer(qid, "G", "s", "model", status=st, criticality=crit)  # noqa: E731
     res.answers += [mk("Q04", "Tavsiye/Yüksek", dr.BAD), mk("Q05", "Hata/Orta", dr.PARTIAL),
@@ -146,8 +146,9 @@ def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
     assert len(pdfium.PdfDocument(str(out))) >= 1             # Qt'nin metin katmanı platforma göre değişir
     images: dict = {}
     page = pr.report_html(data, images)
-    assert "Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek sorular (2)" in page and "M001" in page and "sayfa 2" in page and "M002" not in page
+    assert "Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek sorular (2)" in page and "M001" in page and "sayfa 2" in page and "M002" in page
     assert len(images) >= 4
+    assert data.issues[1].findings == [("", None)]                 # düşük önemde kanıt aranmaz
 
 
 def test_missing_pdfs_are_reported_not_invented(pdfs, tmp_path):
@@ -410,3 +411,21 @@ def test_model_finds_limit_table_and_section_when_code_cannot(app, tmp_path):
     region, marks = pr._limit_region(idx, 0, idx.find("Supply Voltage VDD")[0].bbox())
     assert len(marks) == 2 and region[3] >= 842 - 100          # başlık satırı ve bölüm başlığı kesitte
     idx.close()
+
+
+def test_issues_grouped_by_kind_in_report():
+    mk = lambda iid, kind, sev: dr.Issue(iid, kind, f"{iid} metni", ["U1"], severity=sev)  # noqa: E731
+    issues = [mk("D003", "floating_pin", "low"), mk("D001", "pin_count_mismatch", "medium"),
+              mk("M002", "Pin_Count_Mismatch", "high"), mk("D002", "floating_pin", "medium"),
+              mk("M005", "diğer", "high"), mk("M006", "yeni tür", "low")]
+    groups = pr.group_issues(issues)
+    assert [(t, [i.iid for i in items]) for t, items in groups] == [
+        ("Pin sayısı uyumsuzlukları", ["M002", "D001"]), ("Boşta kalan pinler", ["D002", "D003"]),
+        ("Yeni tür", ["M006"]), ("Diğer uyumsuzluklar", ["M005"])]
+    res = dr.ReviewResult([], "deneme", "test.json", "m", issues=issues)
+    data = pr.build_report(res, board_doc())
+    assert [it.group for it in data.issues][:2] == ["Pin sayısı uyumsuzlukları"] * 2
+    page = pr.report_html(data, {})
+    assert "Sorular dışı uyumsuzluklar (6, 4 grup)" in page and "<h3>Pin sayısı uyumsuzlukları (2)</h3>" in page
+    assert page.index("Pin sayısı uyumsuzlukları") < page.index("M002") < page.index("D001") \
+        < page.index("Boşta kalan pinler (2)")

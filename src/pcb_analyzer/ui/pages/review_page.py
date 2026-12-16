@@ -4,7 +4,7 @@ Tasarım gözden geçirme listesindeki bütün sorular seçilen modelle, blok bl
 2026-12-07: "Kod + model" yöntemi kaldırıldı). Kaynak analiz dosyası (kart bilgi JSON'u) ya da analiz dosyası yoksa
 netlist + datasheet klasörüdür; kod yalnız modele gidecek veriyi hazırlar. Sonuç
 ``tasarim_kontrolu.json/.md/.xlsx`` olarak analiz dosyasının klasörüne yazılır (dışa aktarmaya dahildir).
-PDF raporu (kullanıcı kararları, 2026-12-13, 2026-12-14): Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek sorular ve önemi yüksek uyumsuzluklar; bulgu başına netlist,
+PDF raporu (kullanıcı kararları, 2026-12-13, 2026-12-14): Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek sorular ve türe göre gruplu bütün uyumsuzluklar (kanıt önemi yüksek olanlarda); bulgu başına netlist,
 datasheet JSON'u, datasheet PDF'inden ve şematik PDF'inden vurgulu kesitler (``pdf_report.py``).
 """
 from __future__ import annotations
@@ -116,7 +116,7 @@ class ReviewPage(QWidget):
         self.sch_button.clicked.connect(lambda: self.choose_schematic())
         pdfs.addWidget(self.sch_button)
         self.pdf_button = QPushButton("PDF raporu oluştur")
-        self.pdf_button.setToolTip(f"{pr.REPORT_CLASSES_TEXT} sorular ve önemi yüksek uyumsuzluklar; kanıtlarıyla "
+        self.pdf_button.setToolTip(f"{pr.REPORT_CLASSES_TEXT} sorular ve türe göre gruplu uyumsuzluklar; kanıtlarıyla "
                                    f"{pr.PDF_NAME} olarak yazılır (kontrol bitince kendiliğinden de oluşturulur).")
         self.pdf_button.clicked.connect(lambda: self.make_pdf())
         pdfs.addWidget(self.pdf_button)

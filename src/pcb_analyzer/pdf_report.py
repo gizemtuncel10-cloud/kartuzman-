@@ -1,8 +1,8 @@
 """Tasarım kontrolü PDF raporu (kullanıcı isteği ve kararları, 2026-12-13).
 
 Rapora giren: Hata/Yüksek, Hata/Orta ve Tavsiye/Yüksek soruların hepsi (kullanıcı kararı, 2026-12-14; önce
-Hata/Kritik) (soru, sonuç, gerekçe, bulgular) ve önemi yüksek "sorular dışı"
-uyumsuzluklar. Her bulgu için kanıt:
+Hata/Kritik) (soru, sonuç, gerekçe, bulgular) ve bütün "sorular dışı"
+uyumsuzluklar türe göre gruplu (kullanıcı isteği, 2026-12-16; kanıt önemi yüksek olanlarda). Her bulgu için kanıt:
 
 * **Netlist**: bulgudaki pinler (``U5.3``) ya da parçalar arası bağlantılar (kart bilgi JSON'undan, kod üretir).
 * **Datasheet JSON**: bulguyla en ilgili alanlar (alan yolu + değer).
@@ -1300,6 +1300,7 @@ class ReportItem:
     status_key: str = ""
     lines: list[tuple[str, str]] = field(default_factory=list)      # (etiket, metin)
     findings: list[tuple[str, Evidence | None]] = field(default_factory=list)
+    group: str = ""               # sorular dışı uyumsuzlukta grup başlığı
 
 
 @dataclass
@@ -1805,13 +1806,64 @@ class _Locator:
 
 
 _STATUS_ORDER = {dr.BAD: 0, dr.PARTIAL: 1, dr.UNKNOWN: 2, dr.PENDING: 3, dr.OK: 4}
+_SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
+
+# Sorular dışı uyumsuzluk grupları (kullanıcı isteği, 2026-12-16: "pin_count_mismatch bir başlık olsun, Pin sayısı
+# uyumsuzlukları; altında madde madde"). Bilinmeyen tür kendi adıyla ayrı grup olur.
+ISSUE_GROUP_TITLES = {
+    "pin_count_mismatch": "Pin sayısı uyumsuzlukları",
+    "floating_pin": "Boşta kalan pinler",
+    "nc_pin_connected": "NC pininde bağlantı olanlar",
+    "unknown_pin": "Datasheet'te olmayan pinler",
+    "pin_function_mismatch": "Pin işlevi uyumsuzlukları",
+    "type_mismatch": "Parça tipi uyumsuzlukları",
+    "supply_polarity": "Besleme polaritesi uyumsuzlukları",
+    "supply_pin_not_on_rail": "Raya bağlı olmayan besleme pinleri",
+    "ic_without_supply": "Beslemesiz entegreler",
+    "supply_out_of_range": "Besleme aralığı dışındakiler",
+    "output_voltage_mismatch": "Çıkış gerilimi uyumsuzlukları",
+    "regulator_output_mismatch": "Regülatör çıkışı rayla uyuşmayanlar",
+    "logic_level": "Lojik seviye uyumsuzlukları",
+    "missing_connection": "Eksik bağlantılar",
+    "wrong_connection": "Yanlış bağlantılar",
+    "wrong_value": "Yanlış değerler",
+}
+
+
+def issue_group_key(kind: str | None) -> str:
+    k = re.sub(r"[\s\-]+", "_", str(kind or "").strip().lower())
+    return k or "diğer"
+
+
+def issue_group_title(kind: str | None) -> str:
+    k = issue_group_key(kind)
+    if k in ISSUE_GROUP_TITLES:
+        return ISSUE_GROUP_TITLES[k]
+    if k in ("diğer", "diger", "other"):
+        return "Diğer uyumsuzluklar"
+    text = str(kind).strip().replace("_", " ")
+    return text[:1].upper() + text[1:]
+
+
+def group_issues(issues: list[dr.Issue]) -> list[tuple[str, list[dr.Issue]]]:
+    """Türe göre gruplar: grup içinde önem (yüksek → düşük) ve kimlik sırası; gruplar en yüksek önemine, sonra
+    büyüklüğüne ve adına göre. Diğer uyumsuzluklar en sonda."""
+    groups: dict[str, list[dr.Issue]] = {}
+    for i in issues:
+        groups.setdefault(issue_group_title(i.kind), []).append(i)
+    for items in groups.values():
+        items.sort(key=lambda i: (_SEVERITY_ORDER.get(i.severity, 3), natural_key(i.iid)))
+    return sorted(groups.items(), key=lambda kv: (kv[0] == "Diğer uyumsuzluklar",
+                                                  min(_SEVERITY_ORDER.get(i.severity, 3) for i in kv[1]),
+                                                  -len(kv[1]), kv[0]))
 
 
 def selected(result: dr.ReviewResult) -> tuple[list[dr.Answer], list[dr.Issue]]:
     qs = [a for a in result.answers if dr.answer_class(a) in REPORT_CLASSES]
     qs.sort(key=lambda a: (REPORT_CLASSES.index(dr.answer_class(a)), _STATUS_ORDER.get(a.status, 5),
                            natural_key(a.qid)))
-    issues = [i for i in result.issues if i.severity == "high"]
+    # bütün sorular dışı uyumsuzluklar, türe göre gruplu (kullanıcı isteği, 2026-12-16); kanıt yalnız önemi yüksekte
+    issues = [i for _title, items in group_issues(list(result.issues)) for i in items]
     return qs, issues
 
 
@@ -1824,7 +1876,7 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
     loc = _Locator(view, folder, sch, client, cancelled)
     cancelled = cancelled or (lambda: False)
     qs, issues = selected(result)
-    total = sum(len(a.findings) for a in qs if a.status != dr.OK) + len(issues)
+    total = sum(len(a.findings) for a in qs if a.status != dr.OK) + sum(i.severity == "high" for i in issues)
     done = 0
 
     def step(msg):
@@ -1854,8 +1906,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
             q_items.append(item)
         i_items: list[ReportItem] = []
         for i in issues:
-            item = ReportItem("issue", f"{i.iid}. {i.text}", f"Önem: {dr.SEVERITY_LABELS.get(i.severity, i.severity)}",
-                              "high")
+            item = ReportItem("issue", f"{i.iid}. {i.text}", dr.SEVERITY_LABELS.get(i.severity, i.severity or "-"),
+                              i.severity or "", group=issue_group_title(i.kind))
             item.lines.append(("Tür", i.kind + (f" · blok {i.block_id}" if i.block_id else "")
                                + (" · kaynak: model" if i.source == "model" else " · kaynak: analiz dosyası")))
             for label, text in (("Datasheet diyor", i.datasheet_claim), ("Netlist'te", i.netlist_evidence),
@@ -1863,7 +1915,7 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
                 if text:
                     item.lines.append((label, text))
             ev = None
-            if not cancelled():
+            if i.severity == "high" and not cancelled():
                 ctx = " ".join(x for x in (i.text, i.datasheet_claim) if x)
                 ev = loc.evidence(ctx + " " + (i.netlist_evidence or ""), list(i.refs), i.reasoning or "",
                                   is_connection_finding(f"{i.kind} {ctx}"),
@@ -1894,7 +1946,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
 # --------------------------------------------------------------------------------------------------------------
 
 _STATUS_COLOR = {dr.BAD: "#c0392b", dr.PARTIAL: "#d68910", dr.UNKNOWN: "#7f8c8d", dr.OK: "#1e8449",
-                 dr.PENDING: "#2e86c1", "high": "#c0392b"}
+                 dr.PENDING: "#2e86c1", "high": "#c0392b",
+                 "medium": "#d68910", "low": "#7f8c8d"}
 
 
 def report_html(data: ReportData, images: dict[str, bytes]) -> str:
@@ -1980,8 +2033,34 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     parts.append(f"<h2>{REPORT_CLASSES_TEXT} sorular ({len(data.questions)})</h2>")
     parts += [item_html(it) for it in data.questions] or [f"<p>{REPORT_CLASSES_TEXT} kritiklikli soru yok.</p>"]
-    parts.append(f"<h2>Sorular dışı uyumsuzluklar: önemi yüksek ({len(data.issues)})</h2>")
-    parts += [item_html(it) for it in data.issues] or ["<p>Önemi yüksek uyumsuzluk yok.</p>"]
+    def issue_html(it: ReportItem) -> str:
+        color = _STATUS_COLOR.get(it.status_key, "#333")
+        out = [f"<p style='margin-left:10px'>• <b>{esc(it.title)}</b> &nbsp;<i>Önem:</i> "
+               f"<b style='color:{color}'>{esc(it.status)}</b></p>"]
+        for label, text in it.lines:
+            out.append(f"<p style='margin-left:24px'><i>{esc(label)}:</i> {esc(text)}</p>")
+        for _text, ev in it.findings:
+            if ev is not None:
+                out.append("<table width='100%' cellpadding='6' style='background:#f6f6f6'><tr><td>"
+                           + evidence_html(ev) + "</td></tr></table>")
+        return "".join(out)
+
+    groups: list[tuple[str, list[ReportItem]]] = []
+    for it in data.issues:
+        if not groups or groups[-1][0] != it.group:
+            groups.append((it.group, []))
+        groups[-1][1].append(it)
+    high = sum(it.status_key == "high" for it in data.issues)
+    parts.append(f"<h2>Sorular dışı uyumsuzluklar ({len(data.issues)}, {len(groups)} grup)</h2>")
+    if data.issues:
+        parts.append(f"<p>Türlerine göre gruplu; grup içinde önce önemi yüksek olanlar. Datasheet ve şematik kanıtı "
+                     f"önemi yüksek olanlara eklendi ({high}).</p>")
+    else:
+        parts.append("<p>Sorular dışı uyumsuzluk yok.</p>")
+    for title, items in groups:
+        parts.append(f"<h3>{esc(title)} ({len(items)})</h3>")
+        parts += [issue_html(it) for it in items]
+        parts.append("<hr>")
     if data.notes:
         parts.append("<h2>Notlar</h2><ul>" + "".join(f"<li>{esc(n)}</li>" for n in data.notes) + "</ul>")
     return "<html><body style='font-family:sans-serif;font-size:9pt'>" + "".join(parts) + "</body></html>"
