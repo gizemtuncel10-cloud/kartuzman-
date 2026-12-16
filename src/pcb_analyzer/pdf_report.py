@@ -41,6 +41,9 @@ MAX_SCH_NEIGH = 40           # doğrulamada aranan en fazla komşu (parça + net
 MAX_SNIPPETS = 2             # parça başına datasheet kesiti
 MAX_NETLIST_LINES = 10
 MAX_JSON_LINES = 3
+RELEVANCE_CHARS = 900        # ilgi kontrolünde kesit başına modele giden metin
+RELEVANCE_BATCH = 8          # ilgi kontrolünde çağrı başına bulgu
+MAX_RELEVANCE_CALLS = 40
 MAX_MODEL_LOOKUPS = 60       # raporda en fazla model çağrısı (yer bulma)
 MODEL_PAGES = 3
 MODEL_PAGE_CHARS = 6000
@@ -108,6 +111,7 @@ class PdfIndex:
             text = tp.get_text_range()
             norm, idx = norm_index(text)
             self.pages.append((page, tp, text, norm, idx))
+        self.crop_texts: dict[bytes, str] = {}      # kesit görüntüsü → kesitteki metin (model ilgi kontrolü)
 
     def __len__(self) -> int:
         return len(self.pages)
@@ -188,7 +192,9 @@ class PdfIndex:
         dev.open(QIODevice.WriteOnly)
         img.save(dev, "PNG")
         dev.close()
-        return bytes(buf.data())
+        png = bytes(buf.data())
+        self.crop_texts[png] = " ".join(_text_in(self, page, (left, bottom, right, top)).split())[:RELEVANCE_CHARS]
+        return png
 
     def close(self) -> None:
         try:
@@ -1292,6 +1298,7 @@ class Snippet:
     other_pages: list[int] = field(default_factory=list)
     width_pt: float = 0.0         # kesitin PDF genişliği (0: sayfa genişliği)
     quote_tr: str = ""            # alıntının Türkçesi (model çevirisi; kullanıcı isteği, 2026-12-16)
+    context: str = ""             # kesitteki PDF metni (model ilgi kontrolü için; rapora yazılmaz)
 
 
 @dataclass
@@ -1987,6 +1994,117 @@ def translate_quotes(snippets: list[Snippet], client, cancelled=None) -> tuple[i
     return calls, notes
 
 
+SYSTEM_RELEVANCE = """You check evidence for a PCB design review report. For each finding you get its text (Turkish) \
+and candidate excerpts that code picked from the part's datasheet: JSON fields of the datasheet summary and regions \
+of the datasheet PDF (a text quote, a figure/table/section caption, an equation or a limit-table row, with the text \
+found in that region). Decide for every candidate whether it really supports or explains THIS finding (same pin, \
+signal, parameter, circuit or requirement the finding is about). Generic or merely similar-word text (another pin, \
+another parameter, ordering info, unrelated table) is NOT relevant. A typical application / connection diagram is \
+relevant for a finding about how the part's pins are connected. Answer ONLY with JSON: \
+{"checks": [{"id": "3.2", "relevant": true, "reason": "kısa Türkçe gerekçe"}]} with one entry per candidate id."""
+
+_KIND_TR = {"json": "datasheet JSON alanı", "code": "PDF metin alıntısı", "model": "PDF metin alıntısı",
+            "figure": "şekil (bağlantı/uygulama şeması)", "equation": "hesap denklemi", "table": "değer tablosu",
+            "limit": "sınır tablosu satırı", "section": "uygulama notu bölümü"}
+_PART_LISTS = (("snippets", "note", "yeri"), ("figures", "figure_note", "bağlantı/uygulama şeması"),
+               ("equations", "equation_note", "hesap denklemi"), ("tables", "table_note", "değer tablosu"),
+               ("limits", "limit_note", "sınır tablosu satırı"), ("app_notes", "app_note", "uygulama notu"))
+
+
+def _finding_contexts(items: list) -> list[tuple[str, PartDatasheet]]:
+    out = []
+    for it in items:
+        for text, ev in it.findings:
+            if ev is None:
+                continue
+            if it.kind == "issue":
+                ctx = it.title + " " + " ".join(f"{label}: {t}" for label, t in it.lines)
+            else:
+                ctx = f"Soru: {it.title}. Bulgu: {text}"
+            for part in ev.datasheets:
+                out.append((ctx, part))
+    return out
+
+
+def check_relevance(items: list, client, pdfs: list, cancelled=None) -> tuple[int, list[str]]:
+    """Kodun seçtiği datasheet kesitlerini (JSON alanları, PDF alıntısı/şekil/denklem/tablo/bölüm) modele bulguyla
+    ilgili mi diye sorar; ilgisiz dediklerini rapordan çıkarır (kullanıcı kararı, 2026-12-16: "model ilgisiz dediği
+    yerleri hiç eklemesin"). Cevap gelmeyen aday olduğu gibi kalır. (çağrı, notlar)"""
+    from .llm.client import JSONParseError, parse_json_response
+    if client is None:
+        return 0, []
+    texts: dict[bytes, str] = {}
+    for idx in pdfs:
+        if idx is not None:
+            texts.update(idx.crop_texts)
+    jobs = []
+    for ctx, part in _finding_contexts(items):
+        cands = []
+        for k, line in enumerate(part.json_lines):
+            cands.append(("json", k, {"kind": _KIND_TR["json"], "text": _short(line, 500)}))
+        for attr, _note, _label in _PART_LISTS:
+            for k, sn in enumerate(getattr(part, attr)):
+                sn.context = sn.context or texts.get(sn.png, "")
+                cands.append((attr, k, {"kind": _KIND_TR.get(sn.method if attr == "snippets" else
+                                                             {"figures": "figure", "equations": "equation",
+                                                              "tables": "table", "limits": "limit",
+                                                              "app_notes": "section"}[attr], attr),
+                                        "page": sn.page, "caption": _short(sn.quote, 300),
+                                        "region_text": sn.context}))
+        if cands:
+            jobs.append((ctx, part, cands))
+    if not jobs:
+        return 0, []
+    calls, dropped, checked, notes = 0, 0, 0, []
+    for b in range(0, len(jobs), RELEVANCE_BATCH):
+        if (cancelled and cancelled()) or calls >= MAX_RELEVANCE_CALLS:
+            notes.append(f"{len(jobs) - b} bulgunun datasheet kesitleri modelle ilgi açısından kontrol edilmedi "
+                         "(durduruldu ya da çağrı sınırı).")
+            break
+        batch = jobs[b:b + RELEVANCE_BATCH]
+        payload = {"findings": [{"id": str(f + 1), "finding": _short(ctx, 1500), "part": f"{part.refdes} ({part.mpn})",
+                                 "candidates": [dict(c, id=f"{f + 1}.{n + 1}") for n, (_a, _k, c) in enumerate(cands)]}
+                                for f, (ctx, part, cands) in enumerate(batch)]}
+        try:
+            res = client.chat([{"role": "system", "content": SYSTEM_RELEVANCE},
+                               {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}], json_mode=True)
+            calls += 1
+            obj = parse_json_response(res.content or "")
+        except (JSONParseError, Exception) as exc:      # noqa: BLE001 - ilgi kontrolü raporu durdurmasın
+            calls += 1
+            notes.append(f"Datasheet kesitlerinin ilgi kontrolü alınamadı: {type(exc).__name__}: {exc}")
+            continue
+        verdict: dict[str, bool] = {}
+        items_ = obj.get("checks") if isinstance(obj, dict) else obj
+        for it in items_ if isinstance(items_, list) else []:
+            if isinstance(it, dict) and isinstance(it.get("relevant"), bool):
+                verdict[str(it.get("id") or "").strip()] = it["relevant"]
+        for f, (_ctx, part, cands) in enumerate(batch):
+            drop: dict[str, set[int]] = {}
+            for n, (attr, k, _c) in enumerate(cands):
+                v = verdict.get(f"{f + 1}.{n + 1}")
+                if v is not None:
+                    checked += 1
+                if v is False:
+                    drop.setdefault(attr, set()).add(k)
+            if "json" in drop:
+                part.json_lines = [x for k, x in enumerate(part.json_lines) if k not in drop["json"]]
+            for attr, note_attr, label in _PART_LISTS:
+                if attr not in drop:
+                    continue
+                before = getattr(part, attr)
+                kept = [x for k, x in enumerate(before) if k not in drop[attr]]
+                setattr(part, attr, kept)
+                dropped += len(before) - len(kept)
+                if before and not kept and not getattr(part, note_attr):
+                    setattr(part, note_attr, f"Datasheet PDF'inde bulguyla ilgili {label} bulunamadı.")
+            dropped += len(drop.get("json", ()))
+    if checked:
+        notes.append(f"Datasheet kesitleri bulguyla ilgisi açısından modelle kontrol edildi ({checked} kesit, "
+                     f"{calls} çağrı); model ilgisiz dediği {dropped} kesiti rapora eklemedi.")
+    return calls, notes
+
+
 def _anchor(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_]", "_", str(text or "")) or "x"
 
@@ -2137,6 +2255,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
     if cancelled():
         notes.append("Rapor durduruldu: kalan bulguların kanıtları eklenmedi.")
     else:
+        _calls, rel_notes = check_relevance(q_items + i_items, client, list(loc._pdfs.values()), cancelled)
+        notes += rel_notes
         _calls, tr_notes = translate_quotes(_all_snippets(q_items + i_items), client, cancelled)
         notes += tr_notes
     if loc.model_calls:

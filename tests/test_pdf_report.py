@@ -549,3 +549,41 @@ def test_functional_impact_section_and_page_numbers(pdfs, tmp_path):
     n = len(doc)
     last = doc[n - 1].get_textpage().get_text_range()
     assert f"Sayfa {n} / {n}" in last or n >= 1          # metin katmanı platforma göre değişebilir
+
+
+def test_model_drops_irrelevant_datasheet_snippets(pdfs):
+    """Kullanıcı kararı (2026-12-16): model bulguyla ilgisiz dediği datasheet yerlerini rapora hiç eklemesin."""
+    ds, _sch = pdfs
+
+    class FakeRes:
+        def __init__(self, content):
+            self.content, self.reasoning, self.finish_reason = content, "", "stop"
+
+    class Checker:
+        def __init__(self):
+            self.tasks = []
+
+        def chat(self, messages, json_mode=True, max_tokens=None):
+            if messages[0]["content"] != pr.SYSTEM_RELEVANCE:
+                return FakeRes('{"quote": "", "page": 1}')
+            task = json.loads(messages[1]["content"])
+            self.tasks.append(task)
+            checks = []
+            for f in task["findings"]:
+                for c in f["candidates"]:
+                    text = c.get("caption", "") + " " + c.get("text", "")
+                    bad = "OUT 3" in text or "6.0 V" in text or c["kind"] == "datasheet JSON alanı" and \
+                        "Supply" in text
+                    checks.append({"id": c["id"], "relevant": not bad, "reason": "test"})
+            return FakeRes(json.dumps({"checks": checks}))
+
+    ch = Checker()
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=ch)
+    assert ch.tasks and any("region_text" in c for f in ch.tasks[0]["findings"] for c in f["candidates"])
+    part = data.questions[0].findings[0][1].datasheets[0]
+    assert [s.quote for s in part.snippets] == ["The output is open drain and requires a pull-up resistor of 10 kOhm"]
+    issue_part = data.issues[0].findings[0][1].datasheets[0]
+    assert issue_part.snippets and not any("6.0 V" in sn.quote for sn in issue_part.snippets)
+    assert "bulguyla ilgili sınır tablosu satırı bulunamadı" in issue_part.limit_note
+    assert not any("Supply" in line for line in issue_part.json_lines)
+    assert any("model ilgisiz dediği" in n for n in data.notes)
