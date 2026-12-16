@@ -402,6 +402,32 @@ _CONNECTION_WORDS = re.compile(
 FIG_ATTACH = 40.0              # başlık ile çizim arasında en büyük boşluk
 
 
+_UNCONNECTED_WORDS = re.compile(
+    r"(bosta|bağlantısız|baglantisiz|bağlı değil|bagli degil|bağlanmamış|baglanmamis|açık bırak|acik birak|"
+    r"tek pinli net|yuzer|yüzer|floating|unconnected|not connected|left open|no connection)")
+
+
+def is_unconnected_finding(text: str) -> bool:
+    """Bulgu boşta/bağlantısız pin üzerine mi? (kullanıcı isteği, 2026-12-16: bu bulgularda datasheet'ten yalnız
+    bağlantı şeması gösterilir; metin kesitleri genelde ilgisiz yerleri buluyordu)."""
+    low = (text or "").lower()
+    return bool(_UNCONNECTED_WORDS.search(low) or _UNCONNECTED_WORDS.search(fold(low)) or "floating_pin" in low)
+
+
+def named_pins(view, r: str, text: str) -> list[str]:
+    """Metinde datasheet adıyla geçen pinler (RT_CLK, COMP, VSENSE…): pin numaraları, metindeki sırayla.
+    Ad büyük/küçük harfe duyarlı ve tam sözcük aranır (Türkçe 'en', 'in' gibi sözcükler pin sayılmasın)."""
+    hits = []
+    for p, _n in view.pins_of(r):
+        name = str(view.ds_name(r, p) or "")
+        if len(name) < 2 or name.isdigit() or name == p:
+            continue
+        m = re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", text or "")
+        if m:
+            hits.append((m.start(), natural_key(p), p))
+    return [p for _i, _k, p in sorted(hits)]
+
+
 def is_connection_finding(text: str) -> bool:
     """Bulgu bir bağlantıyla (pin, çevre parçası, besleme/çıkış yolu) ilgili mi?"""
     return bool(_CONNECTION_WORDS.search((text or "").lower())) or bool(re.search(r"\b[A-Za-z]+\d+\.\w+", text or ""))
@@ -1262,6 +1288,7 @@ class Snippet:
     method: str = "code"          # code | model | figure
     other_pages: list[int] = field(default_factory=list)
     width_pt: float = 0.0         # kesitin PDF genişliği (0: sayfa genişliği)
+    quote_tr: str = ""            # alıntının Türkçesi (model çevirisi; kullanıcı isteği, 2026-12-16)
 
 
 @dataclass
@@ -1300,7 +1327,9 @@ class ReportItem:
     status_key: str = ""
     lines: list[tuple[str, str]] = field(default_factory=list)      # (etiket, metin)
     findings: list[tuple[str, Evidence | None]] = field(default_factory=list)
-    group: str = ""               # sorular dışı uyumsuzlukta grup başlığı
+    group: str = ""               # uyumsuzlukta tür grubu, soruda kritiklik sınıfı
+    anchor: str = ""              # içindekiler bağlantısının hedefi
+    short: str = ""               # içindekiler satırı (tek satır açıklama)
 
 
 @dataclass
@@ -1359,8 +1388,12 @@ class _Locator:
                 seen.add((r, p))
                 lines += v.pins_brief(r, {p})
         refset = set(refs)
+        # Pin datasheet adıyla yazıldıysa ("RT_CLK, COMP boşta") o pinler gösterilir (kullanıcı bildirimi,
+        # 2026-12-16: tanınmayınca parçalar arası ortak SPI net'leri gösteriliyordu).
+        named = {r: named_pins(v, r, text) for r in refs}
+        limit = MAX_NETLIST_LINES + (14 if any(named.values()) else 0)
         for r in refs:
-            if len(lines) >= MAX_NETLIST_LINES:
+            if len(lines) >= limit:
                 break
             c = v.comps.get(r) or {}
             what = ", ".join(str(x) for x in (c.get("type"), v.value_short(r) if v.cat(r) == "passive" else c.get("mpn"))
@@ -1369,7 +1402,9 @@ class _Locator:
             if r not in v.pop:
                 head += " [DNP, dizili değil]"
             pins = v.pins_of(r)
-            if len(pins) <= 3:
+            if named.get(r):
+                show = set(named[r]) | {p for (x, p) in seen if x == r}
+            elif len(pins) <= 3:
                 show = {p for p, _n in pins}
             else:
                 show = {p for p, n in pins if n and not v.is_rail(n)
@@ -1377,12 +1412,14 @@ class _Locator:
                 show |= {p for (x, p) in seen if x == r}
             body = [s for s in v.pins_brief(r, show) if s not in lines]
             lines.append(head + (":" if body else ""))
-            lines += ["  " + s for s in body[:6]]
-        return lines[:MAX_NETLIST_LINES]
+            lines += ["  " + s for s in body[:12 if named.get(r) else 6]]
+        return lines[:limit]
 
     # --- datasheet ------------------------------------------------------------------------------------------
     def datasheet(self, r: str, ctx: str, connection: bool = False, calculation: bool = False,
-                  limit: bool = False, topics: list[str] | None = None) -> PartDatasheet | None:
+                  limit: bool = False, topics: list[str] | None = None,
+                  figure_only: bool = False) -> PartDatasheet | None:
+        """``figure_only``: boşta/bağlantısız pin bulgusu; yalnız bağlantı şeması (JSON alanı, metin kesiti yok)."""
         raw, ds = component_datasheet(self.view, r)
         if raw is None:
             return None
@@ -1392,6 +1429,18 @@ class _Locator:
         ctx_tok = tokens(ctx)
         pins_hint = {m.group(1) for m in re.finditer(rf"\b{re.escape(r)}\.([A-Za-z0-9+\-_]+)", ctx)}
         pins_hint |= {m.group(1) for m in re.finditer(r"\bpin\s*(\d+)", fold(ctx))}
+        pins_hint |= set(named_pins(self.view, r, ctx))
+        if figure_only:
+            path = self.ds_folder.for_part(ds.file_stem if ds is not None else None, mpn)
+            if self.ds_folder.folder is None:
+                out.note = "Datasheet PDF klasörü seçilmedi."
+            elif path is None:
+                out.note = f"Datasheet PDF'i bulunamadı ({ds.file_stem if ds is not None else mpn}.pdf klasörde yok)."
+            elif (idx := self._open(path)) is None:
+                out.note = f"{path.name} açılamadı."
+            elif not self.cancelled():
+                out.figures, out.figure_note = self.figures(idx, mpn)
+            return out
         leaves = _leaves(raw)
         scored = []
         for leaf in leaves:
@@ -1780,7 +1829,7 @@ class _Locator:
     # --- kanıt ----------------------------------------------------------------------------------------------
     def evidence(self, text: str, refs: list[str], extra_ctx: str = "", connection: bool | None = None,
                  calculation: bool | None = None, limit: bool | None = None,
-                 topics: list[str] | None = None) -> Evidence:
+                 topics: list[str] | None = None, unconnected: bool | None = None) -> Evidence:
         v = self.view
         found = [r for r in refs if r in v.refdes]
         for r in sorted(dr._mentioned(v, text), key=lambda x: (text.find(x), natural_key(x))):
@@ -1794,15 +1843,91 @@ class _Locator:
         calc = is_calculation_finding(text) if calculation is None else calculation
         lim = is_limit_finding(text) if limit is None else limit
         tops = app_topics(text) if topics is None else topics
+        loose = is_unconnected_finding(text) if unconnected is None else unconnected
         for r in [x for x in found if v.cat(x) not in ("passive", "test_point")][:MAX_REFS_DS]:
             if self.cancelled():
                 break
-            part = self.datasheet(r, ctx, conn, calc, lim, tops)
+            part = self.datasheet(r, ctx, conn, calc, lim, tops, figure_only=loose)
             if part is not None:
                 ev.datasheets.append(part)
         if not self.cancelled():
             ev.schematic, ev.schematic_note = self.schematic_snippets(found)
         return ev
+
+
+TRANSLATE_BATCH = 30
+MAX_TRANSLATE_CALLS = 20
+SYSTEM_TRANSLATE = """You translate short English excerpts from electronic component datasheets into Turkish for a \
+board test engineer. Keep part numbers, pin names, signal names, symbols, numbers and units exactly as written \
+(e.g. VDD, RT_CLK, 4.7 µF, Figure 10). Translate faithfully; do not add or explain anything. Answer ONLY with JSON: \
+{"translations": [{"id": 1, "tr": "Türkçe metin"}]} with one entry for every given id."""
+
+
+def _translatable(s: Snippet) -> str:
+    """Çevrilecek metin: rapordaki alıntı/başlık (denklem çevrilmez)."""
+    if not s.quote or s.method == "equation":
+        return ""
+    return _short(s.quote, 400)
+
+
+def translate_quotes(snippets: list[Snippet], client, cancelled=None) -> tuple[int, list[str]]:
+    """Datasheet kesitlerinin altındaki İngilizce alıntıları modelle Türkçeye çevirir (kullanıcı isteği,
+    2026-12-16). Aynı metin bir kez çevrilir; cevap gelmezse alıntı yalnız İngilizce kalır. (çağrı, notlar)."""
+    from .llm.client import JSONParseError, parse_json_response
+    texts: dict[str, list[Snippet]] = {}
+    for s in snippets:
+        t = _translatable(s)
+        if t and re.search(r"[A-Za-z]{3,}", t):
+            texts.setdefault(t, []).append(s)
+    if client is None or not texts:
+        return 0, []
+    keys = list(texts)
+    calls, notes, done = 0, [], 0
+    for i in range(0, len(keys), TRANSLATE_BATCH):
+        if (cancelled and cancelled()) or calls >= MAX_TRANSLATE_CALLS:
+            notes.append(f"{len(keys) - i} alıntı Türkçeye çevrilmedi (durduruldu ya da çağrı sınırı).")
+            break
+        batch = keys[i:i + TRANSLATE_BATCH]
+        payload = {"excerpts": [{"id": k + 1, "en": t} for k, t in enumerate(batch)]}
+        try:
+            res = client.chat([{"role": "system", "content": SYSTEM_TRANSLATE},
+                               {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}], json_mode=True)
+            obj = parse_json_response(res.content or "")
+        except (JSONParseError, Exception) as exc:      # noqa: BLE001 - çeviri raporu durdurmasın
+            calls += 1
+            notes.append(f"Alıntı çevirisi alınamadı: {type(exc).__name__}: {exc}")
+            continue
+        calls += 1
+        items = obj.get("translations") if isinstance(obj, dict) else obj
+        for it in items if isinstance(items, list) else []:
+            if not isinstance(it, dict):
+                continue
+            try:
+                k = int(it.get("id")) - 1
+            except (TypeError, ValueError):
+                continue
+            tr = str(it.get("tr") or "").strip()
+            if 0 <= k < len(batch) and tr:
+                for s in texts[batch[k]]:
+                    s.quote_tr = tr
+                done += 1
+    if done:
+        notes.append(f"Datasheet alıntılarının Türkçesi modelle çevrildi ({done} alıntı, {calls} çağrı); "
+                     "raporda yalnız Türkçesi yazılır; özgün metin vurgulu kesitte görülür.")
+    return calls, notes
+
+
+def _anchor(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_]", "_", str(text or "")) or "x"
+
+
+def _all_snippets(items: list) -> list[Snippet]:
+    out = []
+    for it in items:
+        for _text, ev in it.findings:
+            for d in (ev.datasheets if ev is not None else []):
+                out += d.snippets + d.figures + d.tables + d.limits + d.app_notes
+    return out
 
 
 _STATUS_ORDER = {dr.BAD: 0, dr.PARTIAL: 1, dr.UNKNOWN: 2, dr.PENDING: 3, dr.OK: 4}
@@ -1888,7 +2013,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
     q_items: list[ReportItem] = []
     try:
         for a in qs:
-            item = ReportItem("question", f"{a.qid}. {a.question}", dr.STATUS_LABELS.get(a.status, a.status), a.status)
+            item = ReportItem("question", f"{a.qid}. {a.question}", dr.STATUS_LABELS.get(a.status, a.status), a.status,
+                              group=dr.answer_class(a), anchor=f"q_{_anchor(a.qid)}", short=a.question)
             item.lines.append(("Kritiklik", a.criticality or "-"))
             if a.summary:
                 item.lines.append(("Cevap ve gerekçe", a.summary))
@@ -1907,7 +2033,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
         i_items: list[ReportItem] = []
         for i in issues:
             item = ReportItem("issue", f"{i.iid}. {i.text}", dr.SEVERITY_LABELS.get(i.severity, i.severity or "-"),
-                              i.severity or "", group=issue_group_title(i.kind))
+                              i.severity or "", group=issue_group_title(i.kind),
+                              anchor=f"i{len(i_items)}_{_anchor(i.iid)}", short=i.text)
             item.lines.append(("Tür", i.kind + (f" · blok {i.block_id}" if i.block_id else "")
                                + (" · kaynak: model" if i.source == "model" else " · kaynak: analiz dosyası")))
             for label, text in (("Datasheet diyor", i.datasheet_claim), ("Netlist'te", i.netlist_evidence),
@@ -1920,7 +2047,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
                 ev = loc.evidence(ctx + " " + (i.netlist_evidence or ""), list(i.refs), i.reasoning or "",
                                   is_connection_finding(f"{i.kind} {ctx}"),
                                   is_calculation_finding(f"{i.kind} {ctx} {i.netlist_evidence or ''}"),
-                                  is_limit_finding(f"{i.kind} {ctx}"), app_topics(f"{i.kind} {ctx}"))
+                                  is_limit_finding(f"{i.kind} {ctx}"), app_topics(f"{i.kind} {ctx}"),
+                                  is_unconnected_finding(f"{i.kind} {i.text}"))
                 step(f"{i.iid}")
             item.findings.append(("", ev))
             i_items.append(item)
@@ -1934,6 +2062,9 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
     notes = list(loc.notes)
     if cancelled():
         notes.append("Rapor durduruldu: kalan bulguların kanıtları eklenmedi.")
+    else:
+        _calls, tr_notes = translate_quotes(_all_snippets(q_items + i_items), client, cancelled)
+        notes += tr_notes
     if loc.model_calls:
         notes.append(f"Datasheet'te yer bulmak için {loc.model_calls} model çağrısı yapıldı; modelin seçtiği "
                      "alıntı yalnız PDF'te birebir geçiyorsa kullanıldı.")
@@ -1973,10 +2104,12 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
         cap = f"{label}: {esc(s.file)}, sayfa {s.page}{other} · {how}"
         if s.width_pt:
             width = min(width, max(260, int(s.width_pt * 1.9)))
-        if s.quote and s.method in ("figure", "table", "section", "limit"):
-            cap += f"<br><b>{esc(_short(s.quote, 160))}</b>"
-        elif s.quote and label.startswith("Datasheet"):
-            cap += f"<br><i>“{esc(_short(s.quote, 200))}”</i>"
+        # Çeviri varsa yalnız Türkçesi (kullanıcı isteği, 2026-12-16: "İngilizce kısmı hiç olmasın"); yoksa İngilizcesi.
+        quote = s.quote_tr if s.quote_tr and label.startswith("Datasheet") else s.quote
+        if quote and s.method in ("figure", "table", "section", "limit"):
+            cap += f"<br><b>{esc(_short(quote, 200))}</b>"
+        elif quote and label.startswith("Datasheet"):
+            cap += f"<br><i>“{esc(_short(quote, 400 if s.quote_tr else 200))}”</i>"
         # başlık görüntünün altında: görüntü sonraki sayfaya geçerse başlık da onunla gider
         return f"<p style='margin-bottom:0'>{img(s.png, width)}</p><p style='font-size:8pt;color:#333;margin-top:2px'>{cap}</p>"
 
@@ -2017,9 +2150,15 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
             out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(ev.schematic_note)}</p>")
         return "".join(out)
 
+    back = "<p style='font-size:7pt;text-align:right;margin-top:0'><a href='#toc'>↑ İçindekiler</a></p>"
+
+    def first_line(text: str, n: int = 110) -> str:
+        return _short(" ".join(str(text or "").split()), n)
+
     def item_html(it: ReportItem) -> str:
         color = _STATUS_COLOR.get(it.status_key, "#333")
-        out = [f"<h3>{esc(it.title)}</h3>", f"<p>Sonuç: <b style='color:{color}'>{esc(it.status)}</b></p>"]
+        out = [f"<h4><a name='{it.anchor}'></a>{esc(it.title)}</h4>",
+               f"<p>Sonuç: <b style='color:{color}'>{esc(it.status)}</b></p>"]
         for label, text in it.lines:
             out.append(f"<p><i>{esc(label)}:</i> {esc(text)}</p>")
         for k, (text, ev) in enumerate(it.findings, 1):
@@ -2028,14 +2167,52 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
             if ev is not None:
                 out.append("<table width='100%' cellpadding='6' style='background:#f6f6f6'><tr><td>"
                            + evidence_html(ev) + "</td></tr></table>")
-        out.append("<hr>")
+        out.append(back + "<hr>")
         return "".join(out)
 
-    parts.append(f"<h2>{REPORT_CLASSES_TEXT} sorular ({len(data.questions)})</h2>")
-    parts += [item_html(it) for it in data.questions] or [f"<p>{REPORT_CLASSES_TEXT} kritiklikli soru yok.</p>"]
+    def grouped(items: list[ReportItem]) -> list[tuple[str, list[ReportItem]]]:
+        out: list[tuple[str, list[ReportItem]]] = []
+        for it in items:
+            if not out or out[-1][0] != it.group:
+                out.append((it.group, []))
+            out[-1][1].append(it)
+        return out
+
+    q_groups, i_groups = grouped(data.questions), grouped(data.issues)
+
+    # İçindekiler (kullanıcı isteği, 2026-12-16): grup başlıkları ve altında tek satırlık, tıklanınca giden maddeler.
+    toc = ["<h2><a name='toc'></a>İçindekiler</h2>",
+           f"<p><b><a href='#sec_q'>{REPORT_CLASSES_TEXT} sorular ({len(data.questions)})</a></b></p>"]
+    for k, (title, items) in enumerate(q_groups):
+        toc.append(f"<p style='margin-left:12px;margin-bottom:0'><b><a href='#gq{k}'>{esc(title)} ({len(items)})</a></b></p>")
+        for it in items:
+            color = _STATUS_COLOR.get(it.status_key, "#333")
+            qid = it.title.split(".")[0]
+            toc.append(f"<p style='margin-left:26px;margin-top:0;margin-bottom:0;font-size:8pt'>"
+                       f"<a href='#{it.anchor}'>{esc(qid)}</a> · <span style='color:{color}'>{esc(it.status)}</span>"
+                       f" · {esc(first_line(it.short))}</p>")
+    toc.append(f"<p><b><a href='#sec_i'>Sorular dışı uyumsuzluklar ({len(data.issues)})</a></b></p>")
+    for k, (title, items) in enumerate(i_groups):
+        toc.append(f"<p style='margin-left:12px;margin-bottom:0'><b><a href='#gi{k}'>{esc(title)} ({len(items)})</a></b></p>")
+        for it in items:
+            color = _STATUS_COLOR.get(it.status_key, "#333")
+            iid = it.title.split(".")[0]
+            toc.append(f"<p style='margin-left:26px;margin-top:0;margin-bottom:0;font-size:8pt'>"
+                       f"<a href='#{it.anchor}'>{esc(iid)}</a> · <span style='color:{color}'>{esc(it.status)}</span>"
+                       f" · {esc(first_line(it.short))}</p>")
+    if data.notes:
+        toc.append("<p><b><a href='#sec_n'>Notlar</a></b></p>")
+    parts += toc + ["<hr>"]
+
+    parts.append(f"<h2><a name='sec_q'></a>{REPORT_CLASSES_TEXT} sorular ({len(data.questions)})</h2>")
+    if not data.questions:
+        parts.append(f"<p>{REPORT_CLASSES_TEXT} kritiklikli soru yok.</p>")
+    for k, (title, items) in enumerate(q_groups):
+        parts.append(f"<h3><a name='gq{k}'></a>{esc(title)} ({len(items)})</h3>")
+        parts += [item_html(it) for it in items]
     def issue_html(it: ReportItem) -> str:
         color = _STATUS_COLOR.get(it.status_key, "#333")
-        out = [f"<p style='margin-left:10px'>• <b>{esc(it.title)}</b> &nbsp;<i>Önem:</i> "
+        out = [f"<p style='margin-left:10px'><a name='{it.anchor}'></a>• <b>{esc(it.title)}</b> &nbsp;<i>Önem:</i> "
                f"<b style='color:{color}'>{esc(it.status)}</b></p>"]
         for label, text in it.lines:
             out.append(f"<p style='margin-left:24px'><i>{esc(label)}:</i> {esc(text)}</p>")
@@ -2043,25 +2220,22 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
             if ev is not None:
                 out.append("<table width='100%' cellpadding='6' style='background:#f6f6f6'><tr><td>"
                            + evidence_html(ev) + "</td></tr></table>")
+        out.append(back)
         return "".join(out)
 
-    groups: list[tuple[str, list[ReportItem]]] = []
-    for it in data.issues:
-        if not groups or groups[-1][0] != it.group:
-            groups.append((it.group, []))
-        groups[-1][1].append(it)
-    parts.append(f"<h2>Sorular dışı uyumsuzluklar ({len(data.issues)}, {len(groups)} grup)</h2>")
+    groups = i_groups
+    parts.append(f"<h2><a name='sec_i'></a>Sorular dışı uyumsuzluklar ({len(data.issues)}, {len(groups)} grup)</h2>")
     if data.issues:
         parts.append("<p>Türlerine göre gruplu; grup içinde önce önemi yüksek olanlar. Her maddenin altında netlist, "
                      "datasheet ve şematik kanıtı vardır.</p>")
     else:
         parts.append("<p>Sorular dışı uyumsuzluk yok.</p>")
-    for title, items in groups:
-        parts.append(f"<h3>{esc(title)} ({len(items)})</h3>")
+    for k, (title, items) in enumerate(groups):
+        parts.append(f"<h3><a name='gi{k}'></a>{esc(title)} ({len(items)})</h3>")
         parts += [issue_html(it) for it in items]
         parts.append("<hr>")
     if data.notes:
-        parts.append("<h2>Notlar</h2><ul>" + "".join(f"<li>{esc(n)}</li>" for n in data.notes) + "</ul>")
+        parts.append("<h2><a name='sec_n'></a>Notlar</h2><ul>" + "".join(f"<li>{esc(n)}</li>" for n in data.notes) + "</ul>")
     return "<html><body style='font-family:sans-serif;font-size:9pt'>" + "".join(parts) + "</body></html>"
 
 

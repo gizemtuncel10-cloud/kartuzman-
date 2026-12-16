@@ -426,6 +426,84 @@ def test_issues_grouped_by_kind_in_report():
     data = pr.build_report(res, board_doc())
     assert [it.group for it in data.issues][:2] == ["Pin sayısı uyumsuzlukları"] * 2
     page = pr.report_html(data, {})
-    assert "Sorular dışı uyumsuzluklar (6, 4 grup)" in page and "<h3>Pin sayısı uyumsuzlukları (2)</h3>" in page
-    assert page.index("Pin sayısı uyumsuzlukları") < page.index("M002") < page.index("D001") \
-        < page.index("Boşta kalan pinler (2)")
+    assert "Sorular dışı uyumsuzluklar (6, 4 grup)" in page and "</a>Pin sayısı uyumsuzlukları (2)</h3>" in page
+    body = page[page.index("name='sec_i'"):]
+    assert body.index("Pin sayısı uyumsuzlukları") < body.index("M002") < body.index("D001") \
+        < body.index("Boşta kalan pinler (2)")
+    # İçindekiler (kullanıcı isteği, 2026-12-16): grup başlığı, altında tek satırlık bağlantılı maddeler
+    toc = page[page.index("name='toc'"):page.index("name='sec_q'")]
+    assert "href='#gi0'>Pin sayısı uyumsuzlukları (2)" in toc and toc.index("M002") < toc.index("D001")
+    assert f"href='#{data.issues[0].anchor}'>M002</a>" in toc and f"name='{data.issues[0].anchor}'" in body
+
+
+def test_unconnected_pin_finding_shows_named_pins_and_only_figure(pdfs):
+    """Kullanıcı bildirimi (2026-12-16): pinler adıyla yazılınca (RT_CLK, COMP…) netlist parçalar arası ortak
+    net'leri, datasheet ilgisiz metinleri gösteriyordu; boşta pin bulgusunda yalnız bağlantı şeması gösterilir."""
+    ds, _sch = pdfs
+    view = dr.BoardView(board_doc(), None, None)
+    assert pr.named_pins(view, "U1", "U1 OUT ve VDD pinleri; out en iyi") == ["3", "1"]   # büyük/küçük harf, tam sözcük
+    assert pr.is_unconnected_finding("U1 OUT pini boşta, tek pinli net")
+    assert pr.is_unconnected_finding("floating_pin U1.3") and not pr.is_unconnected_finding("R7 değeri yanlış")
+    data = pr.build_report(dr.ReviewResult([], "deneme", "test.json", "m", issues=[
+        dr.Issue("M001", "floating_pin", "U1 OUT pini boşta bırakılmış", ["U1"], severity="low")]),
+        board_doc(), datasheet_pdf_dir=ds)
+    ev = data.issues[0].findings[0][1]
+    assert any(line.startswith("U1.3 (OUT)") or line.strip().startswith("U1.3 (OUT)") for line in ev.netlist)
+    part = ev.datasheets[0]
+    assert not part.json_lines and not part.snippets and not part.equations and not part.limits
+    assert part.figure_note                                         # şema bulunamazsa nedeni yazılır
+    q = pr._Locator(view, pr.PdfFolder(ds), None).evidence("U1 OUT çıkışında R7 100k çekme direnci büyük", ["U1", "R7"])
+    assert q.datasheets[0].snippets                                 # bağlantılı bulgu: eski davranış (metin kesiti)
+
+
+def test_datasheet_quotes_translated_to_turkish(pdfs):
+    """Kullanıcı isteği (2026-12-16): kesitin altındaki İngilizce alıntının Türkçesi de yazılsın (model çevirisi)."""
+    ds, _sch = pdfs
+
+    class Translator:
+        def __init__(self):
+            self.calls = []
+
+        def chat(self, messages, json_mode=True, max_tokens=None):
+            task = json.loads(messages[1]["content"])
+            if "excerpts" not in task:                  # yer bulma istekleri: alıntı yok
+                return FakeRes('{"quote": "", "page": 1}')
+            self.calls.append(task)
+            return FakeRes(json.dumps({"translations": [{"id": x["id"], "tr": "TR: " + x["en"][:20]}
+                                                        for x in task["excerpts"]]}))
+
+    class FakeRes:
+        def __init__(self, content):
+            self.content, self.reasoning, self.finish_reason = content, "", "stop"
+
+    tr = Translator()
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=tr)
+    snip = data.questions[0].findings[0][1].datasheets[0].snippets[0]
+    assert tr.calls and snip.quote_tr.startswith("TR: The output is open")
+    page = pr.report_html(data, {})
+    assert "TR: The output is open" in page and any("Türkçesi modelle" in n for n in data.notes)
+    assert "“The output is open drain" not in page                         # kesit alıntısının İngilizcesi yazılmaz
+    data2 = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds)       # model yok: İngilizcesi kalır
+    assert "“The output is open drain" in pr.report_html(data2, {})
+
+
+def test_report_toc_links_work_in_pdf(pdfs, tmp_path):
+    """İçindekiler bağlantıları PDF'te sayfaya gider (Qt iç bağlantı)."""
+    import ctypes
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+    ds, sch = pdfs
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
+    page = pr.report_html(data, {})
+    toc = page[page.index("name='toc'"):page.index("name='sec_q'")]
+    assert "href='#gq0'>Hata/Yüksek (2)" in toc and "href='#q_Q01'>Q01</a>" in toc
+    out = pr.write_report(data, tmp_path / pr.PDF_NAME)
+    pdf = pdfium.PdfDocument(str(out))
+    dests = []
+    first = pdf[0]                                              # sayfa nesnesi tutulmalı (yoksa bellekten silinir)
+    start, link = ctypes.c_int(0), raw.FPDF_LINK()
+    while raw.FPDFLink_Enumerate(first.raw, ctypes.byref(start), ctypes.byref(link)):
+        dest = raw.FPDFLink_GetDest(pdf.raw, link)
+        if dest:
+            dests.append(raw.FPDFDest_GetDestPageIndex(pdf.raw, dest))
+    assert len(dests) >= 5 and max(dests) >= 1                  # içindekiler satırları ileri sayfalara gider
