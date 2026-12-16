@@ -159,6 +159,9 @@ class Finding:
     refs: list[str] = field(default_factory=list)
     block_id: str | None = None
     source: str = "code"     # code | model
+    # Kartın işlevini etkiler mi (kullanıcı isteği, 2026-12-16; model karar verir, None: belirtilmedi)
+    affects_function: bool | None = None
+    impact: str = ""
 
 
 @dataclass
@@ -200,6 +203,8 @@ class Issue:
     reasoning: str = ""
     severity: str | None = None       # low | medium | high
     source: str = "model"
+    affects_function: bool | None = None   # kartın işlevini etkiler mi (model kararı; None: belirtilmedi)
+    impact: str = ""                       # etkilenen işlev ve nasıl
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -247,11 +252,30 @@ class ReviewResult:
                 groups.setdefault(label, []).append(a)
         return [(label, items) for label, items in groups.items() if items]
 
+    def functional_impacts(self) -> list[dict]:
+        """Modelin kartın işlevini etkiler dediği bulgular (kullanıcı isteği, 2026-12-16): uygun değil / kısmen
+        sorulardaki bulgular ve sorular dışı uyumsuzluklar."""
+        out = []
+        for a in self.answers:
+            if a.status not in (BAD, PARTIAL):
+                continue
+            for k, f in enumerate(a.findings, 1):
+                if f.affects_function:
+                    out.append({"id": a.qid, "finding": k, "kind": "question", "block_id": f.block_id,
+                                "impact": f.impact, "text": f.text, "refs": list(f.refs), "status": a.status,
+                                "criticality": a.criticality})
+        for i in self.issues:
+            if i.affects_function:
+                out.append({"id": i.iid, "finding": None, "kind": "issue", "block_id": i.block_id, "impact": i.impact,
+                            "text": i.text, "refs": list(i.refs), "severity": i.severity})
+        return out
+
     def to_dict(self) -> dict:
         return {"board": self.board_name, "source": self.source, "model": self.model, "model_calls": self.calls,
                 "counts": self.counts(), "notes": self.notes,
                 "classified": {label: [a.qid for a in items] for label, items in self.classified()}, "answers": [a.to_dict() for a in self.answers],
-                "other_issues": [i.to_dict() for i in self.issues]}
+                "other_issues": [i.to_dict() for i in self.issues],
+                "functional_impacts": self.functional_impacts()}
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -2212,6 +2236,18 @@ def _shrink(item: dict, budget_tokens: int, chars_per_token: float) -> dict:
     return out
 
 
+def _impact(it: dict) -> tuple[bool | None, str]:
+    """``affects_function`` (true/false, "evet"/"hayır") ve ``impact`` metni; belirtilmemişse None."""
+    v = it.get("affects_function")
+    if isinstance(v, str):
+        v = {"true": True, "evet": True, "yes": True, "false": False, "hayir": False, "no": False}.get(
+            fold(v).strip())
+    if not isinstance(v, bool):
+        v = None
+    text = str(it.get("impact") or "").strip()
+    return v, (text if v else "")
+
+
 def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, dict], list[str]]:
     errors = []
     if isinstance(obj, dict) and "answers" not in obj and len(obj) == 1 and isinstance(next(iter(obj.values())), (dict, list)):
@@ -2248,7 +2284,8 @@ def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, di
             bad = [r for r in refs if r not in good]
             if bad:
                 text += f" [kod: kartta olmayan refdes atıldı: {', '.join(bad)}]"
-            findings.append({"text": text, "refs": good})
+            aff, impact = _impact(fd)
+            findings.append({"text": text, "refs": good, "affects_function": aff, "impact": impact})
         got[qid] = {"status": status, "reasoning": str(it.get("reasoning") or "").strip(), "findings": findings}
     missing = sorted(asked - set(got))
     if missing:
@@ -2326,7 +2363,9 @@ def _parse_issues(obj, refdes: set[str]) -> list[dict]:
             text += f" [kod: kartta olmayan refdes atıldı: {', '.join(bad)}]"
         sev = fold(str(it.get("severity") or "")).strip()
         sev = {"yuksek": "high", "orta": "medium", "dusuk": "low"}.get(sev, sev)
+        aff, impact = _impact(it)
         out.append({"kind": str(it.get("kind") or "").strip() or "diğer", "text": text, "refs": good,
+                    "affects_function": aff, "impact": impact,
                     "datasheet_claim": str(it.get("datasheet_claim") or "").strip(),
                     "netlist_evidence": str(it.get("netlist_evidence") or "").strip(),
                     "reasoning": str(it.get("reasoning") or "").strip() if it.get("text") else "",
@@ -2388,7 +2427,8 @@ def run_model_checks(view: BoardView, answers: list[Answer], client, settings, b
                 a.model_notes.append(prefix + ans["reasoning"])
             for fd in ans["findings"]:
                 block = None if group == CARD else group
-                a.findings.append(Finding(fd["text"], fd["refs"], block, "model"))
+                a.findings.append(Finding(fd["text"], fd["refs"], block, "model", fd.get("affects_function"),
+                                          fd.get("impact", "")))
     return calls, notes
 
 
@@ -2582,11 +2622,13 @@ OTHER_ISSUES_TEMPLATE = [{"kind": "pin_function_mismatch | pin_count_mismatch | 
                                   "nc_pin_connected | missing_connection | wrong_value | diğer",
                           "text": "Türkçe kısa tanım", "refs": ["U3.6"], "datasheet_claim": "datasheet ne diyor",
                           "netlist_evidence": "kartta ne var", "reasoning": "Ayrıntılı Türkçe gerekçe, risk ve öneri",
-                          "severity": "low | medium | high"}]
+                          "severity": "low | medium | high",
+                          "affects_function": True, "impact": "Türkçe: kartın hangi işlevi nasıl etkilenir"}]
 
 RESPONSE_TEMPLATE_ALL = {"answers": [{"id": "Q33", "status": "uygun | uygun_degil | kismen | degerlendirilemedi | uygulanmaz",
                                       "reasoning": "Ayrıntılı Türkçe gerekçe: kontrol edilen parça/pin/net/değer, datasheet'in istediği, kartta olan, sonuç, risk ve öneri",
-                                      "findings": [{"text": "Türkçe bulgu", "refs": ["U3.3"]}]}]}
+                                      "findings": [{"text": "Türkçe bulgu", "refs": ["U3.3"], "affects_function": True,
+                                                    "impact": "Türkçe: kartın hangi işlevi nasıl etkilenir"}]}]}
 
 
 MAX_TRACE_STEPS, MAX_TRACE_PATHS = 4, 4
@@ -2931,6 +2973,18 @@ values in Turkish; JSON keys in English. Answer ONLY with the JSON object of the
 
 RESPONSE_TEMPLATE_BOARD = dict(RESPONSE_TEMPLATE_ALL, need_datasheets=["U23"])
 
+# Kartın işlevini etkileyen bulgular (kullanıcı isteği, 2026-12-16): model her bulgu ve uyumsuzluk için karar verir.
+IMPACT_RULE = ("For EVERY finding and every other_issue also give \"affects_function\": true when the problem can stop "
+               "or degrade a function of the board in operation (a block does not work, a rail does not come up or is "
+               "out of range, communication or a measurement fails, a part may be damaged, the board resets or "
+               "behaves unpredictably), false when it does not (documentation, naming, test access, a recommendation "
+               "or a margin that is still within the limits); and \"impact\": when true, one Turkish sentence naming "
+               "the affected board function and how it is affected (e.g. \"RS-485 haberleşmesi çalışmaz: U12 alıcısı "
+               "beslenmiyor\"), empty when false. Decide only from the given data with a concrete mechanism; do not "
+               "mark true by default.")
+for _name in ("SYSTEM_REVIEW_ALL", "SYSTEM_REVIEW_ISSUES", "SYSTEM_REVIEW_BOARD"):
+    globals()[_name] = globals()[_name].replace("All text values in Turkish", IMPACT_RULE + " All text values in Turkish", 1)
+
 
 def board_netlist(view: BoardView, rail_pins: bool = True) -> dict:
     """Kartın sıkıştırılmış tamamı: parça → "tür değer|MPN [Bxx] [DNP]", net → pinler, raylar."""
@@ -3264,7 +3318,8 @@ def run_board_stage(view: BoardView, answers: list[Answer], by_q: dict, question
             if x["reasoning"]:
                 a.model_notes.append(f"{prefix} [{STATUS_LABELS.get(x['status'], x['status'])}] {x['reasoning']}")
             for fd in x["findings"]:
-                a.findings.append(Finding(fd["text"], fd["refs"], None, "model"))
+                a.findings.append(Finding(fd["text"], fd["refs"], None, "model", fd.get("affects_function"),
+                                          fd.get("impact", "")))
         a.model_notes += stage1_notes + stage1_findings
         if (a.status if new != NA else NA) != old:
             changes.append(f"{a.qid}: {STATUS_LABELS.get(old, 'cevapsız')} → "
@@ -3358,7 +3413,8 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
             seen_issues.add(key)
             result.issues.append(Issue(f"M{len(result.issues) + 1:03d}", it["kind"], it["text"], it["refs"],
                                        None if group == CARD else group, it["datasheet_claim"], it["netlist_evidence"],
-                                       it["reasoning"], it["severity"], "model"))
+                                       it["reasoning"], it["severity"], "model", it.get("affects_function"),
+                                       it.get("impact", "")))
     for a in answers:
         parts = by_q.get(a.qid) or []
         if not parts:
@@ -3375,12 +3431,16 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
             if ans["reasoning"]:
                 a.model_notes.append(prefix + f"[{STATUS_LABELS.get(ans['status'], ans['status'])}] " + ans["reasoning"])
             for fd in ans["findings"]:
-                a.findings.append(Finding(fd["text"], fd["refs"], None if group == CARD else group, "model"))
+                a.findings.append(Finding(fd["text"], fd["refs"], None if group == CARD else group, "model",
+                                          fd.get("affects_function"), fd.get("impact", "")))
     if whole_board and not (cancelled and cancelled()):
         stage_report = lambda d, total, msg: report(done + d, done + total, msg)    # noqa: E731
         run_board_stage(view, answers, by_q, questions, client, settings, board, budget_tokens, chars_per_token,
                         max_rounds, max_output_tokens, _review_rules(settings), _review_rails(view), result,
                         stage_report, cancelled)
+    if not (cancelled and cancelled()):
+        report(1, 1, "Uyumsuzlukların işlev etkisi")
+        assess_impacts(result, client, max_rounds, cancelled)
     report(1, 1, "Tamamlandı")
     mark_unanswered(answers, "Model cevabı alınamadı.")
     return result
@@ -3436,9 +3496,80 @@ def run_issues_review(doc: dict, settings, board=None, client=None, budget_token
             seen.add(key)
             result.issues.append(Issue(f"M{sum(i.source == 'model' for i in result.issues) + 1:03d}", it["kind"],
                                        it["text"], it["refs"], group, it["datasheet_claim"], it["netlist_evidence"],
-                                       it["reasoning"], it["severity"], "model"))
+                                       it["reasoning"], it["severity"], "model", it.get("affects_function"),
+                                       it.get("impact", "")))
+    if not (cancelled and cancelled()):
+        report(1, 1, "Uyumsuzlukların işlev etkisi")
+        assess_impacts(result, client, max_rounds, cancelled)
     report(1, 1, "Tamamlandı")
     return result
+
+
+SYSTEM_IMPACT = """You are an experienced electrical/electronic board DESIGN REVIEW and TEST DESIGN engineer. You get \
+a list of datasheet-vs-netlist discrepancies of ONE board (id, kind, text, refs, what the datasheet says, what the \
+netlist shows, the analysis model's decision and reasoning). For each one decide whether it affects a function of the \
+board in operation. """ + IMPACT_RULE + """ Answer for every id. All text values in Turkish; JSON keys in English. \
+Answer ONLY with the JSON object of the response template."""
+
+IMPACT_BATCH = 20
+
+
+def assess_impacts(result: ReviewResult, client, max_rounds: int = 3, cancelled=None) -> int:
+    """Kararı olmayan uyumsuzluklar (analiz dosyasının D… kayıtları; modelin belirtmediği M…) için "kartın işlevini
+    etkiler mi" kararı (kullanıcı isteği, 2026-12-16). Model çağrısı sayısını döndürür."""
+    from .llm.client import JSONParseError, parse_json_response
+    from .llm.prompts import correction_message
+    todo = [i for i in result.issues if i.affects_function is None]
+    calls = 0
+    for k in range(0, len(todo), IMPACT_BATCH):
+        if cancelled and cancelled():
+            result.notes.append("Kullanıcı durdurdu; kalan uyumsuzlukların işlev etkisi değerlendirilmedi.")
+            break
+        batch = {i.iid: i for i in todo[k:k + IMPACT_BATCH]}
+        payload = {"task": "Her uyumsuzluk için kartın işlevini etkiler mi?",
+                   "issues": [{"id": i.iid, "kind": i.kind, "text": i.text, "refs": i.refs[:12],
+                                      "block": i.block_id, "datasheet_claim": i.datasheet_claim,
+                                      "netlist_evidence": i.netlist_evidence, "reasoning": i.reasoning,
+                                      "severity": i.severity} for i in batch.values()],
+                   "response_template": {"impacts": [{"id": "D012", "affects_function": True,
+                                                      "impact": "Türkçe: kartın hangi işlevi nasıl etkilenir"}]}}
+        convo = [{"role": "system", "content": SYSTEM_IMPACT},
+                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+        left = set(batch)
+        for _ in range(max(1, max_rounds)):
+            try:
+                res = client.chat(convo, json_mode=True)
+            except Exception as exc:          # noqa: BLE001 - etki değerlendirmesi raporu durdurmasın
+                result.notes.append(f"İşlev etkisi değerlendirilemedi: {type(exc).__name__}: {exc}")
+                break
+            calls += 1
+            text = res.content or ""
+            try:
+                obj = parse_json_response(text)
+            except JSONParseError as exc:
+                convo += [{"role": "assistant", "content": text}, correction_message([f"invalid JSON: {exc}"])]
+                continue
+            items = obj.get("impacts") if isinstance(obj, dict) else obj
+            for it in items if isinstance(items, list) else []:
+                if not isinstance(it, dict):
+                    continue
+                iid = str(it.get("id") or "").strip()
+                aff, impact = _impact(it)
+                if iid in left and aff is not None:
+                    batch[iid].affects_function, batch[iid].impact = aff, impact
+                    left.discard(iid)
+            if not left:
+                break
+            convo += [{"role": "assistant", "content": text},
+                      correction_message([f"affects_function missing or invalid for: {', '.join(sorted(left))}"])]
+        if left:
+            result.notes.append(f"İşlev etkisi alınamayan uyumsuzluklar: {', '.join(sorted(left))}.")
+    if calls:
+        result.calls += calls
+        n = sum(1 for i in result.issues if i.affects_function)
+        result.notes.append(f"Uyumsuzlukların işlev etkisi modelle değerlendirildi ({calls} çağrı): {n} uyumsuzluk "
+                            "kartın işlevini etkiliyor.")
+    return calls
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -3449,8 +3580,13 @@ COLUMNS = [("qid", "No"), ("group", "Grup"), ("question", "Soru"), ("criticality
            ("finding_class", "Bulgu sınıfı"),
            ("status", "Sonuç"),
            ("source", "Kaynak"), ("summary", "Özet"), ("findings", "Bulgular"), ("refs", "İlgili parçalar"),
+           ("impact", "Kartın işlevini etkiler"),
            ("model_notes", "Model gerekçesi"), ("how_to_check", "Nasıl doğrulanır")]
-WIDTHS = [6, 18, 60, 14, 7, 14, 16, 12, 50, 80, 30, 60, 60]
+WIDTHS = [6, 18, 60, 14, 7, 14, 16, 12, 50, 80, 30, 50, 60, 60]
+
+
+def impact_label(aff: bool | None, impact: str = "") -> str:
+    return {True: "Evet" + (f": {impact}" if impact else ""), False: "Hayır", None: ""}[aff]
 
 
 def rows(result: ReviewResult) -> list[dict]:
@@ -3468,14 +3604,17 @@ def rows(result: ReviewResult) -> list[dict]:
                     "summary": a.summary,
                     "findings": "\n".join(("[model] " if f.source == "model" else "") + (f"{f.block_id}: " if f.block_id else "") + f.text
                                           for f in a.findings),
-                    "refs": ", ".join(refs[:40]), "model_notes": "\n".join(a.model_notes)})
+                    "refs": ", ".join(refs[:40]), "model_notes": "\n".join(a.model_notes),
+                    "impact": "\n".join(f"Bulgu {k}: {impact_label(f.affects_function, f.impact)}"
+                                        for k, f in enumerate(a.findings, 1) if f.affects_function is not None)})
     for i in result.issues:
         out.append({"qid": i.iid, "group": ISSUE_GROUP, "question": i.kind,
                     "status": f"Önem: {SEVERITY_LABELS.get(i.severity, i.severity)}",
                     "source": "Model" if i.source == "model" else "Analiz", "summary": i.text,
                     "findings": "\n".join(x for x in (f"Datasheet: {i.datasheet_claim}" if i.datasheet_claim else "",
                                                       f"Netlist: {i.netlist_evidence}" if i.netlist_evidence else "") if x),
-                    "refs": ", ".join(i.refs[:40]), "model_notes": i.reasoning})
+                    "refs": ", ".join(i.refs[:40]), "model_notes": i.reasoning,
+                    "impact": impact_label(i.affects_function, i.impact)})
     return out
 
 
@@ -3490,6 +3629,15 @@ def markdown(result: ReviewResult) -> str:
         lines = lines[:4] + [f"Yalnız uyumsuzluk kontrolü: soru sorulmadı, {len(result.issues)} uyumsuzluk."]
     if result.notes:
         lines += ["", "## Notlar", ""] + [f"- {n}" for n in result.notes]
+    impacts = result.functional_impacts()
+    if impacts:
+        lines += ["", "## Kartın işlevini etkileyen bulgular", "",
+                  "Modelin kartın çalışmasını etkiler dediği bulgular (uygun değil / kısmen sorular ve sorular dışı "
+                  "uyumsuzluklar).", ""]
+        for x in impacts:
+            where = f" ({x['block_id']})" if x.get("block_id") else ""
+            num = f" bulgu {x['finding']}" if x.get("finding") else ""
+            lines.append(f"- **{x['id']}{num}**{where}: {x['impact'] or '-'} — {x['text']}")
     classes = result.classified()
     if classes:
         lines += ["", "## Kritikliğe göre uygunsuzluklar", "",
@@ -3517,16 +3665,18 @@ def markdown(result: ReviewResult) -> str:
             for f in a.findings:
                 tag = "[model] " if f.source == "model" else ""
                 where = f"{f.block_id}: " if f.block_id else ""
-                lines.append(f"- {tag}{where}{f.text}")
+                imp = f" *(İşlevi etkiler: {impact_label(f.affects_function, f.impact)})*" if f.affects_function else ""
+                lines.append(f"- {tag}{where}{f.text}{imp}")
     if result.issues:
         lines += ["", "## Sorular dışındaki uyumsuzluklar", "",
-                  "| No | Kaynak | Blok | Tür | Önem | Tanım | Datasheet | Netlist | Gerekçe | Parçalar |",
-                  "|---|---|---|---|---|---|---|---|---|---|"]
+                  "| No | Kaynak | Blok | Tür | Önem | İşlevi etkiler | Tanım | Datasheet | Netlist | Gerekçe | Parçalar |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
         cell = lambda x: str(x or "").replace("|", "/").replace("\n", " ")     # noqa: E731
         for i in result.issues:
             lines.append("| " + " | ".join(cell(x) for x in (
                 i.iid, "Model" if i.source == "model" else "Analiz", i.block_id, i.kind,
-                SEVERITY_LABELS.get(i.severity, i.severity), i.text, i.datasheet_claim, i.netlist_evidence, i.reasoning,
+                SEVERITY_LABELS.get(i.severity, i.severity), impact_label(i.affects_function, i.impact), i.text,
+                i.datasheet_claim, i.netlist_evidence, i.reasoning,
                 ", ".join(i.refs[:12]))) + " |")
     return "\n".join(lines) + "\n"
 

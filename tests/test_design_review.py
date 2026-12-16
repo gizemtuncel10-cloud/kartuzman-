@@ -276,6 +276,12 @@ class AllReviewer:
 
     def chat(self, messages, json_mode=True, max_tokens=None):
         task = json.loads(messages[1]["content"])
+        if messages[0]["content"] == dr.SYSTEM_IMPACT:   # uyumsuzlukların işlev etkisi
+            self.impact_calls = getattr(self, "impact_calls", []) + [task]
+            return FakeResult(json.dumps({"impacts": [
+                {"id": x["id"], "affects_function": x["severity"] == "high",
+                 "impact": "test: işlev etkilenir" if x["severity"] == "high" else ""} for x in task["issues"]]},
+                ensure_ascii=False))
         if "board_netlist" in task:                  # 2. aşama (kart geneli): 1. aşamanın en kötü sonucunu korur
             self.board_calls.append((messages[0]["content"], task))
             out = []
@@ -687,3 +693,42 @@ def test_issues_only_review_asks_no_questions(analysed, tmp_path):
     assert "Yalnız uyumsuzluk kontrolü" in dr.markdown(res)
     written = dr.write_outputs(res, tmp_path)
     assert all(p.exists() for p in written)
+
+
+def test_assess_impacts_and_functional_impact_list():
+    """Kartın işlevini etkileyen bulgular (kullanıcı isteği, 2026-12-16): model karar verir, eksik cevapta düzeltme."""
+    assert dr._impact({"affects_function": "Evet", "impact": "çıkış yok"}) == (True, "çıkış yok")
+    assert dr._impact({"affects_function": False, "impact": "x"}) == (False, "")
+    assert dr._impact({"impact": "x"}) == (None, "")
+    bad = dr.Answer("Q01", "G", "Soru", "model", status=dr.BAD,
+                    findings=[dr.Finding("U1 EN boşta", ["U1"], "B01", "model", affects_function=True,
+                                         impact="U1 açılmaz"), dr.Finding("küçük", ["R1"], "B01", "model")])
+    ok = dr.Answer("Q02", "G", "Soru", "model", status=dr.OK,
+                   findings=[dr.Finding("uygun", ["U1"], "B01", "model", affects_function=True, impact="-")])
+    issues = [dr.Issue("D001", "floating_pin", "U2 pin 3 boşta", ["U2"], "B02"),
+              dr.Issue("D002", "pin_count_mismatch", "U3 pin sayısı", ["U3"])]
+    res = dr.ReviewResult([bad, ok], "k", "a.json", "m", issues=issues)
+
+    class Client:
+        def __init__(self):
+            self.n = 0
+
+        def chat(self, messages, json_mode=False):
+            self.n += 1
+            assert messages[0]["content"] == dr.SYSTEM_IMPACT
+            if self.n == 1:          # D002 eksik: düzeltme turu
+                body = {"impacts": [{"id": "D001", "affects_function": True, "impact": "U2 yanlış okur"}]}
+            else:
+                body = {"impacts": [{"id": "D002", "affects_function": "hayır"}]}
+            return type("R", (), {"content": json.dumps(body, ensure_ascii=False), "finish_reason": "stop",
+                                  "reasoning": "", "usage": None})()
+
+    client = Client()
+    assert dr.assess_impacts(res, client) == 2
+    assert issues[0].affects_function is True and issues[0].impact == "U2 yanlış okur"
+    assert issues[1].affects_function is False
+    imp = res.functional_impacts()
+    assert [(x["id"], x.get("finding")) for x in imp] == [("Q01", 1), ("D001", None)]   # uygun soru girmez
+    assert "functional_impacts" in res.to_dict()
+    md = dr.markdown(res)
+    assert "## Kartın işlevini etkileyen bulgular" in md and "U2 yanlış okur" in md

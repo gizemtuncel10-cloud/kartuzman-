@@ -1333,6 +1333,7 @@ class ReportItem:
     group: str = ""               # uyumsuzlukta tür grubu, soruda kritiklik sınıfı
     anchor: str = ""              # içindekiler bağlantısının hedefi
     short: str = ""               # içindekiler satırı (tek satır açıklama)
+    impacts: dict[int, str] = field(default_factory=dict)     # bulgu sırası (0'dan) → kartın işlevine etkisi
 
 
 @dataclass
@@ -1343,6 +1344,9 @@ class ReportData:
     issues: list[ReportItem]
     notes: list[str] = field(default_factory=list)
     model_calls: int = 0
+    board_name: str = ""
+    summary: dict = field(default_factory=dict)       # bütün sonucun sayımları (özet kutuları)
+    impacts: list[dict] = field(default_factory=list)  # kartın işlevini etkileyen bulgular (blok adıyla, bağlantıyla)
 
 
 class _Locator:
@@ -2088,7 +2092,9 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
                 item.lines.append(("Model notu", n))
             if a.how_to_check:
                 item.lines.append(("Nasıl doğrulanır", a.how_to_check))
-            for f in a.findings:
+            for k, f in enumerate(a.findings):
+                if f.affects_function:
+                    item.impacts[k] = f.impact
                 where = f"{f.block_id}: " if f.block_id else ""
                 ev = None
                 if a.status != dr.OK and not cancelled():
@@ -2101,6 +2107,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
             item = ReportItem("issue", f"{i.iid}. {i.text}", dr.SEVERITY_LABELS.get(i.severity, i.severity or "-"),
                               i.severity or "", group=issue_group_title(i.kind),
                               anchor=f"i{len(i_items)}_{_anchor(i.iid)}", short=i.text)
+            if i.affects_function:
+                item.impacts[0] = i.impact
             item.lines.append(("Tür", i.kind + (f" · blok {i.block_id}" if i.block_id else "")
                                + (" · kaynak: model" if i.source == "model" else " · kaynak: analiz dosyası")))
             for label, text in (("Datasheet diyor", i.datasheet_claim), ("Netlist'te", i.netlist_evidence),
@@ -2134,26 +2142,45 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
     if loc.model_calls:
         notes.append(f"Datasheet'te yer bulmak için {loc.model_calls} model çağrısı yapıldı; modelin seçtiği "
                      "alıntı yalnız PDF'te birebir geçiyorsa kullanıldı.")
+    anchors = {it.title.split(".")[0]: it.anchor for it in q_items + i_items}
+    impacts = []
+    for x in result.functional_impacts():
+        b = view.blocks.get(x.get("block_id")) or {}
+        impacts.append(dict(x, anchor=anchors.get(x["id"], ""),
+                            block_label=(f"{x['block_id']} · {b.get('name')}" if b.get("name") else x["block_id"])
+                            if x.get("block_id") else "Kart geneli"))
+    counts = result.counts()
+    summary = {"answers": len(result.answers), "counts": counts, "issues": len(result.issues),
+               "issues_high": sum(1 for i in result.issues if i.severity == "high"), "impacts": len(impacts)}
     return ReportData(f"Tasarım kontrolü raporu: {result.board_name or 'kart'}", meta, q_items, i_items, notes,
-                      loc.model_calls)
+                      loc.model_calls, result.board_name or "kart", summary, impacts)
 
 
 # --------------------------------------------------------------------------------------------------------------
 # PDF yazma (Qt, ana iş parçacığı)
 # --------------------------------------------------------------------------------------------------------------
 
-_STATUS_COLOR = {dr.BAD: "#c0392b", dr.PARTIAL: "#d68910", dr.UNKNOWN: "#7f8c8d", dr.OK: "#1e8449",
+_STATUS_COLOR = {dr.BAD: "#c0392b", dr.PARTIAL: "#e67e22", dr.UNKNOWN: "#7f8c8d", dr.OK: "#27ae60",
                  dr.PENDING: "#2e86c1", "high": "#c0392b",
-                 "medium": "#d68910", "low": "#7f8c8d"}
+                 "medium": "#e67e22", "low": "#7f8c8d"}
+_STATUS_TINT = {dr.BAD: "#fdedec", dr.PARTIAL: "#fef5e7", dr.UNKNOWN: "#f2f3f4", dr.OK: "#eafaf1",
+                "high": "#fdedec", "medium": "#fef5e7", "low": "#f2f3f4"}
+_CLASS_COLOR = {"Hata/Yüksek": "#c0392b", "Hata/Orta": "#e67e22", "Hata/Düşük": "#b7950b",
+                "Tavsiye/Yüksek": "#2e86ab", "Tavsiye/Orta": "#5499c7", "Tavsiye/Düşük": "#85929e"}
+NAVY, ACCENT, LIGHT, LINE, IMPACT = "#1f3a5f", "#2e86ab", "#f4f6f8", "#d5dbe1", "#8e44ad"
+FONT = "\"Segoe UI\",Arial,sans-serif"
+
+
+def tr_upper(text: str) -> str:
+    """Türkçe büyük harf: i → İ, ı → I (str.upper "i"yi "I" yapar)."""
+    return text.replace("i", "İ").replace("ı", "I").upper()
 
 
 def report_html(data: ReportData, images: dict[str, bytes]) -> str:
+    """Rapor HTML'i (Qt zengin metni). Görsel düzen (kullanıcı isteği, 2026-12-16: "PDF çok renksiz"): kapak bandı,
+    özet kutuları, renkli bölüm/grup başlıkları, sonuç ve önem etiketleri, çerçeveli kanıt kutuları; kartın işlevini
+    etkileyen bulgular içindekilerden önce."""
     esc = html.escape
-    parts = [f"<h1>{esc(data.title)}</h1>", "<p style='color:#555'>" + "<br>".join(esc(m) for m in data.meta) + "</p>",
-             "<p style='color:#555'>Kanıt görüntüleri: datasheet PDF'inde sarı ile vurgulanan yer bulgunun dayandığı "
-             "metin, şematik kesitinde vurgulanan refdes'tir. Bağlantıyla ilgili bulgularda datasheet'in bağlantı/uygulama "
-             "şeması (ör. \"Typical Connection Diagram\") şekil başlığından bulunup eklenir; değer/hesap bulgularında (bölücü direnci, kazanç, eşik…) datasheet'in ilgili hesap denklemi ve varsa hazır değer tablosu, sınır/aralık bulgularında sınır tablosunun ilgili satırı (Absolute Maximum Ratings, Recommended Operating Conditions, Electrical Characteristics; başlık satırıyla), kondansatör/çekme direnci/ısıl bulgularında datasheet'in uygulama bilgisi bölümü eklenir. \"Kod\" yeri kodun birebir aramasıyla, \"model\" "
-             "modelin seçip kodun PDF'te birebir doğruladığı alıntıyla bulunmuştur.</p>"]
     counter = [0]
 
     def img(png: bytes, width: int) -> str:
@@ -2162,12 +2189,33 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
         images[name] = png
         return f"<img src='{name}' width='{width}'>"
 
+    def badge(label: str, color: str, size: str = "7.5pt") -> str:
+        return (f"<span style='background-color:{color};color:#ffffff;font-weight:bold;font-size:{size}'>"
+                f"&nbsp;{esc(tr_upper(label))}&nbsp;</span>")
+
+    def section(title: str, anchor: str, color: str = NAVY) -> str:
+        return (f"<table width='100%' cellpadding='7' cellspacing='0' style='margin-top:14px;margin-bottom:6px'>"
+                f"<tr><td bgcolor='{color}'><a name='{anchor}'></a><span style='color:#ffffff;font-size:13pt;"
+                f"font-weight:bold'>{esc(title)}</span></td></tr></table>")
+
+    def group_head(title: str, anchor: str, color: str) -> str:
+        return (f"<table width='100%' cellpadding='5' cellspacing='0' style='margin-top:10px;margin-bottom:4px'><tr>"
+                f"<td width='6' bgcolor='{color}'></td><td bgcolor='{LIGHT}'><a name='{anchor}'></a>"
+                f"<span style='color:{color};font-size:11pt;font-weight:bold'>{esc(title)}</span></td></tr></table>")
+
+    def first_line(text: str, n: int = 110) -> str:
+        return _short(" ".join(str(text or "").split()), n)
+
+    def note(text: str) -> str:
+        return f"<p style='font-size:8pt;color:#a04000;margin-top:2px'>⚠ {esc(text)}</p>"
+
     def snippet_html(s: Snippet, width: int, label: str) -> str:
         other = f" (ayrıca s. {', '.join(map(str, s.other_pages[:8]))})" if s.other_pages else ""
         how = {"code": "kod", "model": "model (doğrulandı)", "figure": "şekil başlığından",
                "equation": "denklem araması", "limit": "sınır tablosu araması",
                "table": "tablo başlığından", "section": "bölüm başlığından"}.get(s.method, s.method)
-        cap = f"{label}: {esc(s.file)}, sayfa {s.page}{other} · {how}"
+        cap = (f"<span style='color:{NAVY};font-weight:bold'>{esc(label)}</span> · {esc(s.file)}, "
+               f"<b>sayfa {s.page}</b>{other} · <span style='color:#7f8c8d'>{how}</span>")
         if s.width_pt:
             width = min(width, max(260, int(s.width_pt * 1.9)))
         # Çeviri varsa yalnız Türkçesi (kullanıcı isteği, 2026-12-16: "İngilizce kısmı hiç olmasın"); yoksa İngilizcesi.
@@ -2177,63 +2225,109 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
         elif quote and label.startswith("Datasheet"):
             cap += f"<br><i>“{esc(_short(quote, 400 if s.quote_tr else 200))}”</i>"
         # başlık görüntünün altında: görüntü sonraki sayfaya geçerse başlık da onunla gider
-        return f"<p style='margin-bottom:0'>{img(s.png, width)}</p><p style='font-size:8pt;color:#333;margin-top:2px'>{cap}</p>"
+        return (f"<p style='margin-top:6px;margin-bottom:0'>{img(s.png, width)}</p>"
+                f"<p style='font-size:7.5pt;color:#333;margin-top:2px;margin-bottom:6px'>{cap}</p>")
+
+    def box(title: str, body: str, color: str = NAVY) -> str:
+        # Yalnız başlık şeridi tablodur; içerik düz akar (tablo hücresi sayfa geçişinde boş gri alan bırakıyordu).
+        return (f"<table width='100%' cellpadding='4' cellspacing='0' style='margin-top:8px'><tr>"
+                f"<td width='3' bgcolor='{color}'></td><td bgcolor='#e8eef4'><span style='color:{color};"
+                f"font-size:8pt;font-weight:bold'>{title}</span></td></tr></table>"
+                f"<div style='margin-left:10px'>{body}</div>")
+
+    def netlist_html(lines: list[str]) -> str:
+        rows = "".join(f"<tr><td bgcolor='{'#ffffff' if k % 2 else '#f7f9fb'}'><span style='font-family:Consolas,"
+                       f"\"Courier New\",monospace;font-size:7.5pt'>{esc(x).replace(' ', '&nbsp;')}</span></td></tr>"
+                       for k, x in enumerate(lines))
+        return f"<table width='100%' cellpadding='2' cellspacing='0'>{rows}</table>"
 
     def evidence_html(ev: Evidence) -> str:
         out = []
         if ev.netlist:
-            out.append("<p><b>Netlist</b></p><pre style='font-size:8pt'>" + esc("\n".join(ev.netlist)) + "</pre>")
+            out.append(box("NETLİST", netlist_html(ev.netlist)))
         for d in ev.datasheets:
-            out.append(f"<p><b>Datasheet {esc(d.refdes)}</b> ({esc(d.mpn or '-')})</p>")
+            body = []
             if d.json_lines:
-                out.append("<p style='font-size:8pt'>JSON: " + "<br>".join(esc(x) for x in d.json_lines) + "</p>")
+                body.append("<p style='font-size:8pt;margin-top:0'><span style='color:#7f8c8d'>Datasheet JSON:</span> "
+                            + "<br>".join(esc(x) for x in d.json_lines) + "</p>")
             for s in d.snippets:
-                out.append(snippet_html(s, 620, "Datasheet PDF"))
+                body.append(snippet_html(s, 600, "Datasheet PDF"))
             if d.note:
-                out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.note)}</p>")
+                body.append(note(d.note))
             for s in d.figures:
-                out.append(snippet_html(s, 560, "Datasheet bağlantı şeması"))
+                body.append(snippet_html(s, 540, "Datasheet bağlantı şeması"))
             if d.figure_note:
-                out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.figure_note)}</p>")
+                body.append(note(d.figure_note))
             for s in d.equations:
-                out.append(snippet_html(s, 560, "Datasheet hesap denklemi"))
+                body.append(snippet_html(s, 540, "Datasheet hesap denklemi"))
             if d.equation_note:
-                out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.equation_note)}</p>")
+                body.append(note(d.equation_note))
             for s in d.tables:
-                out.append(snippet_html(s, 560, "Datasheet değer tablosu"))
+                body.append(snippet_html(s, 540, "Datasheet değer tablosu"))
             # değer tablosu her datasheet'te yoktur: bulunamaması ayrıca yazılmaz (denklem notu yeterli)
             for s in d.limits:
-                out.append(snippet_html(s, 600, "Datasheet sınır tablosu"))
+                body.append(snippet_html(s, 580, "Datasheet sınır tablosu"))
             if d.limit_note:
-                out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.limit_note)}</p>")
+                body.append(note(d.limit_note))
             for s in d.app_notes:
-                out.append(snippet_html(s, 560, "Datasheet uygulama notu"))
+                body.append(snippet_html(s, 540, "Datasheet uygulama notu"))
             if d.app_note:
-                out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(d.app_note)}</p>")
-        for s in ev.schematic:
-            out.append(snippet_html(s, 480, f"Şematik ({s.quote})"))
-        if ev.schematic_note:
-            out.append(f"<p style='font-size:8pt;color:#a04000'>{esc(ev.schematic_note)}</p>")
+                body.append(note(d.app_note))
+            out.append(box(f"DATASHEET · {esc(d.refdes)} ({esc(d.mpn or '-')})", "".join(body) or "-", ACCENT))
+        if ev.schematic or ev.schematic_note:
+            body = "".join(snippet_html(s, 470, f"Şematik ({s.quote})") for s in ev.schematic)
+            if ev.schematic_note:
+                body += note(ev.schematic_note)
+            out.append(box("ŞEMATİK", body, "#5d6d7e"))
         return "".join(out)
 
-    back = "<p style='font-size:7pt;text-align:right;margin-top:0'><a href='#toc'>↑ İçindekiler</a></p>"
+    back = (f"<p style='font-size:7pt;text-align:right;margin-top:2px'><a href='#toc' style='color:{ACCENT}'>"
+            "↑ İçindekiler</a></p>")
 
-    def first_line(text: str, n: int = 110) -> str:
-        return _short(" ".join(str(text or "").split()), n)
+    def impact_line(text: str) -> str:
+        return (f"<p style='margin-top:2px;margin-left:14px'>{badge('İşlevi etkiler', IMPACT, '7pt')} "
+                f"<span style='color:{IMPACT}'><i>{esc(text or 'model etkiyi açıklamadı')}</i></span></p>")
+
+    def item_head(it: ReportItem, color: str) -> str:
+        num, _, rest = it.title.partition(". ")
+        return (f"<table width='100%' cellpadding='6' cellspacing='0' style='margin-top:12px'><tr>"
+                f"<td width='4' bgcolor='{color}'></td>"
+                f"<td bgcolor='{LIGHT}'><a name='{it.anchor}'></a><span style='color:{NAVY};font-size:10.5pt;"
+                f"font-weight:bold'>{esc(num)}</span>&nbsp;&nbsp;<span style='font-size:9.5pt;font-weight:bold'>"
+                f"{esc(rest)}</span></td>"
+                f"<td bgcolor='{LIGHT}' align='right' width='120'>{badge(it.status, color)}</td></tr></table>")
+
+    def label_line(label: str, text: str, indent: int = 0) -> str:
+        return (f"<p style='margin-top:4px;margin-left:{indent}px'><span style='color:#7f8c8d;font-size:7.5pt;"
+                f"font-weight:bold'>{esc(tr_upper(label))}</span><br>{esc(text)}</p>")
 
     def item_html(it: ReportItem) -> str:
         color = _STATUS_COLOR.get(it.status_key, "#333")
-        out = [f"<h4><a name='{it.anchor}'></a>{esc(it.title)}</h4>",
-               f"<p>Sonuç: <b style='color:{color}'>{esc(it.status)}</b></p>"]
+        out = [item_head(it, color)]
         for label, text in it.lines:
-            out.append(f"<p><i>{esc(label)}:</i> {esc(text)}</p>")
-        for k, (text, ev) in enumerate(it.findings, 1):
+            out.append(label_line(label, text, 10))
+        for k, (text, ev) in enumerate(it.findings):
             if text:
-                out.append(f"<p><b>Bulgu {k}:</b> {esc(text)}</p>")
+                out.append(f"<p style='margin-top:8px;margin-left:10px'><span style='color:{color};font-weight:bold'>"
+                           f"Bulgu {k + 1}</span> &nbsp;{esc(text)}</p>")
+            if k in it.impacts:
+                out.append(impact_line(it.impacts[k]))
             if ev is not None:
-                out.append("<table width='100%' cellpadding='6' style='background:#f6f6f6'><tr><td>"
-                           + evidence_html(ev) + "</td></tr></table>")
-        out.append(back + "<hr>")
+                out.append(evidence_html(ev))
+        out.append(back)
+        return "".join(out)
+
+    def issue_html(it: ReportItem) -> str:
+        color = _STATUS_COLOR.get(it.status_key, "#7f8c8d")
+        out = [item_head(it, color)]
+        if 0 in it.impacts:
+            out.append(impact_line(it.impacts[0]))
+        for label, text in it.lines:
+            out.append(label_line(label, text, 10))
+        for _text, ev in it.findings:
+            if ev is not None:
+                out.append(evidence_html(ev))
+        out.append(back)
         return "".join(out)
 
     def grouped(items: list[ReportItem]) -> list[tuple[str, list[ReportItem]]]:
@@ -2245,70 +2339,125 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
         return out
 
     q_groups, i_groups = grouped(data.questions), grouped(data.issues)
+    parts: list[str] = []
+
+    # Kapak bandı
+    parts.append(f"<table width='100%' cellpadding='14' cellspacing='0'><tr><td bgcolor='{NAVY}'>"
+                 f"<span style='color:#9fb7cf;font-size:8pt;font-weight:bold'>KARTAI · TASARIM KONTROLÜ RAPORU</span><br>"
+                 f"<span style='color:#ffffff;font-size:20pt;font-weight:bold'>{esc(data.board_name or data.title)}</span>"
+                 f"<br><span style='color:#c9d6e3;font-size:8pt'>" + "<br>".join(esc(m) for m in data.meta)
+                 + "</span></td></tr></table>")
+
+    # Özet kutuları
+    sm = data.summary or {}
+    c = sm.get("counts") or {}
+    cards = []
+    if sm.get("answers"):
+        cards += [(dr.STATUS_LABELS[k], c.get(k, 0), _STATUS_COLOR[k], _STATUS_TINT[k])
+                  for k in (dr.BAD, dr.PARTIAL, dr.UNKNOWN, dr.OK)]
+    cards.append(("Uyumsuzluk" + (f" ({sm.get('issues_high', 0)} yüksek)" if sm.get("issues_high") else ""),
+                  sm.get("issues", len(data.issues)), ACCENT, "#ebf5fb"))
+    cards.append(("İşlevi etkileyen bulgu", sm.get("impacts", len(data.impacts)), IMPACT, "#f5eef8"))
+    cells = "".join(f"<td bgcolor='{tint}' align='center' width='{100 // len(cards)}%'>"
+                    f"<span style='color:{col};font-size:20pt;font-weight:bold'>{n}</span><br>"
+                    f"<span style='color:#34495e;font-size:7.5pt;font-weight:bold'>{esc(tr_upper(label))}</span></td>"
+                    for label, n, col, tint in cards)
+    parts.append(f"<table width='100%' cellpadding='8' cellspacing='6' style='margin-top:8px'><tr>{cells}</tr></table>")
+    if sm.get("answers"):
+        parts.append(f"<p style='font-size:7.5pt;color:#7f8c8d'>Kutulardaki sayılar bütün soruların ({sm['answers']}) "
+                     f"sonucudur; raporda {REPORT_CLASSES_TEXT} kritiklikli {len(data.questions)} soru ayrıntılı "
+                     "yazılır.</p>")
+
+    # Kartın işlevini etkileyen bulgular (kullanıcı isteği, 2026-12-16; model karar verir)
+    parts.append(section(f"Kartın işlevini etkileyen bulgular ({len(data.impacts)})", "sec_f", IMPACT))
+    if data.impacts:
+        parts.append("<p style='font-size:8pt;color:#555'>Modelin, kartın çalışmasını durdurabilir ya da bozabilir "
+                     "dediği bulgular (uygun değil / kısmen sorular ve sorular dışı uyumsuzluklar), bloklara göre. "
+                     "Bu bir model yargısıdır; ayrıntı ve kanıt için kimliğe tıklayın.</p>")
+        by_block: dict[str, list[dict]] = {}
+        for x in data.impacts:
+            by_block.setdefault(x.get("block_label") or "Kart geneli", []).append(x)
+        for label in sorted(by_block, key=lambda b: (b == "Kart geneli", natural_key(b))):
+            rows = []
+            for k, x in enumerate(by_block[label]):
+                key = x.get("status") or x.get("severity") or ""
+                tag = dr.STATUS_LABELS.get(key) or dr.SEVERITY_LABELS.get(key, "-")
+                ident = x["id"] + (f" · {x['finding']}" if x.get("finding") else "")
+                link = f"<a href='#{x['anchor']}'>{esc(ident)}</a>" if x.get("anchor") else esc(ident)
+                rows.append(f"<tr><td bgcolor='{'#ffffff' if k % 2 else '#faf7fc'}' width='70'><b>{link}</b></td>"
+                            f"<td bgcolor='{'#ffffff' if k % 2 else '#faf7fc'}'><b>{esc(x.get('impact') or '-')}</b>"
+                            f"<br><span style='font-size:7.5pt;color:#555'>{esc(first_line(x['text'], 220))}</span></td>"
+                            f"<td bgcolor='{'#ffffff' if k % 2 else '#faf7fc'}' width='95' align='right'>"
+                            f"{badge(tag, _STATUS_COLOR.get(key, '#7f8c8d'), '7pt')}</td></tr>")
+            parts.append(group_head(f"{label} ({len(by_block[label])})", "", IMPACT))
+            parts.append(f"<table width='100%' cellpadding='5' cellspacing='0'>{''.join(rows)}</table>")
+    else:
+        parts.append("<p>Model kartın işlevini etkileyen bulgu bildirmedi.</p>")
 
     # İçindekiler (kullanıcı isteği, 2026-12-16): grup başlıkları ve altında tek satırlık, tıklanınca giden maddeler.
-    toc = ["<h2><a name='toc'></a>İçindekiler</h2>",
-           f"<p><b><a href='#sec_q'>{REPORT_CLASSES_TEXT} sorular ({len(data.questions)})</a></b></p>"]
-    for k, (title, items) in enumerate(q_groups):
-        toc.append(f"<p style='margin-left:12px;margin-bottom:0'><b><a href='#gq{k}'>{esc(title)} ({len(items)})</a></b></p>")
-        for it in items:
-            color = _STATUS_COLOR.get(it.status_key, "#333")
-            qid = it.title.split(".")[0]
-            toc.append(f"<p style='margin-left:26px;margin-top:0;margin-bottom:0;font-size:8pt'>"
-                       f"<a href='#{it.anchor}'>{esc(qid)}</a> · <span style='color:{color}'>{esc(it.status)}</span>"
-                       f" · {esc(first_line(it.short))}</p>")
-    toc.append(f"<p><b><a href='#sec_i'>Sorular dışı uyumsuzluklar ({len(data.issues)})</a></b></p>")
-    for k, (title, items) in enumerate(i_groups):
-        toc.append(f"<p style='margin-left:12px;margin-bottom:0'><b><a href='#gi{k}'>{esc(title)} ({len(items)})</a></b></p>")
-        for it in items:
-            color = _STATUS_COLOR.get(it.status_key, "#333")
-            iid = it.title.split(".")[0]
-            toc.append(f"<p style='margin-left:26px;margin-top:0;margin-bottom:0;font-size:8pt'>"
-                       f"<a href='#{it.anchor}'>{esc(iid)}</a> · <span style='color:{color}'>{esc(it.status)}</span>"
-                       f" · {esc(first_line(it.short))}</p>")
-    if data.notes:
-        toc.append("<p><b><a href='#sec_n'>Notlar</a></b></p>")
-    parts += toc + ["<hr>"]
+    parts.append(section("İçindekiler", "toc"))
+    toc = [f"<p style='margin-bottom:2px'><b><a href='#sec_f' style='color:{IMPACT}'>Kartın işlevini etkileyen "
+           f"bulgular ({len(data.impacts)})</a></b></p>",
+           f"<p style='margin-bottom:2px'><b><a href='#sec_q'>{REPORT_CLASSES_TEXT} sorular ({len(data.questions)})"
+           "</a></b></p>"]
 
-    parts.append(f"<h2><a name='sec_q'></a>{REPORT_CLASSES_TEXT} sorular ({len(data.questions)})</h2>")
+    def toc_rows(groups, prefix: str) -> None:
+        for k, (title, items) in enumerate(groups):
+            col = _CLASS_COLOR.get(title, ACCENT) if prefix == "gq" else ACCENT
+            toc.append(f"<p style='margin-left:12px;margin-top:6px;margin-bottom:1px'><span style='color:{col}'>■</span> "
+                       f"<b><a href='#{prefix}{k}'>{esc(title)} ({len(items)})</a></b></p>")
+            for it in items:
+                color = _STATUS_COLOR.get(it.status_key, "#333")
+                ident = it.title.split(".")[0]
+                mark = f" <span style='color:{IMPACT}'>●</span>" if it.impacts else ""
+                toc.append(f"<p style='margin-left:28px;margin-top:0;margin-bottom:0;font-size:8pt'>"
+                           f"<a href='#{it.anchor}'>{esc(ident)}</a> · <span style='color:{color};font-weight:bold'>"
+                           f"{esc(it.status)}</span>{mark} · {esc(first_line(it.short))}</p>")
+
+    toc_rows(q_groups, "gq")
+    toc.append(f"<p style='margin-bottom:2px;margin-top:8px'><b><a href='#sec_i'>Sorular dışı uyumsuzluklar "
+               f"({len(data.issues)})</a></b></p>")
+    toc_rows(i_groups, "gi")
+    if data.notes:
+        toc.append("<p style='margin-top:8px'><b><a href='#sec_n'>Notlar</a></b></p>")
+    toc.append(f"<p style='font-size:7.5pt;color:#7f8c8d;margin-top:8px'><span style='color:{IMPACT}'>●</span> "
+               "kartın işlevini etkileyen bulgusu olan madde</p>")
+    parts += toc
+
+    parts.append(section(f"{REPORT_CLASSES_TEXT} sorular ({len(data.questions)})", "sec_q"))
+    parts.append("<p style='font-size:8pt;color:#555'>Kanıtlar: datasheet PDF'inde sarı ile vurgulanan yer bulgunun "
+                 "dayandığı metin, şematik kesitinde vurgulanan refdes'tir. Bağlantı bulgularında datasheet'in "
+                 "bağlantı/uygulama şeması, değer/hesap bulgularında hesap denklemi ve değer tablosu, sınır "
+                 "bulgularında sınır tablosunun satırı, kondansatör/çekme direnci/ısıl bulgularında uygulama notu "
+                 "eklenir. \"Kod\" yeri kodun birebir aramasıyla, \"model\" modelin seçip kodun PDF'te birebir "
+                 "doğruladığı alıntıyla bulunmuştur.</p>")
     if not data.questions:
         parts.append(f"<p>{REPORT_CLASSES_TEXT} kritiklikli soru yok.</p>")
     for k, (title, items) in enumerate(q_groups):
-        parts.append(f"<h3><a name='gq{k}'></a>{esc(title)} ({len(items)})</h3>")
+        parts.append(group_head(f"{title} ({len(items)})", f"gq{k}", _CLASS_COLOR.get(title, ACCENT)))
         parts += [item_html(it) for it in items]
-    def issue_html(it: ReportItem) -> str:
-        color = _STATUS_COLOR.get(it.status_key, "#333")
-        out = [f"<p style='margin-left:10px'><a name='{it.anchor}'></a>• <b>{esc(it.title)}</b> &nbsp;<i>Önem:</i> "
-               f"<b style='color:{color}'>{esc(it.status)}</b></p>"]
-        for label, text in it.lines:
-            out.append(f"<p style='margin-left:24px'><i>{esc(label)}:</i> {esc(text)}</p>")
-        for _text, ev in it.findings:
-            if ev is not None:
-                out.append("<table width='100%' cellpadding='6' style='background:#f6f6f6'><tr><td>"
-                           + evidence_html(ev) + "</td></tr></table>")
-        out.append(back)
-        return "".join(out)
 
-    groups = i_groups
-    parts.append(f"<h2><a name='sec_i'></a>Sorular dışı uyumsuzluklar ({len(data.issues)}, {len(groups)} grup)</h2>")
+    parts.append(section(f"Sorular dışı uyumsuzluklar ({len(data.issues)}, {len(i_groups)} grup)", "sec_i"))
     if data.issues:
-        parts.append("<p>Türlerine göre gruplu; grup içinde önce önemi yüksek olanlar. Her maddenin altında netlist, "
-                     "datasheet ve şematik kanıtı vardır.</p>")
+        parts.append("<p style='font-size:8pt;color:#555'>Türlerine göre gruplu; grup içinde önce önemi yüksek "
+                     "olanlar. Her maddenin altında netlist, datasheet ve şematik kanıtı vardır.</p>")
     else:
         parts.append("<p>Sorular dışı uyumsuzluk yok.</p>")
-    for k, (title, items) in enumerate(groups):
-        parts.append(f"<h3><a name='gi{k}'></a>{esc(title)} ({len(items)})</h3>")
+    for k, (title, items) in enumerate(i_groups):
+        parts.append(group_head(f"{title} ({len(items)})", f"gi{k}", ACCENT))
         parts += [issue_html(it) for it in items]
-        parts.append("<hr>")
     if data.notes:
-        parts.append("<h2><a name='sec_n'></a>Notlar</h2><ul>" + "".join(f"<li>{esc(n)}</li>" for n in data.notes) + "</ul>")
-    return "<html><body style='font-family:\"Segoe UI\",Arial,sans-serif;font-size:9pt'>" + "".join(parts) + "</body></html>"
+        parts.append(section("Notlar", "sec_n", "#5d6d7e"))
+        parts.append("<ul>" + "".join(f"<li style='margin-bottom:3px'>{esc(n)}</li>" for n in data.notes) + "</ul>")
+    return f"<html><body style='font-family:{FONT};font-size:9pt;color:#1c2833'>" + "".join(parts) + "</body></html>"
 
 
 def write_report(data: ReportData, path: Path) -> Path:
-    """PDF'i yazar (QGuiApplication gerekir; yoksa oluşturulur)."""
-    from PySide6.QtCore import QMarginsF, QUrl
-    from PySide6.QtGui import QGuiApplication, QImage, QPageLayout, QPageSize, QPdfWriter, QTextDocument
+    """PDF'i yazar (QGuiApplication gerekir; yoksa oluşturulur). Sayfalar elle çizilir: her sayfada üst bilgi
+    (kart adı) ve alt bilgi ("Sayfa 3 / 40")."""
+    from PySide6.QtCore import QMarginsF, QPointF, QRectF, QSizeF, Qt, QUrl
+    from PySide6.QtGui import (QAbstractTextDocumentLayout, QColor, QFont, QGuiApplication, QImage, QPageLayout,
+                               QPageSize, QPainter, QPdfWriter, QPen, QTextDocument)
     app = QGuiApplication.instance() or QGuiApplication([])     # noqa: F841
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -2322,12 +2471,51 @@ def write_report(data: ReportData, path: Path) -> Path:
     doc.setHtml(text)
     writer = QPdfWriter(str(path))
     writer.setPageSize(QPageSize(QPageSize.A4))
-    writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout.Millimeter)
+    writer.setPageMargins(QMarginsF(12, 10, 12, 10), QPageLayout.Millimeter)
     writer.setResolution(96)
     writer.setTitle(data.title)
     writer.setCreator("KARTAI")
-    doc.setPageSize(writer.pageLayout().paintRectPixels(96).size().toSizeF())
-    doc.print_(writer)
+    rect = writer.pageLayout().paintRectPixels(96)
+    width, head, foot = float(rect.width()), 26.0, 24.0
+    body = float(rect.height()) - head - foot
+    doc.setPageSize(QSizeF(width, body))
+    pages = max(1, doc.pageCount())
+    painter = QPainter()
+    if not painter.begin(writer):
+        raise OSError(f"PDF yazılamadı: {path}")
+    small = QFont("Segoe UI")
+    small.setFamilies(["Segoe UI", "Arial", "sans-serif"])
+    small.setPointSizeF(7)
+    grey, line = QColor("#7f8c8d"), QColor(LINE)
+    try:
+        for i in range(pages):
+            if i:
+                writer.newPage()
+            painter.setFont(small)
+            painter.setPen(QPen(grey))
+            painter.drawText(QRectF(0, 0, width, head - 8), Qt.AlignLeft | Qt.AlignVCenter,
+                             f"KARTAI · Tasarım kontrolü · {data.board_name}")
+            painter.drawText(QRectF(0, 0, width, head - 8), Qt.AlignRight | Qt.AlignVCenter,
+                             datetime.now().strftime("%Y-%m-%d"))
+            painter.setPen(QPen(line, 1))
+            painter.drawLine(QPointF(0, head - 6), QPointF(width, head - 6))
+            painter.save()
+            painter.translate(0, head - i * body)
+            ctx = QAbstractTextDocumentLayout.PaintContext()
+            ctx.clip = QRectF(0, i * body, width, body)
+            painter.setClipRect(ctx.clip)
+            doc.documentLayout().draw(painter, ctx)
+            painter.restore()
+            y = head + body + 6
+            painter.setPen(QPen(line, 1))
+            painter.drawLine(QPointF(0, y), QPointF(width, y))
+            painter.setPen(QPen(grey))
+            painter.drawText(QRectF(0, y + 2, width, foot - 6), Qt.AlignRight | Qt.AlignVCenter,
+                             f"Sayfa {i + 1} / {pages}")
+            painter.drawText(QRectF(0, y + 2, width, foot - 6), Qt.AlignLeft | Qt.AlignVCenter,
+                             "Bulgular model yargısıdır; bağlantılar netlist'ten gelir.")
+    finally:
+        painter.end()
     if not path.exists():
         raise OSError(f"PDF yazılamadı: {path}")
     return path

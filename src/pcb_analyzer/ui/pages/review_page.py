@@ -33,7 +33,8 @@ NO_QUESTIONS = ("Soru listesi yok: Ayarlar → Tasarım kontrolü → 'Excel'den
                 "(şablon aynı yerden kaydedilebilir).")
 STATUS_COLORS = {dr.OK: "success", dr.BAD: "danger", dr.PARTIAL: "warning", dr.UNKNOWN: "faint", dr.PENDING: "accent_text"}
 FILTERS = [("Tümü", None), ("Uygun değil", dr.BAD), ("Kısmen", dr.PARTIAL), ("Değerlendirilemedi", dr.UNKNOWN),
-           ("Uygun", dr.OK), ("Model bekliyor", dr.PENDING), ("Sorular dışı uyumsuzluklar", "issues")] + [
+           ("Uygun", dr.OK), ("Model bekliyor", dr.PENDING), ("Sorular dışı uyumsuzluklar", "issues"),
+           ("Kartın işlevini etkileyenler", "impact")] + [
     (f"Uygunsuz: {label}", "class:" + label) for label in dr.CLASS_ORDER + [dr.UNCLASSIFIED]]
 SEVERITY_COLORS = {"high": "danger", "medium": "warning", "low": "muted", None: "faint"}
 
@@ -641,12 +642,18 @@ class ReviewPage(QWidget):
             f"<span style='color:{theme.color(STATUS_COLORS[s])}'><b>{dr.STATUS_LABELS[s]}</b>: {counts.get(s, 0)}</span>"
             for s in (dr.BAD, dr.PARTIAL, dr.UNKNOWN, dr.OK, dr.PENDING) if s != dr.PENDING or counts.get(s))
             + (f"  ·  <b>Sorular dışı uyumsuzluk</b>: {len(self.result.issues)}" if self.result.issues else "")
+            + (f"  ·  <b>Kartın işlevini etkileyen bulgu</b>: {len(self.result.functional_impacts())}"
+               if self.result.functional_impacts() else "")
             + ("<br>Kritikliğe göre: " + "  ·  ".join(f"<b>{html.escape(label)}</b>: {len(items)}"
                                                     for label, items in self.result.classified())
                if self.result.classified() else ""))
         wanted = self.filter_combo.currentData()
         if wanted == "issues":
             self._shown = list(self.result.issues)
+        elif wanted == "impact":
+            self._shown = [a for a in self.result.answers if a.status in (dr.BAD, dr.PARTIAL)
+                           and any(f.affects_function for f in a.findings)]
+            self._shown += [i for i in self.result.issues if i.affects_function]
         elif isinstance(wanted, str) and wanted.startswith("class:"):
             self._shown = dict(self.result.classified()).get(wanted[6:], [])
         else:
@@ -691,7 +698,8 @@ class ReviewPage(QWidget):
                      f"</b> · {'Model' if a.source == 'model' else 'Analiz dosyası'} · tür: {html.escape(a.kind)}"
                      + (f" · blok <b>{html.escape(a.block_id)}</b>" if a.block_id else "") + "</p>"]
             for label, text in (("Datasheet", a.datasheet_claim), ("Netlist", a.netlist_evidence),
-                                ("Gerekçe", a.reasoning), ("Parçalar", ", ".join(a.refs))):
+                                ("Gerekçe", a.reasoning), ("Parçalar", ", ".join(a.refs)),
+                                ("Kartın işlevini etkiler", dr.impact_label(a.affects_function, a.impact))):
                 if text:
                     parts.append(f"<p><i>{label}:</i> {html.escape(text)}</p>")
             self.detail.setHtml("".join(parts))
@@ -716,7 +724,9 @@ class ReviewPage(QWidget):
                 where = f"<b>{html.escape(f.block_id)}</b>: " if f.block_id else ""
                 refs = (f" <span style='color:{theme.color('faint')}'>({html.escape(', '.join(f.refs[:8]))})</span>"
                         if f.refs else "")
-                items.append(f"<li>{tag}{where}{html.escape(f.text)}{refs}</li>")
+                impact = (f"<br><span style='color:{theme.color('accent_text')}'><b>İşlevi etkiler:</b> "
+                          f"{html.escape(f.impact or '-')}</span>" if f.affects_function else "")
+                items.append(f"<li>{tag}{where}{html.escape(f.text)}{refs}{impact}</li>")
             parts.append("<ul>" + "".join(items) + "</ul>")
         if self.result and self.result.notes and row == 0:
             parts.append(f"<p style='color:{theme.color('faint')}'>Notlar: " +

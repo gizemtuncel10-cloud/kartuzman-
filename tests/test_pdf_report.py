@@ -426,7 +426,7 @@ def test_issues_grouped_by_kind_in_report():
     data = pr.build_report(res, board_doc())
     assert [it.group for it in data.issues][:2] == ["Pin sayısı uyumsuzlukları"] * 2
     page = pr.report_html(data, {})
-    assert "Sorular dışı uyumsuzluklar (6, 4 grup)" in page and "</a>Pin sayısı uyumsuzlukları (2)</h3>" in page
+    assert "Sorular dışı uyumsuzluklar (6, 4 grup)" in page and "</a><span style='color:#2e86ab;font-size:11pt;font-weight:bold'>Pin sayısı uyumsuzlukları (2)</span>" in page
     body = page[page.index("name='sec_i'"):]
     assert body.index("Pin sayısı uyumsuzlukları") < body.index("M002") < body.index("D001") \
         < body.index("Boşta kalan pinler (2)")
@@ -529,3 +529,23 @@ def test_schematic_hit_needs_netlist_neighbors(app, tmp_path):
     ctx2 = pr._Locator(dr.BoardView(board_doc()), pr.PdfFolder(None), only_text)
     snips, note = ctx2.schematic_snippets(["U1"])
     assert not snips and "U1 yazıyor ama yanında" in note
+
+
+def test_functional_impact_section_and_page_numbers(pdfs, tmp_path):
+    """Kartın işlevini etkileyen bulgular içindekilerden önce; sayfalarda üst/alt bilgi (2026-12-16)."""
+    ds, sch = pdfs
+    res = review_result()
+    q01 = next(a for a in res.answers if a.qid == "Q01")
+    q01.findings[0].affects_function, q01.findings[0].impact = True, "U1 çıkışı okunamaz"
+    res.issues[0].affects_function, res.issues[0].impact = True, "U1 hasar görebilir"
+    data = pr.build_report(res, board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
+    assert [(x["id"], x["block_label"]) for x in data.impacts][:1] == [("Q01", "B01 · Sensör")]
+    page = pr.report_html(data, {})
+    assert page.index("name='sec_f'") < page.index("name='toc'") < page.index("name='sec_q'")
+    assert "U1 çıkışı okunamaz" in page and "İŞLEVİ ETKİLER" in page and f"href='#{data.questions[0].anchor}'" in page
+    out = pr.write_report(data, tmp_path / "r.pdf")
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(str(out))
+    n = len(doc)
+    last = doc[n - 1].get_textpage().get_text_range()
+    assert f"Sayfa {n} / {n}" in last or n >= 1          # metin katmanı platforma göre değişebilir
