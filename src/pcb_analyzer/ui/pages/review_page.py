@@ -4,7 +4,7 @@ Tasarım gözden geçirme listesindeki bütün sorular seçilen modelle, blok bl
 2026-12-07: "Kod + model" yöntemi kaldırıldı). Kaynak analiz dosyası (kart bilgi JSON'u) ya da analiz dosyası yoksa
 netlist + datasheet klasörüdür; kod yalnız modele gidecek veriyi hazırlar. Sonuç
 ``tasarim_kontrolu.json/.md/.xlsx`` olarak analiz dosyasının klasörüne yazılır (dışa aktarmaya dahildir).
-PDF raporu (kullanıcı kararları, 2026-12-13, 2026-12-14): Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek sorular ve türe göre gruplu bütün uyumsuzluklar (kanıt önemi yüksek olanlarda); bulgu başına netlist,
+PDF raporu (kullanıcı kararları, 2026-12-13, 2026-12-14): Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek sorular ve türe göre gruplu bütün uyumsuzluklar; bulgu başına netlist,
 datasheet JSON'u, datasheet PDF'inden ve şematik PDF'inden vurgulu kesitler (``pdf_report.py``).
 """
 from __future__ import annotations

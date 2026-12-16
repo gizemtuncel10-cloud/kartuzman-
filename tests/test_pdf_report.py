@@ -148,7 +148,7 @@ def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
     page = pr.report_html(data, images)
     assert "Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek sorular (2)" in page and "M001" in page and "sayfa 2" in page and "M002" in page
     assert len(images) >= 4
-    assert data.issues[1].findings == [("", None)]                 # düşük önemde kanıt aranmaz
+    assert data.issues[1].findings[0][1] is not None               # düşük önemde de kanıt (kullanıcı, 2026-12-16)
 
 
 def test_missing_pdfs_are_reported_not_invented(pdfs, tmp_path):

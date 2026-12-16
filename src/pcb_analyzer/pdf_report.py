@@ -2,7 +2,7 @@
 
 Rapora giren: Hata/Yüksek, Hata/Orta ve Tavsiye/Yüksek soruların hepsi (kullanıcı kararı, 2026-12-14; önce
 Hata/Kritik) (soru, sonuç, gerekçe, bulgular) ve bütün "sorular dışı"
-uyumsuzluklar türe göre gruplu (kullanıcı isteği, 2026-12-16; kanıt önemi yüksek olanlarda). Her bulgu için kanıt:
+uyumsuzluklar türe göre gruplu (kullanıcı isteği, 2026-12-16; her birine kanıt). Her bulgu için kanıt:
 
 * **Netlist**: bulgudaki pinler (``U5.3``) ya da parçalar arası bağlantılar (kart bilgi JSON'undan, kod üretir).
 * **Datasheet JSON**: bulguyla en ilgili alanlar (alan yolu + değer).
@@ -1862,7 +1862,7 @@ def selected(result: dr.ReviewResult) -> tuple[list[dr.Answer], list[dr.Issue]]:
     qs = [a for a in result.answers if dr.answer_class(a) in REPORT_CLASSES]
     qs.sort(key=lambda a: (REPORT_CLASSES.index(dr.answer_class(a)), _STATUS_ORDER.get(a.status, 5),
                            natural_key(a.qid)))
-    # bütün sorular dışı uyumsuzluklar, türe göre gruplu (kullanıcı isteği, 2026-12-16); kanıt yalnız önemi yüksekte
+    # bütün sorular dışı uyumsuzluklar, türe göre gruplu (kullanıcı isteği, 2026-12-16); her birine kanıt
     issues = [i for _title, items in group_issues(list(result.issues)) for i in items]
     return qs, issues
 
@@ -1876,7 +1876,7 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
     loc = _Locator(view, folder, sch, client, cancelled)
     cancelled = cancelled or (lambda: False)
     qs, issues = selected(result)
-    total = sum(len(a.findings) for a in qs if a.status != dr.OK) + sum(i.severity == "high" for i in issues)
+    total = sum(len(a.findings) for a in qs if a.status != dr.OK) + len(issues)
     done = 0
 
     def step(msg):
@@ -1915,7 +1915,7 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
                 if text:
                     item.lines.append((label, text))
             ev = None
-            if i.severity == "high" and not cancelled():
+            if not cancelled():
                 ctx = " ".join(x for x in (i.text, i.datasheet_claim) if x)
                 ev = loc.evidence(ctx + " " + (i.netlist_evidence or ""), list(i.refs), i.reasoning or "",
                                   is_connection_finding(f"{i.kind} {ctx}"),
@@ -2050,11 +2050,10 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
         if not groups or groups[-1][0] != it.group:
             groups.append((it.group, []))
         groups[-1][1].append(it)
-    high = sum(it.status_key == "high" for it in data.issues)
     parts.append(f"<h2>Sorular dışı uyumsuzluklar ({len(data.issues)}, {len(groups)} grup)</h2>")
     if data.issues:
-        parts.append(f"<p>Türlerine göre gruplu; grup içinde önce önemi yüksek olanlar. Datasheet ve şematik kanıtı "
-                     f"önemi yüksek olanlara eklendi ({high}).</p>")
+        parts.append("<p>Türlerine göre gruplu; grup içinde önce önemi yüksek olanlar. Her maddenin altında netlist, "
+                     "datasheet ve şematik kanıtı vardır.</p>")
     else:
         parts.append("<p>Sorular dışı uyumsuzluk yok.</p>")
     for title, items in groups:
