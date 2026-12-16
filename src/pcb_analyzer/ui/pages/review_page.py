@@ -581,7 +581,7 @@ class ReviewPage(QWidget):
                         for d in ev.datasheets)
             sch = sum(len(ev.schematic) for it in data.questions + data.issues for _t, ev in it.findings if ev)
             self.status.setText(f"{self._pdf_prefix}PDF raporu yazıldı: {self.pdf_path} ({len(data.questions)} soru ({pr.REPORT_CLASSES_TEXT}), "
-                                f"{len(data.issues)} yüksek önemli uyumsuzluk; {found} datasheet, {sch} şematik "
+                                f"{len(data.issues)} uyumsuzluk; {found} datasheet, {sch} şematik "
                                 "kesiti).")
         except OSError as exc:
             from ...outdir import explain_write_error

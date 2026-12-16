@@ -626,3 +626,44 @@ def test_relevance_batches_fit_token_limits_and_split_on_truncation(pdfs):
     cl2 = Small()
     pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=cl2)
     assert cl2.sizes and set(cl2.sizes) == {1}
+
+
+def test_model_quote_from_page_footer_is_rejected(pdfs):
+    """10 kartlık deneme (2026-12-16): model sayfa altlığını ("Rev. I | Page 3 of 20") seçti, birebir geçtiği için
+    kanıt sayılıyordu. Üst/alt bilgi reddedilir, model yeniden istenir."""
+    ds, _sch = pdfs
+    doc = board_doc()
+    doc["components"][0]["datasheet_specs"] = {"Not": "Türkçe açıklama, İngilizce parça yok"}
+    doc["components"][0]["datasheet_notes"] = {}
+    for pin in doc["components"][0]["pins"]:
+        pin.pop("datasheet_name")
+    loc = Locator(["Rev. A | Page 1 of 2", "XYZ100 Precision Sensor"])
+    data = pr.build_report(review_result(), doc, datasheet_pdf_dir=ds, client=loc)
+    snip = data.questions[0].findings[0][1].datasheets[0].snippets[0]
+    assert snip.quote == "XYZ100 Precision Sensor" and snip.method == "model"
+    for text in ("Page 3 of 20", "© 2010 Analog Devices", "www.ti.com", "Rev. B"):
+        assert pr._BOILERPLATE.search(text)
+    assert not pr._BOILERPLATE.search("The output voltage is set by R1 and R2")
+
+
+def test_rotated_datasheet_page_crop(app, tmp_path):
+    """10 kartlık deneme (2026-12-16): TL082 datasheet'inin yatay (/Rotate 90) sayfasında kesit "Crop exceeds page
+    dimensions" ile raporu düşürüyordu (karakter kutuları dönmemiş, sayfa boyu dönmüş düzlemdeydi)."""
+    import pypdfium2 as pdfium
+    src = write_pdf(tmp_path / "src.pdf", [[(40, 40, "Supply Voltage 36 V"), (40, 400, "TL082 orta satir")]])
+    pdf = pdfium.PdfDocument(str(src))
+    pdf[0].set_rotation(90)
+    pdf.save(str(tmp_path / "rot.pdf"))
+    pdf.close()
+    idx = pr.PdfIndex(tmp_path / "rot.pdf")
+    assert idx.rotation == [90] and idx.page_size(0) == (595.0, 842.0)
+    hit = idx.find("Supply Voltage")[0]
+    l, b, r, t = hit.bbox()
+    assert t > 760                                   # sayfanın üstü (dönmüş düzlemde 595'i aşar)
+    region = (0, b - 40, 300, t + 40)
+    png = idx.crop_png(0, region, [hit], 2.0)        # önce ValueError
+    from PySide6.QtGui import QImage
+    img = QImage.fromData(png)
+    assert img.height() > img.width()                # dik çevrildi: 300 pt genişlik görüntüde yükseklik oldu
+    assert abs(idx.last_width - (min(t + 40, 842) - (b - 40))) < 1
+    assert idx.crop_png(0, (0, 900, 300, 950), [], 1.0)    # sayfa dışı bölge çökmez

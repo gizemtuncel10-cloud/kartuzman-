@@ -99,6 +99,12 @@ class Hit:
                 max(b[2] for b in self.boxes), max(b[3] for b in self.boxes))
 
 
+# Sayfa üst/alt bilgisi: modelin "birebir geçiyor" diye seçtiği ama kanıt olmayan alıntılar (10 kartlık deneme,
+# 2026-12-16: "Rev. I | Page 3 of 20" kanıt olarak raporlandı).
+_BOILERPLATE = re.compile(r"(?i)\bpage\s+\d+\s+(of|/)\s+\d+\b|\bsayfa\s+\d+\s*/\s*\d+|^\s*rev\.?\s*[a-z0-9]{1,3}\s*(\||$)|"
+                          r"©|\bcopyright\b|\bwww\.|https?://|\ball rights reserved\b|\bdocument (number|feedback)\b")
+
+
 class PdfIndex:
     """Bir PDF'in sayfa metinleri ve karakter kutuları (Ctrl+F gibi arama)."""
 
@@ -107,12 +113,20 @@ class PdfIndex:
         self.path = Path(path)
         self.pdf = pdfium.PdfDocument(str(path))
         self.pages = []
+        self.rotation: list[int] = []
         for page in self.pdf:
+            # Döndürülmüş (yatay) sayfa: karakter kutuları dönmemiş sayfa düzlemindedir; sayfa 0°'ye alınır ki kesit
+            # bölgeleri ve çizim aynı düzlemde olsun; kesit görüntüsü sonra dik çevrilir (crop_png).
+            rot = page.get_rotation() % 360
+            if rot:
+                page.set_rotation(0)
+            self.rotation.append(rot)
             tp = page.get_textpage()
             text = tp.get_text_range()
             norm, idx = norm_index(text)
             self.pages.append((page, tp, text, norm, idx))
         self.crop_texts: dict[bytes, str] = {}      # kesit görüntüsü → kesitteki metin (model ilgi kontrolü)
+        self.last_width = 0.0                       # son kesitin gösterilen genişliği (PDF birimi)
 
     def __len__(self) -> int:
         return len(self.pages)
@@ -171,6 +185,8 @@ class PdfIndex:
         p = self.pages[page][0]
         w, h = p.get_size()
         left, bottom, right, top = max(region[0], 0), max(region[1], 0), min(region[2], w), min(region[3], h)
+        if right - left < 2 or top - bottom < 2:          # sayfa dışına düşen bölge: bütün sayfa (çökmesin)
+            left, bottom, right, top = 0.0, 0.0, w, h
         bitmap = p.render(scale=scale, rev_byteorder=True,
                           crop=(left, bottom, w - right, h - top))
         data = bytes(bitmap.buffer)
@@ -188,6 +204,11 @@ class PdfIndex:
             painter.drawRect(QRectF((l - left - 1) * scale, (top - t - 1) * scale, (r - l + 2) * scale,
                                     (t - b + 2) * scale))
         painter.end()
+        rot = self.rotation[page] if page < len(self.rotation) else 0
+        if rot:
+            from PySide6.QtGui import QTransform
+            img = img.transformed(QTransform().rotate(rot))
+        self.last_width = (top - bottom) if rot in (90, 270) else (right - left)
         buf = QByteArray()
         dev = QBuffer(buf)
         dev.open(QIODevice.WriteOnly)
@@ -1498,7 +1519,7 @@ class _Locator:
             out.equations, out.equation_note = self.equations(idx, ctx, mpn, keys)
             for score, p, region, box, title in value_tables(idx, keys, mpn_pages, limit=1):
                 png = idx.crop_png(p, region, [Hit(p, [box])], TABLE_SCALE)
-                out.tables.append(Snippet(idx.path.name, p + 1, png, title, "table", width_pt=region[2] - region[0]))
+                out.tables.append(Snippet(idx.path.name, p + 1, png, title, "table", width_pt=idx.last_width))
             if not out.tables and self._can_ask():
                 snip = self._model_table(idx, ctx, mpn, keys)
                 if snip is not None:
@@ -1511,7 +1532,7 @@ class _Locator:
                                                                         mpn_pages, limit=1):
                 png = idx.crop_png(p, region, marks, LIMIT_SCALE)
                 out.limits.append(Snippet(idx.path.name, p + 1, png, f"{title} · {row}", "limit",
-                                          width_pt=region[2] - region[0]))
+                                          width_pt=idx.last_width))
             if not out.limits and self._can_ask():
                 snip = self._model_limit(idx, ctx, mpn, terms)
                 if snip is not None:
@@ -1523,7 +1544,7 @@ class _Locator:
             for score, p, region, box, title in app_sections(idx, topics, equation_keys(ctx, names), mpn_pages):
                 png = idx.crop_png(p, region, [Hit(p, [box])], APP_SCALE)
                 out.app_notes.append(Snippet(idx.path.name, p + 1, png, title, "section",
-                                             width_pt=region[2] - region[0]))
+                                             width_pt=idx.last_width))
             if not out.app_notes and self._can_ask():
                 snip = self._model_section(idx, ctx, mpn, topics)
                 if snip is not None:
@@ -1540,7 +1561,7 @@ class _Locator:
             if k and score < found[0][0] - 2:
                 break
             png = idx.crop_png(p, region, [Hit(p, [box])], EQ_SCALE)
-            out.append(Snippet(idx.path.name, p + 1, png, text, "equation", width_pt=region[2] - region[0]))
+            out.append(Snippet(idx.path.name, p + 1, png, text, "equation", width_pt=idx.last_width))
         if not out and self.client is not None and self.model_calls < MAX_MODEL_LOOKUPS and not self.cancelled():
             snip = self._model_equation(idx, ctx, mpn, keys)
             if snip is not None:
@@ -1580,7 +1601,7 @@ class _Locator:
         region, marks = _limit_region(idx, hit.page, hit.bbox())
         png = idx.crop_png(hit.page, region, marks, LIMIT_SCALE)
         return Snippet(idx.path.name, hit.page + 1, png, snip.quote, "model", snip.other_pages,
-                       width_pt=region[2] - region[0])
+                       width_pt=idx.last_width)
 
     def _model_table(self, idx: PdfIndex, ctx: str, mpn: str, keys: set[str]) -> Snippet | None:
         """Hazır değer tablosu (kod bulamadıysa): model tablonun başlığını alıntılar."""
@@ -1605,7 +1626,7 @@ class _Locator:
             return snip
         png = idx.crop_png(hit.page, region, [hit], TABLE_SCALE)
         return Snippet(idx.path.name, hit.page + 1, png, snip.quote, "model", snip.other_pages,
-                       width_pt=region[2] - region[0])
+                       width_pt=idx.last_width)
 
     def _model_section(self, idx: PdfIndex, ctx: str, mpn: str, topics: list[str]) -> Snippet | None:
         """Uygulama bilgisi bölümü (kod bulamadıysa): model bölüm başlığını alıntılar."""
@@ -1636,7 +1657,7 @@ class _Locator:
         region, _prose = _section_region(idx, hit.page, i, hit.bbox())
         png = idx.crop_png(hit.page, region, [hit], APP_SCALE)
         return Snippet(idx.path.name, hit.page + 1, png, snip.quote, "model", snip.other_pages,
-                       width_pt=region[2] - region[0])
+                       width_pt=idx.last_width)
 
     def _model_equation(self, idx: PdfIndex, ctx: str, mpn: str, keys: set[str]) -> Snippet | None:
         def rank(i: int) -> int:
@@ -1661,7 +1682,7 @@ class _Locator:
         region = (max(l - 120, 0), max(b - 46, 0), min(r + 120, w), min(t + 60, h))
         png = idx.crop_png(hit.page, region, [hit], EQ_SCALE)
         return Snippet(idx.path.name, snip.page, png, snip.quote, "model", snip.other_pages,
-                       width_pt=region[2] - region[0])
+                       width_pt=idx.last_width)
 
     def figures(self, idx: PdfIndex, mpn: str) -> tuple[list[Snippet], str]:
         """Datasheet'in bağlantı/uygulama şeması (PDF başına bir kez aranır)."""
@@ -1680,7 +1701,7 @@ class _Locator:
             region, _direction = got
             png = idx.crop_png(cap.page, region, [], FIG_SCALE)
             found.append(Snippet(idx.path.name, cap.page + 1, png, cap.label, "figure",
-                                 width_pt=region[2] - region[0]))
+                                 width_pt=idx.last_width))
             break
         note = "" if found else f"Datasheet PDF'inde ({idx.path.name}) bağlantı/uygulama şeması bulunamadı."
         self._fig_cache[idx.path] = (found, note)
@@ -1772,6 +1793,13 @@ class _Locator:
             quote = obj.get("quote") if isinstance(obj, dict) else None
             if not isinstance(quote, str) or not quote.strip():
                 return None
+            if _BOILERPLATE.search(quote):           # sayfa üst/alt bilgisi kanıt değildir
+                messages += [{"role": "assistant", "content": res.content or ""},
+                             {"role": "user", "content": "That passage is a page header/footer (page number, "
+                                                         "revision, copyright, web address). Copy a passage from "
+                                                         "the body text that supports the statement, or return "
+                                                         "null."}]
+                continue
             hits = idx.find(quote.strip(), MAX_HITS + 1)
             if hits:
                 page = obj.get("page")
