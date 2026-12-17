@@ -3055,7 +3055,13 @@ CONNECTOR_BIAS_RULE = ("When a finding is about a missing pull-up / pull-down or
                        "still report the finding with the same status and the same affects_function decision, but "
                        "say it in the finding text and the reasoning, naming the connector pin, e.g. \"Sinyal J5.3 "
                        "konnektöründen geliyor; pull-up/pull-down karşı kartta olabilir, karşı kart kontrol "
-                       "edilmeli.\"")
+                       "edilmeli.\" Apply the same to the parts driven by that signal: when a finding about another "
+                       "part (an op-amp output driving a transistor that may turn on unexpectedly, a node pulled to "
+                       "ground, a logic gate, a comparator…) follows from such a connector-fed input, trace it back "
+                       "(nets, \"paths\", the parts in between), name the connector pin and the chain in the finding "
+                       "text and the reasoning, and say that the finding depends on the same condition, e.g. \"Bu "
+                       "durum U3 girişinin J5.3'ten gelen sinyaline bağlı; karşı kartta pull-up/pull-down varsa Q4 "
+                       "istenmeden açılmaz.\" Keep its status and affects_function decision as well.")
 for _name in ("SYSTEM_REVIEW_ALL", "SYSTEM_REVIEW_ISSUES", "SYSTEM_REVIEW_BOARD"):
     globals()[_name] = globals()[_name].replace(
         "All text values in Turkish", IMPACT_RULE + " " + CONNECTOR_BIAS_RULE + " All text values in Turkish", 1)
