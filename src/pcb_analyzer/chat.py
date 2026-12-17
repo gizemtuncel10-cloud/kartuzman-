@@ -347,10 +347,18 @@ class BoardKnowledge:
             return f"{net}: " + ", ".join(ends[:4]) + (f" (+{len(ends) - 4})" if len(ends) > 4 else "")
         return None
 
+    def _net_brief(self, net: str, skip: set[str]) -> str:
+        """Yolun bittiği uçsuz net: üzerindeki diğer parçalar ya da hiçbiri."""
+        rest = [self.pin_label(r, pin) for r, pin in self.net_members.get(net, []) if r not in skip]
+        if not rest:
+            return f"{net} (net'te başka parça yok)"
+        return f"{net} (net'te: " + ", ".join(rest[:6]) + (f" +{len(rest) - 6}" if len(rest) > 6 else "") + ")"
+
     def series_paths(self, refdes: str, net: str) -> list[str]:
         """Pinin net'inden iki pinli seri elemanlar üzerinden yollar ("→ L1 (10uH) → FB3 (ferrit) → 5V (ray, 5 V)").
-        Bobin, ferrit ve 0 Ω üzerinden devam eder; dirençte durur (seri ya da çekme direnci olabilir, öbür ucu
-        yazılır); kondansatörden geçmez. Entegre/ayrık/konnektör ya da raya ulaşınca durur. DNP parçada durur."""
+        Kondansatörden geçmez; entegre/ayrık/konnektör ya da raya ulaşınca durur; DNP parçada durur. Öbür ucunda
+        bunlardan biri olmayan net'te sonraki seri parçaya (direnç dahil, ara net adıyla) geçer; devam yoksa net'teki
+        diğer parçaları yazar."""
         paths: list[str] = []
 
         def walk(cur: str, steps: list[str], seen_nets: set[str], seen_parts: set[str]) -> None:
@@ -370,11 +378,23 @@ class BoardKnowledge:
                 if not self.comps[r].get("populated", True):
                     paths.append(" → ".join(chain + [other]))
                     continue
-                end = self._net_end(other, seen_parts | {r})
-                if kind == "resistor" or end is not None or len(chain) >= MAX_PATH_STEPS:
-                    paths.append(" → ".join(chain + [end or other]))
+                own = [pin for x, pin in self.net_members.get(other, []) if x == refdes]
+                end = (f"{other}: " + ", ".join(f"{refdes}.{pin}" for pin in own) + " (aynı parçanın pini)" if own
+                       else self._net_end(other, seen_parts | {r}))
+                if end is not None:
+                    paths.append(" → ".join(chain + [end]))
                     continue
-                walk(other, chain, seen_nets | {other}, seen_parts | {r})
+                if len(seen_parts) >= MAX_PATH_STEPS:     # seen_parts: sorulan parça + yoldaki parçalar
+                    paths.append(" → ".join(chain + [self._net_brief(other, seen_parts | {r})])
+                                 + f" … (izleme {MAX_PATH_STEPS} adımda kesildi, yol devam ediyor olabilir)")
+                    continue
+                # Öbür uçta entegre/konnektör/ray yoksa sonraki seri parçaya geçilir (dirençler dahil; kullanıcı
+                # bildirimi, 2026-12-17: RST → R1 → /N$77075 → R2 → 3V3_ADJ yolu R1'de bitiyordu). Devam yoksa
+                # net'te ne olduğu yazılır.
+                before = len(paths)
+                walk(other, chain + [other] if kind == "resistor" else chain, seen_nets | {other}, seen_parts | {r})
+                if len(paths) == before and len(paths) < MAX_PATHS_PER_PIN:
+                    paths.append(" → ".join(chain + [self._net_brief(other, seen_parts | {r})]))
 
         if net and net not in self.rails:
             walk(net, [], {net}, {refdes})

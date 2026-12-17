@@ -1,8 +1,8 @@
 """Ekran 7: Tasarım kontrolü (kullanıcı isteği ve kararları 2026-12-07).
 
 Tasarım gözden geçirme listesindeki bütün sorular seçilen modelle, blok blok cevaplanır (kullanıcı kararı,
-2026-12-07: "Kod + model" yöntemi kaldırıldı). Kaynak analiz dosyası (kart bilgi JSON'u) ya da analiz dosyası yoksa
-netlist + datasheet klasörüdür; kod yalnız modele gidecek veriyi hazırlar. Sonuç
+2026-12-07: "Kod + model" yöntemi kaldırıldı). Kaynak analiz dosyasıdır (kart bilgi JSON'u; 2026-12-17'den beri netlist
+seçilmez, isteğe bağlı datasheet klasörü MPN'lerle eşleşir); kod yalnız modele gidecek veriyi hazırlar. Sonuç
 ``tasarim_kontrolu.json/.md/.xlsx`` olarak analiz dosyasının klasörüne yazılır (dışa aktarmaya dahildir).
 PDF raporu (kullanıcı kararları, 2026-12-13, 2026-12-14): Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek sorular ve türe göre gruplu bütün uyumsuzluklar; bulgu başına netlist,
 datasheet JSON'u, datasheet PDF'inden ve şematik PDF'inden vurgulu kesitler (``pdf_report.py``).
@@ -53,24 +53,23 @@ class ReviewPage(QWidget):
         self._stop = threading.Event()   # "Durdur": kalan sorular bırakılır, cevaplananlar korunur
         self._run_id = 0
         self._shown: list = []          # dr.Answer ya da dr.Issue
-        # Bu sayfaya özel netlist + datasheet klasörü (kullanıcı isteği, 2026-12-07): uygulamanın yüklü kartını
-        # (ray onayı, bloklar) değiştirmez; yalnız aynı kartın netlist'iyse kullanılır.
+        # Bu sayfaya özel datasheet klasörü (netlist'siz; kullanıcı kararı, 2026-12-17: "Netlist aç…" kalktı).
+        # Datasheet'ler analiz dosyasının MPN'leriyle eşleşir (dr.DatasheetFolder); Girdi ekranının kartına dokunmaz.
         self.board = None
-        self.netlist_path: str | None = None
         self.datasheet_dir: str | None = None
         self._load_task = None
         self._pdf_task = None
         self._pdf_prefix = ""
-        self.review_doc: dict | None = None     # kontrolde kullanılan belge (analiz dosyası yoksa netlist'ten kurulan)
+        self.review_doc: dict | None = None     # kontrolde kullanılan belge (analiz dosyası + eklenen datasheet.ler)
         self.review_board = None
         self.pdf_path: Path | None = None
 
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
             "7. Tasarım kontrolü",
-            "Tasarım gözden geçirme sorularının hepsini seçilen model blok blok cevaplar. Kaynak analiz dosyası ya da "
-            "(analiz dosyası yoksa) netlist + datasheet klasörüdür; modele bağlantılar (netlist) ve datasheet'ler "
-            "gider. Model soruların dışında gördüğü uyumsuzlukları da listeler. Veri yetmeyen sorular "
+            "Tasarım gözden geçirme sorularının hepsini seçilen model blok blok cevaplar. Kaynak analiz dosyasıdır "
+            "(analiz bitince kendiliğinden yüklenir, sonradan \"Analiz dosyası aç…\" ile açılır); modele bağlantılar "
+            "ve datasheet'ler gider. Model soruların dışında gördüğü uyumsuzlukları da listeler. Veri yetmeyen sorular "
             "\"Değerlendirilemedi\" olur.",
         ))
 
@@ -86,18 +85,14 @@ class ReviewPage(QWidget):
         layout.addLayout(top)
 
         files = QHBoxLayout()
-        files.addWidget(QLabel("Netlist / datasheet:"))
+        files.addWidget(QLabel("Datasheet:"))
         self.board_label = QLabel()
         self.board_label.setWordWrap(True)
         files.addWidget(self.board_label, 1)
-        self.netlist_button = QPushButton("Netlist aç…")
-        self.netlist_button.setToolTip("Analiz dosyasının netlist'i (isteğe bağlı): dönüştürücü uyarıları ve BOM parça "
-                                       "numaraları da kontrol edilir.")
-        self.netlist_button.clicked.connect(lambda: self.choose_netlist())
-        files.addWidget(self.netlist_button)
         self.datasheet_button = QPushButton("Datasheet klasörü…")
-        self.datasheet_button.setToolTip("İsteğe bağlı: analiz dosyasında datasheet'i olmayan parçalar için eşleşen "
-                                         "datasheet'ler kullanılır.")
+        self.datasheet_button.setToolTip("İsteğe bağlı: datasheet JSON klasörü. Analiz dosyasındaki MPN'lerle eşleşir; "
+                                         "analizde datasheet'i olmayan parçalara eklenir, netlist'te olmayan datasheet "
+                                         "pinleri bulunur.")
         self.datasheet_button.clicked.connect(lambda: self.choose_datasheet_dir())
         files.addWidget(self.datasheet_button)
         layout.addLayout(files)
@@ -226,6 +221,9 @@ class ReviewPage(QWidget):
         meta = doc.get("meta") or {}
         self.source_label.setText(f"{meta.get('board_name') or 'kart'}: {len(doc.get('components') or [])} parça, "
                                   f"{len(doc.get('blocks') or [])} blok. {source}")
+        self.board = None                 # datasheet eşleşmesi analiz dosyasına bağlı: yeniden eşleştirilir
+        if self.datasheet_dir:
+            self.load_board()
         self._update_board_label()
         writer = (doc.get("board_summary") or {}).get("written_by")
         if writer and self.model_combo.findData(writer) >= 0:
@@ -257,54 +255,32 @@ class ReviewPage(QWidget):
         self.load_document(doc, Path(path).name, Path(path).parent)
         return True
 
-    # --- netlist + datasheet (isteğe bağlı) -----------------------------------------------------------------
+    # --- datasheet klasörü (isteğe bağlı) --------------------------------------------------------------------
 
     def active_board(self):
-        """Kontrolde kullanılan kart: bu sayfada seçilen, yoksa Girdi ekranında yüklenen; yalnız aynı kartsa."""
+        """Kontrolde kullanılan datasheet kaynağı: bu sayfada seçilen klasör, yoksa Girdi ekranında yüklenen kart;
+        yalnız analiz dosyasıyla aynı kartsa."""
         for board in (self.board, self.state.board):
             if self.doc is not None and dr.same_board(self.doc, board):
                 return board
         return None
 
     def _update_board_label(self) -> None:
-        parts = []
-        if self.netlist_path:
-            parts.append(Path(self.netlist_path).name)
-        if self.datasheet_dir:
-            parts.append(f"datasheet: {Path(self.datasheet_dir).name}")
-        chosen = (", ".join(parts) + ". ") if parts else ""
+        chosen = f"{Path(self.datasheet_dir).name}. " if self.datasheet_dir else ""
         if self._load_task is not None:
             text = chosen + "Yükleniyor…"
         elif self.doc is None:
-            board = self.board or self.state.board
-            if board is not None:
-                where = "bu sayfada seçilen" if board is self.board else "Girdi ekranında yüklenen"
-                text = (chosen + f"Analiz dosyası yok: kontrol {where} netlist'le yapılır (bloklar ve raylar kodla "
-                        "çıkarılır, blok işlev/özet bilgisi olmaz).")
-            else:
-                text = chosen or "Seçilmedi. Analiz dosyası yoksa netlist (ve datasheet klasörü) ile de çalışır."
-        elif self.active_board() is not None:
-            board = self.active_board()
-            where = "bu sayfada seçilen" if board is self.board else "Girdi ekranında yüklenen"
-            ds = sum(1 for m in (getattr(board, "matches", None) or {}).values() if m.datasheet is not None)
-            text = (chosen + f"Kullanılıyor ({where} netlist, analiz dosyasıyla aynı kart; {ds} parçanın datasheet'i "
-                    "eşleşti). Netlist uyarıları ve BOM parça numaraları da kontrol edilir.")
+            text = chosen + "Önce analiz dosyası gerekiyor."
         elif self.board is not None:
-            text = (chosen + "Seçilen netlist analiz dosyasının netlist'i değil (netlist özeti farklı); kullanılmıyor. "
-                    "Analizde kullanılan netlist'i seçin.")
+            text = (chosen + f"{self.board.file_count} datasheet, {len(self.board.matches)} parça analiz dosyasının "
+                    "MPN'leriyle eşleşti.")
+        elif self.datasheet_dir and not (self.doc.get("meta") or {}).get("netlist_hash"):
+            text = chosen + "Analiz dosyasında netlist özeti yok; datasheet klasörü kullanılamıyor."
+        elif self.active_board() is not None:
+            text = "Girdi ekranında yüklenen kartın datasheet'leri kullanılıyor (aynı kart)."
         else:
-            text = chosen + "Yüklü değil (isteğe bağlı): kontrol analiz dosyasıyla yapılır."
+            text = "Seçilmedi (isteğe bağlı): kontrol analiz dosyasındaki datasheet bilgisiyle yapılır."
         self.board_label.setText(text)
-
-    def choose_netlist(self, path: str | None = None) -> bool:
-        if path is None:
-            start = str(Path(self.netlist_path).parent if self.netlist_path else
-                        Path(self.config.last_netlist_path).parent if self.config.last_netlist_path else Path.home())
-            path, _ = QFileDialog.getOpenFileName(self, "Netlist", start, "Netlist JSON (*.json)")
-            if not path:
-                return False
-        self.netlist_path = path
-        return self.load_board()
 
     def choose_datasheet_dir(self, path: str | None = None) -> bool:
         if path is None:
@@ -313,22 +289,24 @@ class ReviewPage(QWidget):
             if not path:
                 return False
         self.datasheet_dir = path
-        if not self.netlist_path:
-            self.status.setText("Datasheet klasörü seçildi. Datasheet'lerin parçalarla eşleşmesi için netlist'i de seçin.")
+        if self.doc is None:
+            self.status.setText("Datasheet klasörü seçildi; analiz dosyası açılınca eşleştirilir.")
             self._update_board_label()
             return True
         return self.load_board()
 
     def load_board(self) -> bool:
-        from ...loading import load_board
-        if not self.netlist_path or self._load_task is not None:
+        """Datasheet klasörünü arka planda tarar ve analiz dosyasının parçalarıyla eşleştirir."""
+        if not self.datasheet_dir or self.doc is None or self._load_task is not None:
             return False
-        netlist, ds_dir = self.netlist_path, self.datasheet_dir
-        patterns = self.config.patterns
-        no_pn_dnp = self.config.thresholds.dnp_without_part_number
-        task = BackgroundTask(lambda report, _token: load_board(netlist, ds_dir, patterns, report,
-                                                                dnp_without_part_number=no_pn_dnp))
-        task.signals.progress.connect(lambda done, total, msg: self.status.setText(f"Netlist: {msg} ({done}/{total})"))
+        if not (self.doc.get("meta") or {}).get("netlist_hash"):
+            self.board = None
+            self._update_board_label()
+            return False
+        doc, folder = self.doc, self.datasheet_dir
+        self._loading_doc = doc
+        task = BackgroundTask(lambda report, _token: dr.DatasheetFolder(doc, folder, report))
+        task.signals.progress.connect(lambda done, total, msg: self.status.setText(f"Datasheet: {msg} ({done}/{total})"))
         task.signals.finished.connect(self._on_board_loaded)
         task.signals.failed.connect(self._on_board_failed)
         self._load_task = task.start()
@@ -338,23 +316,20 @@ class ReviewPage(QWidget):
 
     def _on_board_loaded(self, board) -> None:
         self._load_task = None
+        if self.doc is not getattr(self, "_loading_doc", None):    # yüklenirken başka analiz açıldı
+            self.load_board()
+            return
         self.board = board
         self.result, self.written = None, []      # kaynak değişti: eski sonuç geçersiz
-        if self.doc is None:
-            msg = ("Netlist yüklendi. Analiz dosyası olmadan da başlatılabilir (bloklar ve raylar kodla çıkarılır); "
-                   "analiz dosyası açılırsa o kullanılır.")
-        elif dr.same_board(self.doc, board):
-            msg = "Netlist yüklendi; analiz dosyasıyla aynı kart. \"Kontrolü başlat\" ile sorular cevaplanır."
-        else:
-            msg = "Seçilen netlist analiz dosyasının netlist'i değil; kontrol yalnız analiz dosyasıyla yapılır."
-        self.status.setText(msg)
+        self.status.setText(f"Datasheet klasörü yüklendi: {len(board.matches)} parça eşleşti. \"Kontrolü başlat\" "
+                            "ile sorular cevaplanır.")
         self._update_board_label()
         self._render()
 
     def _on_board_failed(self, message: str) -> None:
         self._load_task = None
         self.board = None
-        self.status.setText(f"Netlist yüklenemedi: {message}")
+        self.status.setText(f"Datasheet klasörü yüklenemedi: {message}")
         self._update_board_label()
         self._update_buttons()
 
@@ -375,7 +350,7 @@ class ReviewPage(QWidget):
         """Bütün sorular modelle: belge (analiz dosyası yoksa netlist'ten) ve değerlendirme arka planda; sonuç
         bitince gösterilir. ``issues_only``: sorular sorulmaz, yalnız uyumsuzluklar. ``client`` testler içindir."""
         from ...llm import make_client
-        from ...tokens import PROMPT_RESERVE_TOKENS, block_budget
+        from ...tokens import PROMPT_RESERVE_TOKENS
         if self._task is not None or self._load_task is not None:
             return False
         settings = self.config.design_review
@@ -392,23 +367,15 @@ class ReviewPage(QWidget):
                                 "işaretleyin.")
             return False
         doc = self.doc
-        if doc is None:
-            board = self.board or self.state.board
-            if board is None:
-                return False
-            same_state = board is self.state.board
-            rails = self.state.verified_rails if same_state else None
-            blocks = self.state.blocks if same_state else None
-            discs = self.state.discrepancies if same_state else None
-            source = f"Netlist: {Path(board.netlist.source_file or 'netlist').name} (analiz dosyası yok)"
-        else:
-            board, rails, blocks, discs, source = self.active_board(), None, None, None, self.source or ""
+        if doc is None:                   # analiz dosyası şart (kullanıcı kararı, 2026-12-17)
+            self.status.setText("Önce analiz dosyası gerekiyor: analizi çalıştırın ya da \"Analiz dosyası aç…\".")
+            return False
+        board, source = self.active_board(), self.source or ""
         if client is None and model is not None:
             client = make_client(model, self.config)
         window = model.context_window * model.input_budget_ratio if model else 40_000 + PROMPT_RESERVE_TOKENS
         budget = max(int(window) - PROMPT_RESERVE_TOKENS, 2_000)
         max_out = model.max_output_tokens if model else 8192
-        split_budget = (block_budget(self.config, [model_id])[0] if model else 0) or budget
         cpt = self.config.thresholds.chars_per_token
         rounds = max(1, self.config.thresholds.max_correction_rounds)
         config = self.config
@@ -422,9 +389,6 @@ class ReviewPage(QWidget):
             cancelled = lambda: token.cancelled or stop.is_set()      # noqa: E731
             notes = []
             d = doc
-            if d is None:
-                report(0, 1, "netlist'ten belge kuruluyor (raylar, bloklar)")
-                d, notes = dr.board_document(board, config, rails, blocks, discs, split_budget)
             run = dr.run_issues_review if issues_only else dr.run_all_model_review
             res = run(d, settings, board, client, budget, cpt, rounds, max_out, report, cancelled, source, name, notes)
             return run_id, res, d, board
@@ -622,7 +586,7 @@ class ReviewPage(QWidget):
     def _update_buttons(self) -> None:
         running = self._task is not None
         loading = self._load_task is not None
-        has_input = self.doc is not None or self.board is not None or self.state.board is not None
+        has_input = self.doc is not None
         has_model = self.model_combo.currentData() is not None
         has_questions = bool(dr.excel_questions(self.config.design_review))
         self.start_button.setEnabled(has_input and has_model and has_questions and not running and not loading)
@@ -630,7 +594,6 @@ class ReviewPage(QWidget):
         self.issues_button.setEnabled(has_input and has_model and not running and not loading)
         self.stop_button.setEnabled(running or self._pdf_task is not None)
         self.open_button.setEnabled(not running)
-        self.netlist_button.setEnabled(not running and not loading)
         self.datasheet_button.setEnabled(not running and not loading)
         self.save_button.setEnabled(self.result is not None and not running)
         pdf_busy = self._pdf_task is not None
@@ -653,9 +616,9 @@ class ReviewPage(QWidget):
         if self.result is None:
             self.counts_label.setText("")
             self.detail.setHtml(f"<p style='color:{theme.color('muted')}'>"
-                                + ("Bir analiz dosyası (<b>Analiz dosyası aç…</b>: <code>merged_best.json</code>) ya da "
-                                   "<b>Netlist aç…</b> ile netlist (isteğe bağlı datasheet klasörü) seçin."
-                                   if self.doc is None and self.board is None and self.state.board is None else
+                                + ("Analizi çalıştırın ya da <b>Analiz dosyası aç…</b> ile daha önce üretilmiş "
+                                   "<code>merged_best.json</code> / <code>modelN.json</code> dosyasını seçin."
+                                   if self.doc is None else
                                    "<b>Kontrolü başlat</b> ile sorular cevaplanır.") + "</p>")
             self.table.blockSignals(False)
             return

@@ -756,3 +756,22 @@ def test_assess_impacts_and_functional_impact_list():
     assert "functional_impacts" in res.to_dict()
     md = dr.markdown(res)
     assert "## Kartın işlevini etkileyen bulgular" in md and "U2 yanlış okur" in md
+
+
+def test_datasheet_folder_without_netlist(analysed):
+    """Kullanıcı kararı (2026-12-17): sayfada netlist yok; datasheet klasörü analiz dosyasının MPN'leriyle eşleşir."""
+    doc, board, tmp = analysed
+    folder = dr.DatasheetFolder(doc, tmp / "in" / "datasheets" if (tmp / "in" / "datasheets").exists()
+                                else next(p for p in (tmp / "in").iterdir() if p.is_dir()))
+    assert dr.same_board(doc, folder) and folder.file_count and folder.matches
+    passive = {c["refdes"] for c in doc["components"] if c.get("category") == "passive"}
+    assert not passive & set(folder.matches)
+    stripped = json.loads(json.dumps(doc))
+    for c in stripped["components"]:
+        c.pop("datasheet", None)
+        c["datasheet_status"] = "missing"
+    out, notes = dr.with_board_datasheets(stripped, folder)
+    assert notes and any(c.get("datasheet_source") == "review_datasheet_dir" for c in out["components"])
+    res = dr.run_all_model_review(out, DesignReviewSettings(), folder, client=AllReviewer(), budget_tokens=60_000,
+                                  max_output_tokens=4096)
+    assert res.answers and not any("netlist'i yüklü değil" in n for n in res.notes)

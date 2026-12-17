@@ -467,12 +467,12 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     review.refresh_models()
 
 
-def test_review_page_own_netlist_and_datasheets(window, app, tmp_path):
-    """Kullanıcı isteği (2026-12-07): tasarım kontrolü sayfasında analiz dosyası + netlist + datasheet klasörü."""
+def test_review_page_analysis_file_and_datasheets(window, app, tmp_path):
+    """Kullanıcı kararı (2026-12-17): tasarım kontrolü yalnız analiz dosyasıyla, sonradan da çalışır; netlist
+    seçilmez, datasheet klasörü analiz dosyasının MPN'leriyle eşleştirilir."""
     from fake_llm import responder
     from mock_llm_server import MockLLMServer
     from pcb_analyzer import cli
-    from scenario_boards import board_a
     from synthetic import small_board
     from test_end_to_end import config_for, write_board
     nl, ds = write_board(tmp_path / "in", small_board)
@@ -480,31 +480,22 @@ def test_review_page_own_netlist_and_datasheets(window, app, tmp_path):
         cli.run_all(nl, ds, tmp_path / "out", config_for(srv.url, ("good", "good", "good")), ["model1", "model2"],
                     log=lambda *_: None)
     review = window.review_page
-    assert window.state.board is None and "Seçilmedi" in review.board_label.text()
+    assert not hasattr(review, "netlist_button") and not hasattr(review, "choose_netlist")
+    assert window.state.board is None and "Önce analiz dosyası" in review.board_label.text()
+    assert not review.start_button.isEnabled()
+    assert review.choose_datasheet_dir(str(ds)) and "analiz dosyası açılınca" in review.status.text()
     assert review.open_file(str(tmp_path / "out" / "merged_best.json"))
-    assert "Yüklü değil" in review.board_label.text() and review.active_board() is None
-    assert review.choose_datasheet_dir(str(ds)) and "netlist'i de seçin" in review.status.text()
-    assert review.choose_netlist(str(nl))
     assert not review.start_button.isEnabled()          # yüklenirken başlatılamaz
     _wait_for_tasks(app)
     assert review.active_board() is review.board and window.state.board is None   # uygulamanın kartı değişmez
-    assert "Kullanılıyor" in review.board_label.text() and "datasheet'i" in review.board_label.text()
+    assert "eşleşti" in review.board_label.text() and review.board.matches
     from test_design_review import AllReviewer
     assert review.start(client=AllReviewer(), issues_only=True)      # yalnız uyumsuzluk (kullanıcı, 2026-12-16)
     _wait_for_tasks(app)
     assert review.result.answers == [] and any(i.source == "model" for i in review.result.issues)
     assert review.start(client=AllReviewer())
     _wait_for_tasks(app)
-    assert not any("netlist'i yüklü değil" in n for n in review.result.notes)
-    assert any("datasheet" in n.lower() for n in review.result.notes) or review.result.answers
-    other, _ = write_board(tmp_path / "other", lambda: board_a()[:2])
-    assert review.choose_netlist(str(other))
-    _wait_for_tasks(app)
-    assert review.active_board() is None and "kullanılmıyor" in review.board_label.text()
-    assert review.result is None
-    review.choose_netlist(str(tmp_path / "yok.json"))
-    _wait_for_tasks(app)
-    assert "Netlist yüklenemedi" in review.status.text() and review.netlist_button.isEnabled()
+    assert review.result.answers and not any(a.status == "model_bekliyor" for a in review.result.answers)
 
 
 def test_chat_page_without_analysis(window, app):
@@ -869,17 +860,26 @@ def test_rail_net_names_can_be_copied(window, app):
     assert "(olası)" not in QApplication.clipboard().text()
 
 
-def test_review_page_netlist_only_all_questions_by_model(window, app, tmp_path):
-    """Kullanıcı isteği (2026-12-07): analiz dosyası olmadan netlist + datasheet; tüm sorular modelle."""
+def test_review_page_analysis_doc_all_questions_by_model(window, app, tmp_path):
+    """Kullanıcı isteği (2026-12-07): tüm sorular modelle; soru-cevapta aç ve PDF raporu."""
+    import json
+    from pcb_analyzer import design_review as dr
+    from pcb_analyzer.config import AppConfig
+    from pcb_analyzer.loading import load_board
     from synthetic import small_board
     from test_design_review import AllReviewer
     from test_end_to_end import write_board
     nl, ds = write_board(tmp_path / "in", small_board)
+    cfg = AppConfig()
+    doc, _ = dr.board_document(load_board(nl, ds, cfg.patterns), cfg)
+    analysis = tmp_path / "analiz" / "model1.json"
+    analysis.parent.mkdir()
+    analysis.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     review = window.review_page
     assert not review.start_button.isEnabled()
-    assert review.choose_datasheet_dir(str(ds)) and review.choose_netlist(str(nl))
+    assert review.choose_datasheet_dir(str(ds)) and review.open_file(str(analysis))
     _wait_for_tasks(app)
-    assert review.doc is None and "Analiz dosyası yok" in review.board_label.text()
+    assert review.doc is not None and "eşleşti" in review.board_label.text()
     saved = window.config.design_review.question_list          # Excel listesi yoksa başlatılamaz
     window.config.design_review.question_list = []
     review.refresh_models()
@@ -892,10 +892,10 @@ def test_review_page_netlist_only_all_questions_by_model(window, app, tmp_path):
     _wait_for_tasks(app)
     res = review.result
     assert res is not None and rev.calls and all(a.source == "model" for a in res.answers)
-    assert any("varsayılan işaretli" in n for n in res.notes) and "Netlist" in res.source
+    assert "model1.json" in res.source
     assert not any(a.status == "model_bekliyor" for a in res.answers)
     assert res.issues and review.table.rowCount() == len(res.answers) + len(res.issues)
-    # Soru-cevap (kullanıcı isteği, 2026-12-17): analiz dosyası yokken kontrol belgesi kaynak olur.
+    # Soru-cevap (kullanıcı isteği, 2026-12-17): kontrol sonucu soru-cevaba da yüklenir.
     chat = window.chat_page
     assert chat.session is not None and chat.session.knowledge.review is not None
     assert "Bu oturumun tasarım kontrolü" in chat.review_label.text() and "⚠" not in chat.review_label.text()

@@ -181,9 +181,27 @@ def test_series_paths_stop_at_resistor_and_dnp():
     pins = {p["pin"]: p for p in kb.component_context("U2", False)["pins"]}
     out = pins["1"]["path"]
     assert "→ R12 (10k) → INA-: U2.2 (Op-Amp)" not in out          # kendi pinine dönen yol: U2 atlanır
-    assert any(x.startswith("→ R12 (10k) → INA-") for x in out)     # geri besleme direnci, öteye geçmez
+    assert "→ R12 (10k) → INA-: U2.2 (aynı parçanın pini)" in out    # geri besleme: kendi pininde durur
     assert not any("J1" in x or "SIG" in x for x in out)            # R12 → R13 → J1 zinciri izlenmez
     assert "→ FB9 (FerriteBead) [DNP, dizili değil] → OUT_F" in out  # DNP ferrit: yol açık, U7'ye gidilmez
+
+
+def test_series_paths_continue_past_resistor_to_bare_net():
+    """Kullanıcı bildirimi (2026-12-17): RST → R1 → /N$77075 → R2 → 3V3_ADJ; yol R1'de bitiyordu."""
+    doc = _path_doc()
+    def comp(ref, typ, cat, pins, value=None):
+        return {"refdes": ref, "type": typ, "category": cat, "value": value, "populated": True, "block_id": "B01",
+                "pins": [{"pin": str(i), "net": n} for i, n in enumerate(pins, 1)]}
+    doc["components"] += [comp("U9", "Supervisor", "ic", ["RST", "3V3", "GND"]),
+                          comp("R1", "Resistor", "passive", ["RST", "/N$77075"], "1k"),
+                          comp("R2", "Resistor", "passive", ["/N$77075", "3V3_ADJ"], "10k"),
+                          comp("U8", "Regulator", "ic", ["3V3_ADJ", "5V", "GND"]),
+                          comp("R3", "Resistor", "passive", ["RST", "/N$9"], "1k"),
+                          comp("C3", "Capacitor", "passive", ["/N$9", "GND"], "100nF")]
+    kb = BoardKnowledge(doc)
+    out = {p["pin"]: p for p in kb.component_context("U9", False)["pins"]}["1"]["path"]
+    assert "→ R1 (1k) → /N$77075 → R2 (10k) → 3V3_ADJ: U8.1 (Regulator)" in out, out
+    assert "→ R3 (1k) → /N$9 (net'te: C3.1 (Capacitor))" in out, out
 
 
 def test_component_blocks_added_once():

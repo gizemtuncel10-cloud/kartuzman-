@@ -2440,6 +2440,47 @@ def same_board(doc: dict, board) -> bool:
     return board is not None and bool(h) and h == getattr(board.netlist, "sha256", None)
 
 
+@dataclass
+class _NoNetlist:
+    """Netlist'siz kaynak: analiz dosyasının netlist özeti; netlist bileşeni ve sorunu yok."""
+    sha256: str | None
+    components: dict = field(default_factory=dict)
+    issues: list = field(default_factory=list)
+
+
+class DatasheetFolder:
+    """Tasarım kontrolü için netlist'siz datasheet klasörü (kullanıcı kararı, 2026-12-17: sayfadan "Netlist aç…"
+    kalktı). Datasheet'ler analiz dosyasındaki parçaların MPN'leriyle eşleştirilir (pasifler hariç); ``LoadedBoard``
+    yerine geçer (``datasheet_for``, ``matches``, ``netlist.sha256`` = analiz dosyasının netlist özeti)."""
+
+    def __init__(self, doc: dict, folder, progress=None) -> None:
+        from .datasheets.loader import scan_datasheets
+        from .datasheets.matching import DatasheetMatcher
+        report = progress or (lambda *_: None)
+        report(0, 2, "Datasheet'ler taranıyor")
+        self.folder = str(folder)
+        self.datasheets = scan_datasheets(folder)
+        self.netlist = _NoNetlist((doc.get("meta") or {}).get("netlist_hash"))
+        report(1, 2, "Eşleştiriliyor")
+        matcher = DatasheetMatcher(self.datasheets.datasheets)
+        self.matches = {}
+        for c in doc.get("components") or []:
+            if not isinstance(c, dict) or not c.get("refdes") or c.get("category") == "passive":
+                continue
+            m = matcher.match(c.get("mpn"))
+            if m.datasheet is not None:
+                self.matches[c["refdes"]] = m
+        report(2, 2, "Tamamlandı")
+
+    def datasheet_for(self, refdes: str):
+        m = self.matches.get(refdes)
+        return m.datasheet if m is not None else None
+
+    @property
+    def file_count(self) -> int:
+        return len(self.datasheets.datasheets)
+
+
 def with_board_datasheets(doc: dict, board) -> tuple[dict, list[str]]:
     """Analiz dosyasında datasheet'i olmayan (pasif dışı) parçalara yüklü datasheet klasöründen eşleşen datasheet'i
     ekler (kullanıcı isteği, 2026-12-07: tasarım kontrolüne netlist + datasheet klasörü verilebilsin). Yalnız aynı
@@ -2694,7 +2735,9 @@ def board_paths(view: BoardView, r: str, net: str) -> list[str]:
             if other in seen_nets:
                 continue
             chain = steps + [_part_label(view, x)]
-            end = _trace_end(view, other, seen_parts | {x, r})
+            own = [q for y, q in view.all_members.get(other, []) if y == r]
+            end = (f"{other}: " + ", ".join(f"{r}.{q}" for q in own) + " (aynı parçanın pini)" if own
+                   else _trace_end(view, other, seen_parts | {x, r}))
             if end is not None:
                 paths.append(" → ".join(chain + [end]))
                 continue
