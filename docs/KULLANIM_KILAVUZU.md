@@ -332,7 +332,7 @@ Bütün soruları seçilen model cevaplar; kod hiçbir soruyu değerlendirmez, y
 - Tablo: yüklenen her soru işaretli gelir; işareti kaldırılan soru sorulmaz. İşaret soru metnine bağlıdır, yeniden yüklemede korunur (metni değişen soru yeni sayılır ve işaretli gelir). Soru metni burada değiştirilemez; Excel'den değiştirilir. Satırın ipucunda doğrulama yöntemi ve örnekler görünür.
 - **Şablon Excel kaydet…**: bu sütunlarla, 53 soru ve taslak doğrulama yöntemi / örnekler / kritiklik dolu bir şablon yazar; kendi kurallarınıza göre düzeltip yükleyin.
 
-Soru-cevap ekranı şimdilik tasarım kontrolü sonucunu kullanmaz.
+Tasarım kontrolünün sonuçları Soru-cevap ekranında da sorulabilir (bkz. 9. bölüm, "Tasarım kontrolü bulguları"). Seçili satırın üstündeki **Soru-cevapta aç** düğmesi o soruyu ya da uyumsuzluğu Soru-cevap ekranında açar.
 
 **Boşta kalan enable/kontrol pini:** her pinin bağlantısı ("bağlantısız", "net'te başka dizili parça yok") ve netlist'te hiç olmayan datasheet pinleri modele gittiği için model bunları kendisi değerlendirir (ör. Q33).
 
@@ -368,6 +368,14 @@ Kart hakkında serbest soru sorulur. Örnek sorular:
 - Model kart test tasarım mühendisi gibi düşünür ve bağlantıları devre bilgisiyle yorumlar; kendi çıkarımlarını "çıkarım:" diye belirtir. Cevaplar ayrıntılıdır.
 - Cevapta kartta olmayan bir refdes geçerse ⚠ uyarısı çıkar.
 - Kartta olmayan bir parça sorulursa ("U99 nedir?") model bunu söyler.
+
+**Tasarım kontrolü bulguları:**
+- Tasarım kontrolü bitince sonucu bu ekrana da kendiliğinden yüklenir. Kaydedilmiş bir kontrol için **Tasarım kontrolü aç…** ile `tasarim_kontrolu.json` seçilir. Kontrol başka bir netlist'le yapılmışsa satırda ⚠ uyarısı çıkar. Analiz dosyası olmadan yapılan kontrolde, kontrolün kullandığı belge soru-cevabın kaynağı olur.
+- Soruda kimlik geçerse o kaydın tamamı modele gider: "Q12 neden uygun değil?", "M005'i açıkla", "D003 ne demek?". Bulguda adı geçen parçaların pinleri, yolları ve datasheet'i de kendiliğinden eklenir; model bulguyu gerçek bağlantıyla karşılaştırıp neden sorun olduğunu, kanıtı, riski ve düzeltmeyi anlatır.
+- Parça sorulduğunda ("U5 ile ilgili bulgular neler?") o parçanın geçtiği bulgular kısa olarak gider. "Hata/Yüksek bulguları listele", "Kartın işlevini etkileyen bulgular neler?" gibi genel sorularda sonucun özeti gider.
+- Tasarım kontrolü ekranında **Soru-cevapta aç** düğmesi seçili kaydı buraya getirir ve giriş kutusuna "… bulgusunu açıkla" sorusunu yazar. Sonraki devam soruları ("neden?", "nasıl düzeltilir?") bu kayda dayanır.
+- **İtiraz:** "Bence uygun, R5 var" gibi bir itirazda kayıt bağlamda kalır, yazdığınız parça da eklenir. Model kartın verisiyle yeniden değerlendirir; farklı düşünürse cevabın sonunda "Önerilen yeni sonuç: …" yazar. Kontrol sonucu ve dosyaları değişmez, bu yalnız sohbettir.
+- Kontrol sonuçları da bir modelin yorumudur; model bunlara dayandığında "tasarım kontrolüne göre" der.
 
 **Düğmeler:**
 - **Cevaplayan model:** soruyu cevaplayacak model. Varsayılan, kart özetini yazan modeldir.

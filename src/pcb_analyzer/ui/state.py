@@ -11,6 +11,8 @@ class AppState(QObject):
     board_changed = Signal()
     rails_changed = Signal()
     production_finished = Signal()
+    review_finished = Signal()          # tasarım kontrolü bitti (soru-cevap kullanır, 2026-12-17)
+    open_review_item = Signal(str)      # "Soru-cevapta aç": Q12 / M005 / D003
 
     def __init__(self) -> None:
         super().__init__()
@@ -23,6 +25,11 @@ class AppState(QObject):
         self.block_edits: list[dict] = []   # blok önizlemede onaylanan düzenlemeler (çapa refdes'le)
         self.discrepancies = None  # list[Discrepancy] (SPEC 5 Adım 3)
         self.production = None     # {"results", "outputs", "out_dir", "model_ids"} (SPEC 5 Adım 4)
+        self.review = None         # {"result": ReviewResult.to_dict(), "doc": kontrol edilen belge, "source": str}
+
+    def set_review(self, result: dict, doc: dict | None, source: str) -> None:
+        self.review = {"result": result, "doc": doc, "source": source}
+        self.review_finished.emit()
 
     def set_board(self, board: LoadedBoard | None) -> None:
         if board is not self.board:

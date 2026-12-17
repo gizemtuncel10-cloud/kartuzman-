@@ -16,6 +16,8 @@ from ..widgets import PageHeader
 from ..workers import BackgroundTask
 
 EXAMPLES = "Örn: U11 nereye bağlı? · Görevi ne? · Kartın besleme rayları neler? · Kartın genel işlevi ne?"
+REVIEW_EXAMPLES = ("Tasarım kontrolü: Q12 neden uygun değil? · M005'i açıkla · U5 ile ilgili bulgular neler? · "
+                   "Kartın işlevini etkileyen bulgular neler?")
 
 
 class ChatPage(QWidget):
@@ -27,6 +29,9 @@ class ChatPage(QWidget):
         self.source: str | None = None
         self._task = None
         self._pending: str | None = None
+        self.review: dict | None = None          # tasarım kontrolü sonucu (2026-12-17)
+        self.review_source: str | None = None
+        self.review_warning: str | None = None
 
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
@@ -45,6 +50,17 @@ class ChatPage(QWidget):
         self.open_button.clicked.connect(lambda: self.open_file())
         top.addWidget(self.open_button)
         layout.addLayout(top)
+
+        review_row = QHBoxLayout()
+        review_row.addWidget(QLabel("Tasarım kontrolü:"))
+        self.review_label = QLabel("Yüklü değil (tasarım kontrolü bitince kendiliğinden yüklenir).")
+        self.review_label.setWordWrap(True)
+        review_row.addWidget(self.review_label, 1)
+        self.review_button = QPushButton("Tasarım kontrolü aç…")
+        self.review_button.setToolTip("tasarim_kontrolu.json")
+        self.review_button.clicked.connect(lambda _checked=False: self.open_review_file())
+        review_row.addWidget(self.review_button)
+        layout.addLayout(review_row)
 
         row = QHBoxLayout()
         row.addWidget(QLabel("Cevaplayan model:"))
@@ -78,6 +94,7 @@ class ChatPage(QWidget):
         layout.addWidget(self.status)
 
         self.state.production_finished.connect(self.load_from_production)
+        self.state.review_finished.connect(self.load_from_review)
         self.refresh_models()
         self._render()
 
@@ -92,6 +109,7 @@ class ChatPage(QWidget):
         self.source_label.setText(f"{knowledge.name}: {len(knowledge.comps)} parça, "
                                   f"{len(knowledge.blocks)} blok. {source}; {ds}.")
         self.refresh_models()
+        self._attach_review()
         writer = (doc.get("board_summary") or {}).get("written_by")
         if writer and self.model_combo.findData(writer) >= 0:
             self.model_combo.setCurrentIndex(self.model_combo.findData(writer))
@@ -120,6 +138,71 @@ class ChatPage(QWidget):
             self.status.setText(f"Açılamadı: {exc}")
             return False
         self.load_document(doc, Path(path).name)
+        return True
+
+    # --- tasarım kontrolü (kullanıcı isteği, 2026-12-17) ------------------------------------------
+
+    def set_review(self, review: dict | None, source: str | None) -> None:
+        self.review, self.review_source = review, source
+        self._attach_review()
+
+    def _attach_review(self) -> None:
+        self.review_warning = None
+        if self.session is not None:
+            self.review_warning = self.session.knowledge.attach_review(self.review)
+        if self.review is None:
+            self.review_label.setText("Yüklü değil (tasarım kontrolü bitince kendiliğinden yüklenir).")
+        else:
+            counts = self.review.get("counts") or {}
+            text = (f"{self.review_source}: {len(self.review.get('answers') or [])} soru "
+                    f"({counts.get('uygun_degil', 0)} uygun değil, {counts.get('kismen', 0)} kısmen), "
+                    f"{len(self.review.get('other_issues') or [])} sorular dışı uyumsuzluk.")
+            if self.session is None:
+                text += " Kullanmak için bir analiz dosyası açın."
+            if self.review_warning:
+                text += " ⚠ " + self.review_warning
+            self.review_label.setText(text)
+        self._render()
+
+    def load_from_review(self) -> None:
+        rv = self.state.review or {}
+        if not rv.get("result"):
+            return
+        # Analiz dosyası yoksa (kontrol netlist'ten kurulan belgeyle yapıldıysa) o belge kaynak olur.
+        if self.session is None and rv.get("doc"):
+            self.load_document(rv["doc"], "Tasarım kontrolünde kullanılan belge (analiz dosyası yok)")
+        self.set_review(rv["result"], "Bu oturumun tasarım kontrolü")
+
+    def open_review_file(self, path: str | None = None) -> bool:
+        import json
+        if path is None:
+            start = str((self.state.production or {}).get("out_dir") or Path.home())
+            path, _ = QFileDialog.getOpenFileName(self, "Tasarım kontrolü", start, "Tasarım kontrolü (*.json)")
+            if not path:
+                return False
+        try:
+            review = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            self.status.setText(f"Açılamadı: {exc}")
+            return False
+        if not isinstance(review, dict) or "answers" not in review or "other_issues" not in review:
+            self.status.setText("Bu dosya tasarım kontrolü sonucu değil (tasarim_kontrolu.json seçin).")
+            return False
+        self.set_review(review, Path(path).name)
+        return True
+
+    def focus_review_item(self, item_id: str) -> bool:
+        """Tasarım kontrolü ekranındaki "Soru-cevapta aç"."""
+        if self.review is None and self.state.review:
+            self.load_from_review()
+        if self.session is None or not self.session.focus_review_item(item_id):
+            self.status.setText(f"{item_id} soru-cevapta açılamadı: tasarım kontrolü sonucu yüklü değil.")
+            return False
+        self.input.setText(f"{item_id.upper()} bulgusunu açıkla: neden sorun, kanıt ne, nasıl düzeltilir?")
+        self.input.setFocus()
+        self.status.setText(f"{item_id.upper()} seçildi. Soruyu düzenleyip \"Sor\"a basın; devam soruları "
+                            "(ör. \"bence uygun, R5 var\") bu kayda dayanır.")
+        self._render()
         return True
 
     def refresh_models(self) -> None:
@@ -217,6 +300,8 @@ class ChatPage(QWidget):
         parts = []
         if not self.session.turns and not self._pending:
             parts.append(f"<p style='color:{theme.color("muted")}'>{html.escape(EXAMPLES)}</p>")
+            if self.session.knowledge.review is not None:
+                parts.append(f"<p style='color:{theme.color("muted")}'>{html.escape(REVIEW_EXAMPLES)}</p>")
         for t in self.session.turns:
             parts.append(_bubble_question(t.question))
             parts.append(f"<div style='margin:4px 0 2px 0'>{_markdown_html(t.answer)}</div>")

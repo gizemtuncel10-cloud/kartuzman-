@@ -190,6 +190,13 @@ class ReviewPage(QWidget):
             b.setToolTip("Şimdilik işlevi yok")
             verdict_row.addWidget(b)
         verdict_row.addStretch(1)
+        # Seçili soru/uyumsuzluk soru-cevap ekranında devam sorularıyla incelenir (kullanıcı isteği, 2026-12-17)
+        self.chat_button = QPushButton("Soru-cevapta aç")
+        self.chat_button.setToolTip("Seçili bulguyu Soru-cevap ekranında açar; neden sorun, kanıt, düzeltme ya da "
+                                    "itiraz sorulabilir (kontrol sonucu değişmez).")
+        self.chat_button.setEnabled(False)
+        self.chat_button.clicked.connect(lambda _checked=False: self.open_in_chat())
+        verdict_row.addWidget(self.chat_button)
         detail_layout.addLayout(verdict_row)
         detail_layout.addWidget(self.detail, 1)
         split = QSplitter(Qt.Vertical)
@@ -442,6 +449,7 @@ class ReviewPage(QWidget):
         self._task = None
         self.result = res
         self.review_doc, self.review_board = used_doc, used_board
+        self.state.set_review(res.to_dict(), used_doc, self.source or "tasarım kontrolü")
         msg = f"Tamamlandı: {res.calls} model çağrısı."
         if res.notes:
             msg += f" {len(res.notes)} not (dosyada ve aşağıda)."
@@ -700,7 +708,22 @@ class ReviewPage(QWidget):
         else:
             self.detail.setHtml("")
 
+    def selected_item_id(self) -> str | None:
+        row = self.table.currentRow()
+        if not 0 <= row < len(self._shown):
+            return None
+        a = self._shown[row]
+        return a.iid if isinstance(a, dr.Issue) else a.qid
+
+    def open_in_chat(self) -> bool:
+        item = self.selected_item_id()
+        if item is None or self.result is None:
+            return False
+        self.state.open_review_item.emit(item)
+        return True
+
     def _show_detail(self, row: int) -> None:
+        self.chat_button.setEnabled(0 <= row < len(self._shown) and self.result is not None)
         if not 0 <= row < len(self._shown):
             self.detail.setHtml("")
             return

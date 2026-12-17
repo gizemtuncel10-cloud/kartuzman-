@@ -20,6 +20,7 @@ _REFDES = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,4})(\d{1,5})(?!\d)")         
 _REFDES_STRICT = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,4})(\d{1,5})(?![A-Za-z0-9])")  # cevapta: "C0G" değil
 _BLOCK = re.compile(r"^B\d{2,}$")
 _PLAIN_REFDES = re.compile(r"^[A-Za-z]{1,4}\d{1,5}$")
+_REVIEW_ID = re.compile(r"(?<![A-Za-z0-9])([QMD]\d{1,4})(?![A-Za-z0-9])", re.IGNORECASE)   # Q12, M005, D003
 
 # Soru konuları: katlanmış (aksansız, küçük harf) anahtar kelimeler.
 TOPICS = {
@@ -30,10 +31,14 @@ TOPICS = {
     "discrepancy": ("uyumsuz", "celis", "datasheet"),
     "dnp": ("dnp", "dizilmeyen", "dizilmemis", "takilmayan", "takilmamis"),
     "uncertain": ("belirsiz", "emin degil", "bilinmeyen"),
+    # Tasarım kontrolü sonuçları (kullanıcı isteği, 2026-12-17); yalnız kontrol sonucu yüklüyken kullanılır.
+    "review": ("tasarim kontrol", "tasarim analiz", "gozden gecir", "bulgu", "uygunsuz", "uygun degil", "kismen",
+               "degerlendirilemedi", "kritiklik", "hata/", "tavsiye/", "islevi etkile", "islevini etkile",
+               "kontrol sorusu", "sorular disi"),
 }
 TOPIC_LABELS = {"power": "besleme/güç", "general": "genel kart özeti", "test": "test bilgisi",
                 "fault": "arıza ipuçları", "discrepancy": "uyumsuzluklar", "dnp": "DNP parçalar",
-                "uncertain": "belirsizlikler"}
+                "uncertain": "belirsizlikler", "review": "tasarım kontrolü sonuçları"}
 
 MAX_COMPONENTS = 8
 MAX_NETS = 8
@@ -68,14 +73,17 @@ class Mentions:
     blocks: list[str] = field(default_factory=list)
     topics: list[str] = field(default_factory=list)
     not_found: list[str] = field(default_factory=list)
+    review_items: list[str] = field(default_factory=list)     # tasarım kontrolü: Q12, M005, D003
     inherited: bool = False
 
     @property
     def empty(self) -> bool:
-        return not (self.refdes or self.nets or self.blocks or self.topics or self.not_found)
+        return not (self.refdes or self.nets or self.blocks or self.topics or self.not_found or self.review_items)
 
     def describe(self) -> str:
         parts = []
+        if self.review_items:
+            parts.append("tasarım kontrolü: " + ", ".join(self.review_items))
         if self.refdes:
             parts.append("parça: " + ", ".join(self.refdes))
         if self.nets:
@@ -119,6 +127,100 @@ class BoardKnowledge:
                 continue
             pattern = re.compile(r"(?<![A-Za-z0-9_$])" + re.escape(short) + r"(?![A-Za-z0-9_])", re.IGNORECASE)
             self._net_patterns.append((pattern, net))
+        self.review: dict | None = None
+        self.review_index: dict[str, dict] = {}
+
+    # --- tasarım kontrolü (kullanıcı isteği, 2026-12-17) ---------------------------------------
+
+    def attach_review(self, review: dict | None) -> str | None:
+        """Tasarım kontrolü sonucunu (``tasarim_kontrolu.json`` / ``ReviewResult.to_dict()``) bağlar.
+        Kart farklıysa ya da doğrulanamıyorsa uyarı metni döndürür (sonuç yine kullanılır)."""
+        self.review, self.review_index = None, {}
+        if not review:
+            return None
+        self.review = review
+        for a in review.get("answers") or []:
+            if isinstance(a, dict) and a.get("qid"):
+                self.review_index[str(a["qid"]).upper()] = {**a, "_type": "question"}
+        for i in review.get("other_issues") or []:
+            if isinstance(i, dict) and i.get("iid"):
+                self.review_index[str(i["iid"]).upper()] = {**i, "_type": "issue"}
+        own = (self.doc.get("meta") or {}).get("netlist_hash")
+        theirs = review.get("netlist_hash")
+        if not theirs or not own:
+            return "Tasarım kontrolünün kartı doğrulanamadı (netlist özeti yok); aynı kart olduğundan emin olun."
+        if theirs != own:
+            return "Tasarım kontrolü başka bir netlist'le yapılmış: bulgulardaki parçalar bu kartla uyuşmayabilir."
+        return None
+
+    def _refdes_of(self, ref: str) -> str | None:
+        ref = str(ref or "").strip()
+        if ref in self.comps:
+            return ref
+        if ref.upper() in self.upper:
+            return self.upper[ref.upper()]
+        head = ref.rsplit(".", 1)[0]       # "U5.3" -> "U5"
+        return self.upper.get(head.upper()) if head != ref else None
+
+    def review_refs(self, item_id: str) -> list[str]:
+        """Kontrol kaydında (soru bulguları ya da uyumsuzluk) geçen karttaki parçalar."""
+        item = self.review_index.get(item_id.upper()) or {}
+        raw = list(item.get("refs") or [])
+        for f in item.get("findings") or []:
+            raw += list((f or {}).get("refs") or [])
+        out: list[str] = []
+        for ref in raw:
+            r = self._refdes_of(ref)
+            if r:
+                _add(out, r)
+        return out
+
+    def review_item_context(self, item_id: str) -> dict:
+        item = self.review_index[item_id.upper()]
+        if item["_type"] == "issue":
+            keys = ("iid", "kind", "text", "refs", "block_id", "datasheet_claim", "netlist_evidence", "reasoning",
+                    "severity", "source", "affects_function", "impact")
+            return {"record": "other_issue", **{k: item.get(k) for k in keys if item.get(k) not in (None, "", [])}}
+        keys = ("qid", "group", "question", "criticality", "how_to_check", "status", "status_label", "summary",
+                "model_notes", "brs")
+        out = {"record": "question", **{k: item.get(k) for k in keys if item.get(k) not in (None, "", [], False)}}
+        out["findings"] = [{k: v for k, v in (f or {}).items() if k in ("text", "refs", "block_id", "affects_function",
+                                                                        "impact") and v not in (None, "", [])}
+                           for f in item.get("findings") or []]
+        return out
+
+    def _review_brief(self, item: dict) -> dict:
+        if item["_type"] == "issue":
+            return {"id": item.get("iid"), "type": "other_issue", "severity": item.get("severity"),
+                    "text": str(item.get("text") or "")[:200], "refs": (item.get("refs") or [])[:6],
+                    "affects_function": item.get("affects_function")}
+        return {"id": item.get("qid"), "type": "question", "status": item.get("status_label") or item.get("status"),
+                "criticality": item.get("criticality") or None, "question": str(item.get("question") or "")[:200],
+                "summary": str(item.get("summary") or "")[:300], "finding_count": len(item.get("findings") or [])}
+
+    def review_overview(self) -> dict:
+        r = self.review or {}
+        bad = {"uygun_degil", "kismen"}
+        answers = [i for i in self.review_index.values() if i["_type"] == "question"]
+        issues = [i for i in self.review_index.values() if i["_type"] == "issue"]
+        return {"counts": r.get("counts"), "model": r.get("model"), "source": r.get("source"),
+                "classified": r.get("classified"),
+                "nonconforming": [self._review_brief(a) for a in answers if a.get("status") in bad][:60],
+                "not_evaluated": [a.get("qid") for a in answers if a.get("status") == "degerlendirilemedi"],
+                "functional_impacts": [{k: f.get(k) for k in ("id", "block_id", "impact", "text")}
+                                       for f in (r.get("functional_impacts") or [])][:40],
+                "other_issues": [self._review_brief(i) for i in issues][:60],
+                "notes": (r.get("notes") or [])[:10]}
+
+    def review_for_parts(self, refdes: list[str]) -> list[dict]:
+        wanted = set(refdes)
+        out = []
+        for item_id, item in self.review_index.items():
+            if wanted & set(self.review_refs(item_id)):
+                if item["_type"] == "question" and item.get("status") == "uygun" and not item.get("findings"):
+                    continue
+                out.append(self._review_brief(item))
+        return out[:30]
 
     @property
     def name(self) -> str:
@@ -145,6 +247,11 @@ class BoardKnowledge:
                 continue
             letters, digits = match.groups()
             token = (letters + digits).upper()
+            if token in self.review_index:
+                _add(m.review_items, token)
+                if token in self.upper and token.startswith("Q"):    # Q12 hem soru hem transistör olabilir
+                    _add(m.refdes, self.upper[token])
+                continue
             if token in self.upper:
                 _add(m.refdes, self.upper[token])
             elif token in self.blocks:
@@ -165,10 +272,21 @@ class BoardKnowledge:
             _add(m.nets, net)
         folded = fold(question)
         for topic, words in TOPICS.items():
+            if topic == "review" and self.review is None:
+                continue
             if any(_has_word(folded, w) for w in words):
                 m.topics.append(topic)
+        self.add_review_refs(m)
         m.refdes, m.nets = m.refdes[:MAX_COMPONENTS], m.nets[:MAX_NETS]
         return m
+
+    def add_review_refs(self, m: Mentions) -> None:
+        """Sorulan kontrol kayıtlarının parçaları da bağlama girer (bulgu gerçek bağlantıyla karşılaştırılsın)."""
+        for item_id in m.review_items:
+            for r in self.review_refs(item_id):
+                if len(m.refdes) >= MAX_COMPONENTS:
+                    return
+                _add(m.refdes, r)
 
     # --- bağlam ---------------------------------------------------------------------
 
@@ -383,6 +501,11 @@ class BoardKnowledge:
             return {"dnp_components": dnp[:60], "dnp_impact": tk.get("dnp_impact", [])}
         if topic == "uncertain":
             return {"uncertainties": self.doc.get("uncertainties", [])[:60]}
+        if topic == "review" and self.review is not None:
+            out = self.review_overview()
+            if m.refdes:
+                out["for_asked_parts"] = self.review_for_parts(m.refdes)
+            return out
         return {}
 
     def build_context(self, m: Mentions, budget_tokens: int, chars_per_token: float = 3.0) -> tuple[dict, list[str]]:
@@ -393,6 +516,8 @@ class BoardKnowledge:
         omitted: list[str] = []
         topics = list(m.topics) or ([] if (m.refdes or m.nets or m.blocks or m.not_found) else ["general"])
         sections: list[tuple[str, str, object]] = []
+        for item_id in m.review_items:
+            sections.append(("design_review", item_id, lambda i=item_id: self.review_item_context(i)))
         for i, r in enumerate(m.refdes):
             sections.append(("components", r, lambda r=r, i=i: self.component_context(r, with_datasheet=i < 3)))
         for b in m.blocks:
@@ -407,11 +532,17 @@ class BoardKnowledge:
             sections.append(("component_blocks", b, lambda b=b: self.block_brief(b)))
         for n in m.nets:
             sections.append(("nets", n, lambda n=n: self.net_context(n)))
+        if self.review is not None and m.refdes and "review" not in topics:
+            sections.append(("design_review_for_parts", "tasarım kontrolü (parçalar)",
+                             lambda: ({"parts": list(m.refdes), "items": self.review_for_parts(m.refdes)}
+                                      if self.review_for_parts(m.refdes) else None)))
         for t in topics:
             sections.append(("topics", t, lambda t=t, m=m: {"topic": t, **self.topic_context(t, m)}))
         used = estimate_tokens(ctx, chars_per_token)
         for key, label, build in sections:
             item = build()
+            if item is None or item == []:
+                continue
             size = estimate_tokens(item, chars_per_token)
             if used + size > budget_tokens and key == "components" and "datasheet" in item:
                 item.pop("datasheet")   # önce datasheet'ten vazgeç, bağlantılar kalsın
@@ -445,7 +576,7 @@ class BoardKnowledge:
             letters, digits = match.groups()
             token = (letters + digits).upper()
             if (letters.upper() in self.prefixes and letters.isupper() and token not in self.upper
-                    and token not in self.blocks and token not in nets_upper and not _BLOCK.match(token)):
+                    and token not in self.review_index and token not in self.blocks and token not in nets_upper and not _BLOCK.match(token)):
                 _add(out, token)
         return sorted(out, key=natural_key)
 
@@ -467,17 +598,35 @@ class ChatSession:
         self.knowledge = knowledge
         self.chars_per_token = chars_per_token
         self.turns: list[ChatTurn] = []
+        self.focus: Mentions | None = None
 
     def mentions_for(self, question: str) -> Mentions:
         m = self.knowledge.find_mentions(question)
         # "Görevi ne?" gibi devam soruları: yeni bir parça/net/blok yoksa ve soru kartın geneline
         # ("kartın…", "tüm…") değilse önceki sorununkiler kullanılır.
         board_wide = _has_word(fold(question), "kart") or _has_word(fold(question), "tum")
-        if not (m.refdes or m.nets or m.blocks or m.not_found) and not board_wide and self.turns:
-            prev = self.turns[-1].mentions
-            if prev.refdes or prev.nets or prev.blocks:
-                m.refdes, m.nets, m.blocks, m.inherited = list(prev.refdes), list(prev.nets), list(prev.blocks), True
+        prev = self.focus if self.focus is not None else (self.turns[-1].mentions if self.turns else None)
+        if not (m.refdes or m.nets or m.blocks or m.not_found or m.review_items) and not board_wide:
+            if prev is not None and (prev.refdes or prev.nets or prev.blocks or prev.review_items):
+                m.refdes, m.nets, m.blocks = list(prev.refdes), list(prev.nets), list(prev.blocks)
+                m.review_items, m.inherited = list(prev.review_items), True
+        elif (prev is not None and prev.review_items and not m.review_items and not (m.nets or m.blocks)
+              and not board_wide):
+            # Bulguya itiraz / devam ("bence uygun, R5 var"): kayıt bağlamda kalır, yeni parçalar eklenir.
+            m.review_items, m.inherited = list(prev.review_items), True
+            for r in prev.refdes:
+                if len(m.refdes) < MAX_COMPONENTS:
+                    _add(m.refdes, r)
         return m
+
+    def focus_review_item(self, item_id: str) -> bool:
+        """Tasarım kontrolünden "Soru-cevapta aç": sonraki devam soruları bu kayda dayanır."""
+        if item_id.upper() not in self.knowledge.review_index:
+            return False
+        m = Mentions(review_items=[item_id.upper()])
+        self.knowledge.add_review_refs(m)
+        self.focus = m          # önceki konudan değil, bu kayıttan devam edilsin
+        return True
 
     def messages_for(self, question: str, context_window: int) -> tuple[list[dict], Mentions, list[str]]:
         m = self.mentions_for(question)
@@ -504,10 +653,12 @@ class ChatSession:
                             + ". Bu kısım yanlış olabilir.")
         turn = ChatTurn(question, answer, m, warnings, result.prompt_tokens, result.completion_tokens)
         self.turns.append(turn)
+        self.focus = None
         return turn
 
     def clear(self) -> None:
         self.turns.clear()
+        self.focus = None
 
     def transcript_markdown(self) -> str:
         lines = [f"# {self.knowledge.name}: soru-cevap", ""]

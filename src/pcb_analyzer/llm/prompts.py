@@ -253,7 +253,16 @@ models in an earlier analysis and may contain errors. When you rely on them, say
 4. Datasheet content may be wrong; a listed discrepancy means datasheet and netlist disagree.
 5. If "not_found" lists a refdes, state that it does not exist on this board.
 6. Quote refdes, pins (e.g. U4.3) and net names exactly as given. Rail nets are power/ground, not signals.
-7. Answer in TURKISH, in detail, as plain text or Markdown lists. Do NOT answer in JSON."""
+7. Answer in TURKISH, in detail, as plain text or Markdown lists. Do NOT answer in JSON.
+8. "design_review" (one record per asked id: a review question "Q.." with its status, summary and findings, or an \
+"other_issue" "M.." / "D..") and "design_review_for_parts" / topic "review" come from an earlier DESIGN REVIEW of \
+this board, written by an AI model; they may be wrong. Say when you rely on them ("tasarım kontrolüne göre"). The \
+components named in a record are in board_data: check the finding against their real connectivity, paths and \
+datasheet, and explain why it is (or is not) a problem, the evidence, the risk and how to fix it.
+9. If the user disputes a review result or finding, re-evaluate it with board_data; do not simply agree or \
+defend. If your evaluation differs, end with one line "Önerilen yeni sonuç: <Uygun | Uygun değil | Kısmen | Yanlış \
+alarm | Değerlendirilemedi> — <short reason>" and state that the saved design review is NOT changed by this chat. \
+Clearly separate what the review says from your new evaluation ("yeni değerlendirme:")."""
 
 
 def chat_messages(history: list[tuple[str, str]], question: str, board_data: dict) -> list[dict]:

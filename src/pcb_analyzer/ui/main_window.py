@@ -101,6 +101,7 @@ class MainWindow(QMainWindow):
 
         self.step_list.currentRowChanged.connect(self._on_step_changed)
         self.settings_page.config_saved.connect(self._on_config_saved)
+        self.state.open_review_item.connect(self._open_review_item)
         self.step_list.setCurrentRow(0)
         self.statusBar().showMessage("Hazır. Veri yalnızca ayarlarda girilen şirket içi API'lere gönderilir.")
 
@@ -171,6 +172,11 @@ class MainWindow(QMainWindow):
             refresh = getattr(page, "on_theme_changed", None)
             if refresh:
                 refresh()
+
+    def _open_review_item(self, item_id: str) -> None:
+        """Tasarım kontrolündeki bulguyu Soru-cevap ekranında açar (2026-12-17)."""
+        if self.chat_page.focus_review_item(item_id):
+            self.go_to(self.pages.index(self.chat_page))
 
     def go_to(self, index: int) -> None:
         if 0 <= index < len(self.pages):

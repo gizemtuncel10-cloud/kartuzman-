@@ -235,6 +235,7 @@ class ReviewResult:
     notes: list[str] = field(default_factory=list)
     calls: int = 0
     issues: list[Issue] = field(default_factory=list)
+    netlist_hash: str = ""     # soru-cevapta analiz dosyasıyla aynı kart mı (2026-12-17)
 
     def counts(self) -> dict[str, int]:
         c = defaultdict(int)
@@ -271,7 +272,8 @@ class ReviewResult:
         return out
 
     def to_dict(self) -> dict:
-        return {"board": self.board_name, "source": self.source, "model": self.model, "model_calls": self.calls,
+        return {"board": self.board_name, "netlist_hash": self.netlist_hash, "source": self.source,
+                "model": self.model, "model_calls": self.calls,
                 "counts": self.counts(), "notes": self.notes,
                 "classified": {label: [a.qid for a in items] for label, items in self.classified()}, "answers": [a.to_dict() for a in self.answers],
                 "other_issues": [i.to_dict() for i in self.issues],
@@ -2478,6 +2480,7 @@ def code_result(doc: dict, settings, board=None, source: str = "") -> ReviewResu
     view = BoardView(doc, board, settings)
     answers = run_code_checks(doc, settings, board)
     result = ReviewResult(answers, (doc.get("meta") or {}).get("board_name") or "", source)
+    result.netlist_hash = (doc.get("meta") or {}).get("netlist_hash") or ""
     result.issues = analysis_issues(doc)
     if view.board is None:
         result.notes.append("Aynı kartın netlist'i yüklü değil: netlist dönüştürücü uyarıları ve part_number kullanılmadı.")
@@ -3351,6 +3354,7 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
     questions = [q for q in questions if not q.brs]
     result = ReviewResult(answers, (doc.get("meta") or {}).get("board_name") or "", source, model_name,
                           list(notes or []))
+    result.netlist_hash = (doc.get("meta") or {}).get("netlist_hash") or ""
     result.notes.append("Yöntem: tüm sorular modelle (kod değerlendirmesi yok; kod yalnız netlist ve datasheet "
                         "verisini blok blok hazırladı).")
     # Analiz dosyasının uyumsuzluk kayıtları da listelenir (kullanıcı isteği, 2026-12-07); netlist'ten kurulan
@@ -3455,6 +3459,7 @@ def run_issues_review(doc: dict, settings, board=None, client=None, budget_token
     doc, added = with_board_datasheets(doc, board)
     view = BoardView(doc, board, settings)
     result = ReviewResult([], (doc.get("meta") or {}).get("board_name") or "", source, model_name, list(notes or []))
+    result.netlist_hash = (doc.get("meta") or {}).get("netlist_hash") or ""
     result.notes.append("Yöntem: yalnız uyumsuzluk kontrolü (yüklenen sorular sorulmadı; model her blokta "
                         "datasheet ile netlist'i karşılaştırdı).")
     if ((doc.get("meta") or {}).get("model") or {}).get("role") != "netlist_only":

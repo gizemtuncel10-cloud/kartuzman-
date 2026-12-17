@@ -194,3 +194,63 @@ def test_component_blocks_added_once():
     assert ctx["component_blocks"][0]["signal_flow"] == "VIN → U5 → L1 → 5V"
     ctx, _ = kb.build_context(kb.find_mentions("B01 bloğunda U5"), 100_000)
     assert "component_blocks" not in ctx and ctx["blocks"][0]["block_id"] == "B01"   # blok zaten tam verildi
+
+
+def _review(doc):
+    return {"board": "kart", "netlist_hash": doc["meta"]["netlist_hash"], "model": "model1",
+            "counts": {"uygun_degil": 1, "uygun": 1},
+            "classified": {"Hata/Yüksek": ["Q02"]},
+            "answers": [
+                {"qid": "Q01", "group": "Güç", "question": "Dekuplaj var mı?", "status": "uygun",
+                 "status_label": "Uygun", "summary": "Var.", "findings": []},
+                {"qid": "Q02", "group": "Bağlantı", "question": "Boştaki giriş var mı?", "status": "uygun_degil",
+                 "status_label": "Uygun değil", "criticality": "Hata/Yüksek", "summary": "U4 girişi boşta.",
+                 "how_to_check": "Girişleri izle.",
+                 "findings": [{"text": "U4.3 boşta", "refs": ["U4.3", "R1"], "block_id": "B01",
+                               "affects_function": True, "impact": "anahtar çalışmaz"}]}],
+            "other_issues": [{"iid": "M001", "kind": "nc_pin_connected", "text": "C7 yanlış", "refs": ["C7"],
+                              "severity": "high", "source": "model"}],
+            "functional_impacts": [{"id": "Q02", "impact": "anahtar çalışmaz", "text": "U4.3 boşta"}]}
+
+
+def test_review_items_in_chat_context(kb, analysed):
+    doc = analysed[0]
+    assert kb.attach_review(_review(doc)) is None
+    m = kb.find_mentions("Q02 neden uygun değil?")
+    assert m.review_items == ["Q02"] and m.refdes == ["U4", "R1"] and not m.not_found
+    ctx, _ = kb.build_context(m, 60_000)
+    rec = ctx["design_review"][0]
+    assert rec["record"] == "question" and rec["findings"][0]["impact"] == "anahtar çalışmaz"
+    assert {c["refdes"] for c in ctx["components"]} == {"U4", "R1"}
+    m = kb.find_mentions("m001'i açıkla")
+    assert m.review_items == ["M001"] and m.refdes == ["C7"]
+    # Parça sorusunda o parçanın bulguları kısa olarak; uygun ve bulgusuz soru gelmez
+    ctx, _ = kb.build_context(kb.find_mentions("U4 nereye bağlı?"), 60_000)
+    assert [x["id"] for x in ctx["design_review_for_parts"][0]["items"]] == ["Q02"]
+    m = kb.find_mentions("Kartın işlevini etkileyen bulgular neler?")
+    assert "review" in m.topics
+    topic = kb.build_context(m, 60_000)[0]["topics"][-1]
+    assert topic["functional_impacts"][0]["id"] == "Q02" and topic["other_issues"][0]["id"] == "M001"
+    assert kb.unknown_refdes("M001 ve Q02 bulguları") == []
+    wrong = dict(_review(doc), netlist_hash="sha256:baska")
+    assert "başka bir netlist" in kb.attach_review(wrong)
+    assert "doğrulanamadı" in kb.attach_review(dict(_review(doc), netlist_hash=""))
+    kb.attach_review(None)
+    assert "review" not in kb.find_mentions("bulgular neler?").topics
+
+
+def test_focus_review_item_drives_follow_ups(kb, analysed):
+    kb.attach_review(_review(analysed[0]))
+    session = ChatSession(kb)
+    assert not session.focus_review_item("Q99")
+    assert session.focus_review_item("q02")
+    m = session.mentions_for("Bence uygun, neden sorun olsun?")
+    assert m.inherited and m.review_items == ["Q02"] and "U4" in m.refdes
+    client = ScriptedClient([FakeResult("Önerilen yeni sonuç: Uygun — R1 çekiyor")])
+    turn = session.ask("Bence uygun, R1 var", client, 128_000)
+    assert turn.mentions.review_items == ["Q02"] and session.focus is None
+    sent = json.loads(client.calls[-1][-1]["content"])
+    assert sent["board_data"]["design_review"][0]["qid"] == "Q02"
+    assert "Önerilen yeni sonuç" in turn.answer
+    assert turn.mentions.refdes[0] == "R1" and "U4" in turn.mentions.refdes
+    assert not session.mentions_for("Kartın besleme rayları neler?").review_items     # kart geneli: kayıt düşer

@@ -895,6 +895,16 @@ def test_review_page_netlist_only_all_questions_by_model(window, app, tmp_path):
     assert any("varsayılan işaretli" in n for n in res.notes) and "Netlist" in res.source
     assert not any(a.status == "model_bekliyor" for a in res.answers)
     assert res.issues and review.table.rowCount() == len(res.answers) + len(res.issues)
+    # Soru-cevap (kullanıcı isteği, 2026-12-17): analiz dosyası yokken kontrol belgesi kaynak olur.
+    chat = window.chat_page
+    assert chat.session is not None and chat.session.knowledge.review is not None
+    assert "Bu oturumun tasarım kontrolü" in chat.review_label.text() and "⚠" not in chat.review_label.text()
+    review.table.setCurrentCell(len(res.answers), 0)                 # ilk sorular dışı uyumsuzluk
+    assert review.chat_button.isEnabled() and review.open_in_chat()
+    assert window.stack.currentWidget() is chat and res.issues[0].iid in chat.input.text()
+    assert chat.session.focus.review_items == [res.issues[0].iid]
+    window.go_to(window.pages.index(review))
+    review.table.setCurrentCell(0, 0)
     assert len(res.answers) == 53 and res.answers[0].criticality == "Tavsiye/Orta"     # Excel şablonundaki sorular
     assert review.table.item(0, 3).text() == "Tavsiye/Orta" and "Nasıl doğrulanır" in review.detail.toPlainText()
     sent = [q for _, call in rev.calls for q in call["questions"]]
