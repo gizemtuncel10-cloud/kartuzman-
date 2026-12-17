@@ -684,3 +684,36 @@ def test_pinout_caption_with_performance_line_is_a_pin_figure():
     from pcb_analyzer.pdf_report import _figure_rank
     assert _figure_rank("STM32F103xx performance line LQFP48 pinout", True) == 2
     assert _figure_rank("Performance characteristics", True) is None
+
+
+def _dup_result():
+    imp = "Lazer analog düğümleri toprağa çekilebilir"
+    a = dr.Answer("Q32", "Giriş", "Girişlerde çekme direnci var mı?", "model", status=dr.PARTIAL,
+                  findings=[dr.Finding("x", ["R1"]), dr.Finding("y", ["R2"]), dr.Finding("U3 girişi yüzer; Q4 açılabilir.",
+                            ["U3.3", "Q4"], "B02", "model", True, imp)])
+    b = dr.Answer("Q37", "Çıkış", "Transistör tabanı tanımlı mı?", "model", status=dr.BAD,
+                  findings=[dr.Finding("z", ["R9"]), dr.Finding("Q4 tabanı U3 çıkışından sürülüyor, istenmeden açılabilir.",
+                            ["Q4.1"], "B02", "model", True, imp + ".")])
+    return dr.ReviewResult([a, b])
+
+
+def test_merge_duplicate_impacts_one_row_for_both_questions():
+    from fake_llm import FakeResult, ScriptedClient
+    res = _dup_result()
+    rows = [dict(x, anchor=f"q_{x['id']}") for x in res.functional_impacts()]
+    assert len(rows) == 2
+    merged, notes = pr.merge_duplicate_impacts(rows, res)
+    assert len(merged) == 1
+    assert [i[0] for i in merged[0]["ids"]] == ["Q32", "Q37"]
+    assert merged[0]["status"] == dr.BAD and "Q4.1" in merged[0]["refs"]
+    assert merged[0]["text"].startswith("Q4 tabanı")          # model yoksa en uzun metin
+    assert "2 bulgu 1 satırda" in notes[0]
+    client = ScriptedClient([FakeResult(json.dumps({"merged": [{"id": 1, "text": "Birleşik: U3 → Q4."}]}))])
+    merged, _ = pr.merge_duplicate_impacts(rows, res, client)
+    assert merged[0]["text"] == "Birleşik: U3 → Q4."
+    sent = json.loads(client.calls[0][1]["content"])
+    assert [f["question"] for f in sent["groups"][0]["findings"]] == ["Girişlerde çekme direnci var mı?",
+                                                                      "Transistör tabanı tanımlı mı?"]
+    data = pr.ReportData("t", [], [], [], [], 0, "kart", {}, [dict(merged[0], block_label="B02")])
+    page = pr.report_html(data, {})
+    assert "Q32 · 3" in page and "Q37 · 2" in page and page.count("Birleşik: U3 → Q4.") == 1

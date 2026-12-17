@@ -2285,6 +2285,84 @@ def _left_out(result: dr.ReviewResult) -> str | None:
     return text
 
 
+# Aynı bulgunun birden çok soruda tekrarı (kullanıcı isteği, 2026-12-17: Q32.3 ve Q37.2 aynı başlıkla, biraz farklı
+# yorumla iki kez yazılıyordu): etki metni aynı olan bulgular tek satır olur, yorum iki sorunun da cevabıdır.
+SYSTEM_MERGE_FINDINGS = """You are an electrical/electronic board design review engineer. Each group below is ONE \
+problem that was reported as a finding under several design-review questions, with slightly different wording. \
+For each group write ONE finding text in Turkish that answers all the given questions at once: keep every part, \
+pin, net, value and reason that appears in any of the texts, remove repetition, and add nothing that is not in \
+them. Answer ONLY with JSON: {"merged": [{"id": 1, "text": "Türkçe birleşik bulgu"}]} with one entry for every id."""
+MERGE_BATCH = 8
+MAX_MERGE_CALLS = 10
+
+
+def _impact_key(x: dict) -> str:
+    return re.sub(r"[\W_]+", " ", fold(x.get("impact") or "")).strip()
+
+
+def merge_duplicate_impacts(impacts: list[dict], result, client=None, cancelled=None) -> tuple[list[dict], list[str]]:
+    """Aynı blokta etki metni aynı olan bulguları birleştirir. Birleşik satırda ``ids`` (kimlik, bulgu sırası,
+    bağlantı) listesi; metin modelle yazılır (bütün soruların cevabı), model yoksa ya da cevap gelmezse en uzun
+    metin alınır. (yeni liste, notlar)."""
+    groups: dict[tuple, list[dict]] = {}
+    order: list[tuple] = []
+    for k, x in enumerate(impacts):
+        key = (x.get("block_id"), _impact_key(x)) if _impact_key(x) else ("_", k)
+        if key not in groups:
+            order.append(key)
+        groups.setdefault(key, []).append(x)
+    questions = {a.qid: a.question for a in result.answers}
+    out, multi = [], []
+    for key in order:
+        xs = groups[key]
+        head = dict(xs[0])
+        head["ids"] = [(x["id"], x.get("finding"), x.get("anchor", "")) for x in xs]
+        if len(xs) > 1:
+            head["text"] = max((x["text"] for x in xs), key=len)
+            ranks = [(_STATUS_ORDER.get(x.get("status"), 5), x) for x in xs if x.get("status")]
+            if ranks:
+                head["status"] = min(ranks, key=lambda r: r[0])[1]["status"]
+            head["refs"] = sorted({r for x in xs for r in x.get("refs", [])}, key=natural_key)
+            multi.append((head, xs))
+        out.append(head)
+    notes = []
+    if multi:
+        notes.append(f"Birden çok soruda aynı etkiyle yazılan {sum(len(xs) for _h, xs in multi)} bulgu "
+                     f"{len(multi)} satırda birleştirildi.")
+    if client is None or not multi:
+        return out, notes
+    from .llm.client import JSONParseError, parse_json_response
+    calls = 0
+    for i in range(0, len(multi), MERGE_BATCH):
+        if (cancelled and cancelled()) or calls >= MAX_MERGE_CALLS:
+            notes.append("Bazı birleşik bulguların metni modelle yazılmadı; en uzun metin kullanıldı.")
+            break
+        batch = multi[i:i + MERGE_BATCH]
+        payload = {"groups": [{"id": n + 1, "impact": h.get("impact"),
+                               "findings": [{"question": questions.get(x["id"], x["id"]), "text": x["text"]}
+                                            for x in xs]} for n, (h, xs) in enumerate(batch)]}
+        calls += 1
+        try:
+            res = client.chat([{"role": "system", "content": SYSTEM_MERGE_FINDINGS},
+                               {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}], json_mode=True)
+            obj = parse_json_response(res.content or "")
+        except (JSONParseError, Exception) as exc:      # noqa: BLE001 - birleştirme raporu durdurmasın
+            notes.append(f"Birleşik bulgu metni alınamadı: {type(exc).__name__}: {exc}")
+            continue
+        items = obj.get("merged") if isinstance(obj, dict) else obj
+        for it in items if isinstance(items, list) else []:
+            if not isinstance(it, dict):
+                continue
+            try:
+                n = int(it.get("id")) - 1
+            except (TypeError, ValueError):
+                continue
+            text = str(it.get("text") or "").strip()
+            if 0 <= n < len(batch) and text:
+                batch[n][0]["text"] = text
+    return out, notes
+
+
 def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, datasheet_pdf_dir=None,
                  schematic_pdf=None, client=None, report=None, cancelled=None) -> ReportData:
     """Rapor verisi (görüntüler dahil); arka plan iş parçacığında çalışabilir."""
@@ -2378,6 +2456,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
         impacts.append(dict(x, anchor=anchors.get(x["id"], ""),
                             block_label=(f"{x['block_id']} · {b.get('name')}" if b.get("name") else x["block_id"])
                             if x.get("block_id") else "Kart geneli"))
+    impacts, merge_notes = merge_duplicate_impacts(impacts, result, None if cancelled() else client, cancelled)
+    notes += merge_notes
     counts = result.counts()
     summary = {"answers": len(result.answers), "counts": counts, "issues": len(result.issues),
                "issues_high": sum(1 for i in result.issues if i.severity == "high"), "impacts": len(impacts)}
@@ -2611,8 +2691,11 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
             for k, x in enumerate(by_block[label]):
                 key = x.get("status") or x.get("severity") or ""
                 tag = dr.STATUS_LABELS.get(key) or dr.SEVERITY_LABELS.get(key, "-")
-                ident = x["id"] + (f" · {x['finding']}" if x.get("finding") else "")
-                link = f"<a href='#{x['anchor']}'>{esc(ident)}</a>" if x.get("anchor") else esc(ident)
+                links = []
+                for iid, fno, anc in x.get("ids") or [(x["id"], x.get("finding"), x.get("anchor", ""))]:
+                    ident = iid + (f" · {fno}" if fno else "")
+                    links.append(f"<a href='#{anc}'>{esc(ident)}</a>" if anc else esc(ident))
+                link = "<br>".join(links)
                 rows.append(f"<tr><td bgcolor='{'#ffffff' if k % 2 else '#faf7fc'}' width='70'><b>{link}</b></td>"
                             f"<td bgcolor='{'#ffffff' if k % 2 else '#faf7fc'}'><b>{esc(x.get('impact') or '-')}</b>"
                             f"<br><span style='font-size:7.5pt;color:#555'>{esc(first_line(x['text'], 220))}</span></td>"
