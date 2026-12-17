@@ -775,3 +775,10 @@ def test_datasheet_folder_without_netlist(analysed):
     res = dr.run_all_model_review(out, DesignReviewSettings(), folder, client=AllReviewer(), budget_tokens=60_000,
                                   max_output_tokens=4096)
     assert res.answers and not any("netlist'i yüklü değil" in n for n in res.notes)
+
+
+def test_connector_bias_rule_in_review_prompts():
+    for p in (dr.SYSTEM_REVIEW_ALL, dr.SYSTEM_REVIEW_ISSUES, dr.SYSTEM_REVIEW_BOARD):
+        assert dr.CONNECTOR_BIAS_RULE in p
+        assert "affects_function" in p
+    assert "karşı kartta olabilir" in dr.CONNECTOR_BIAS_RULE

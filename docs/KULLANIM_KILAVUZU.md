@@ -318,6 +318,8 @@ Bütün soruları seçilen model cevaplar; kod hiçbir soruyu değerlendirmez, y
 
    **Kartın işlevini etkileyen bulgular:** model her bulgu ve uyumsuzluk için kartın bir işlevini bozup bozmadığına karar verir ve etkiyi yazar (kararı olmayan uyumsuzluklar kontrolün sonunda ayrıca sorulur). Bunlar PDF'te içindekilerden önce, bloklara göre tek başlıkta toplanır (kimliğe tıklayınca maddeye gider); madde içinde mor **İŞLEVİ ETKİLER** etiketiyle gösterilir. Ekranda "Göster: Kartın işlevini etkileyenler" süzgeci, xlsx'te "Kartın işlevini etkiler" sütunu vardır. Rapor renkli özet kutuları, renkli başlık ve sonuç etiketleriyle; her sayfada üst bilgi ve "Sayfa i / N" vardır.
 
+   **Konnektörden gelen sinyaller:** eksik pull-up/pull-down ya da boştaki giriş bulgusunda sinyal bir konnektörden geliyorsa bulgu yine yazılır ve işlevi etkileyenlerde kalır; metinde konnektör pini ve "pull-up/pull-down karşı kartta olabilir, karşı kart kontrol edilmeli" notu yer alır.
+
 **Ayarlar → Tasarım kontrolü** sekmesi:
 - Kurallar modele her çağrıda verilir: refdes önekleri (varsayılan R, C, L, U, J, TP, T, D, Q, TR (transistör), Y, F, FB, TVS, K, SW, ZD, REL, KN, CN, P).
 - Blok kodu basamak sayısı (2): çevre elemanlarının numarası entegrenin numarasının ilk iki hanesiyle başlamalı (U48 → R487, R488).

@@ -3048,8 +3048,17 @@ IMPACT_RULE = ("For EVERY finding and every other_issue also give \"affects_func
                "the affected board function and how it is affected (e.g. \"RS-485 haberleşmesi çalışmaz: U12 alıcısı "
                "beslenmiyor\"), empty when false. Decide only from the given data with a concrete mechanism; do not "
                "mark true by default.")
+# Konnektörden gelen sinyaller (kullanıcı isteği, 2026-12-17): pull-up/pull-down karşı kartta olabilir.
+CONNECTOR_BIAS_RULE = ("When a finding is about a missing pull-up / pull-down or a floating / unbiased input (op-amp "
+                       "input, logic input, enable…) and the signal reaches a board connector pin (directly on the net "
+                       "or through its \"paths\"), the bias may be on the other board plugged into that connector: "
+                       "still report the finding with the same status and the same affects_function decision, but "
+                       "say it in the finding text and the reasoning, naming the connector pin, e.g. \"Sinyal J5.3 "
+                       "konnektöründen geliyor; pull-up/pull-down karşı kartta olabilir, karşı kart kontrol "
+                       "edilmeli.\"")
 for _name in ("SYSTEM_REVIEW_ALL", "SYSTEM_REVIEW_ISSUES", "SYSTEM_REVIEW_BOARD"):
-    globals()[_name] = globals()[_name].replace("All text values in Turkish", IMPACT_RULE + " All text values in Turkish", 1)
+    globals()[_name] = globals()[_name].replace(
+        "All text values in Turkish", IMPACT_RULE + " " + CONNECTOR_BIAS_RULE + " All text values in Turkish", 1)
 
 
 def board_netlist(view: BoardView, rail_pins: bool = True) -> dict:
