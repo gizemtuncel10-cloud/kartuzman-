@@ -112,7 +112,7 @@ class ReviewPage(QWidget):
         self.sch_button.clicked.connect(lambda: self.choose_schematic())
         pdfs.addWidget(self.sch_button)
         self.pdf_button = QPushButton("PDF raporu oluştur")
-        self.pdf_button.setToolTip(f"{pr.REPORT_CLASSES_TEXT} sorular ve türe göre gruplu uyumsuzluklar; kanıtlarıyla "
+        self.pdf_button.setToolTip("Yalnız kartın işlevini etkileyen bulgular (sorular ve türe göre gruplu uyumsuzluklar); kanıtlarıyla "
                                    f"{pr.PDF_NAME} olarak yazılır (kontrol bitince kendiliğinden de oluşturulur).")
         self.pdf_button.clicked.connect(lambda: self.make_pdf())
         pdfs.addWidget(self.pdf_button)
@@ -566,7 +566,7 @@ class ReviewPage(QWidget):
             found = sum(len(d.snippets) for it in data.questions + data.issues for _t, ev in it.findings if ev
                         for d in ev.datasheets)
             sch = sum(len(ev.schematic) for it in data.questions + data.issues for _t, ev in it.findings if ev)
-            self.status.setText(f"{self._pdf_prefix}PDF raporu yazıldı: {self.pdf_path} ({len(data.questions)} soru ({pr.REPORT_CLASSES_TEXT}), "
+            self.status.setText(f"{self._pdf_prefix}PDF raporu yazıldı: {self.pdf_path} (işlevi etkileyen {len(data.questions)} soru, "
                                 f"{len(data.issues)} uyumsuzluk; {found} datasheet, {sch} şematik "
                                 "kesiti).")
         except OSError as exc:

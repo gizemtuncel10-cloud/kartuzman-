@@ -67,14 +67,15 @@ def review_result() -> dr.ReviewResult:
     crit = dr.Answer("Q01", "Çıkış", "Açık drenaj çıkışlarda çekme direnci uygun mu?", "model", status=dr.BAD,
                      summary="U1.3 çıkışındaki R7 100k; datasheet 10 kOhm istiyor.", criticality="Hata/Yüksek",
                      findings=[dr.Finding("U1.3 (OUT) açık drenaj; R7 (100k) çekme direnci datasheet'teki 10 kOhm "
-                                          "değerinden büyük.", ["U1", "R7"], "B01", "model")])
+                                          "değerinden büyük.", ["U1", "R7"], "B01", "model",
+                                          affects_function=True, impact="U1 çıkışı yavaş yükselir")])
     ok = dr.Answer("Q02", "Besleme", "Besleme aralığı uygun mu?", "model", status=dr.OK, summary="3,3 V aralıkta.",
                    criticality="Hata/Yüksek")
     other = dr.Answer("Q03", "Genel", "Tavsiye sorusu", "model", status=dr.BAD, criticality="Tavsiye/Orta")
     issues = [dr.Issue("M001", "besleme", "U1 besleme gerilimi mutlak maksimuma yakın", ["U1"], "B01",
                        datasheet_claim="Supply Voltage VDD to GND max 6.0 V", netlist_evidence="U1.1 VDD +3V3",
-                       severity="high"),
-              dr.Issue("M002", "not", "Düşük önemli", ["C4"], severity="low")]
+                       severity="high", affects_function=True, impact="U1 zarar görebilir"),
+              dr.Issue("M002", "not", "Düşük önemli", ["C4"], severity="low", affects_function=False)]
     return dr.ReviewResult([other, ok, crit], "deneme", "test.json", "m", issues=issues)
 
 
@@ -113,22 +114,26 @@ def test_pdf_folder_matches_json_stem_and_mpn(tmp_path):
     assert pr.PdfFolder(None).for_part("x", "y") is None
 
 
-def test_selected_items_only_critical_errors_and_high_issues():
+def test_selected_items_only_function_affecting():
+    """Kullanıcı isteği (2026-12-17): PDF'te yalnız kartın işlevini etkileyen bulgular (kritiklik sınıfı ne olursa olsun)."""
     qs, issues = pr.selected(review_result())
-    assert [a.qid for a in qs] == ["Q01", "Q02"]                   # önce uygun değil
-    assert [i.iid for i in issues] == ["M001", "M002"]             # bütün uyumsuzluklar, gruplu
+    assert [a.qid for a in qs] == ["Q01"]                           # Q02 uygun, Q03'te etkileyen bulgu yok
+    assert [i.iid for i in issues] == ["M001"]                      # M002 işlevi etkilemiyor
     res = review_result()
-    mk = lambda qid, crit, st: dr.Answer(qid, "G", "s", "model", status=st, criticality=crit)  # noqa: E731
-    res.answers += [mk("Q04", "Tavsiye/Yüksek", dr.BAD), mk("Q05", "Hata/Orta", dr.PARTIAL),
-                    mk("Q06", "Hata/Düşük", dr.BAD), mk("Q07", "Hata/Kritik", dr.BAD)]
-    qs, _i = pr.selected(res)                # Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek (kullanıcı, 2026-12-14)
-    assert [a.qid for a in qs] == ["Q01", "Q07", "Q02", "Q05", "Q04"]
+    hit = lambda: [dr.Finding("x", [], None, "model", affects_function=True, impact="e")]   # noqa: E731
+    mk = lambda qid, crit, st, f: dr.Answer(qid, "G", "s", "model", status=st, criticality=crit, findings=f)  # noqa: E731
+    res.answers += [mk("Q04", "Tavsiye/Düşük", dr.BAD, hit()), mk("Q05", "Hata/Orta", dr.PARTIAL, hit()),
+                    mk("Q06", "Hata/Yüksek", dr.BAD, [dr.Finding("y", [], None, "model", affects_function=False)]),
+                    mk("Q07", "Hata/Yüksek", dr.OK, hit())]
+    qs, _i = pr.selected(res)
+    assert [a.qid for a in qs] == ["Q01", "Q05", "Q04"]
+    assert "1 soru bulgusu ve 1 sorular dışı" in pr._left_out(res)
 
 
 def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
     ds, sch = pdfs
     data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
-    assert [it.title[:3] for it in data.questions] == ["Q01", "Q02"]
+    assert [it.title[:3] for it in data.questions] == ["Q01"]       # yalnız işlevi etkileyen (2026-12-17)
     text, ev = data.questions[0].findings[0]
     assert "R7" in text and ev.refs[:2] == ["U1", "R7"]
     assert any("U1.3 (OUT) -> SENS_OUT: R7.1" in line for line in ev.netlist)
@@ -137,7 +142,6 @@ def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
     assert part.snippets[0].quote.startswith("The output is open drain") and part.snippets[0].page == 2
     assert any("10 kOhm" in line for line in part.json_lines)
     assert ev.schematic and ev.schematic[0].page == 1 and ev.schematic[0].other_pages == [2]
-    assert data.questions[1].findings == []                        # uygun sorunun bulgusu yok
     issue_ev = data.issues[0].findings[0][1]
     assert issue_ev.datasheets[0].snippets[0].page == 2
     assert "max 6.0 V" in issue_ev.datasheets[0].snippets[0].quote
@@ -146,9 +150,9 @@ def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
     assert len(pdfium.PdfDocument(str(out))) >= 1             # Qt'nin metin katmanı platforma göre değişir
     images: dict = {}
     page = pr.report_html(data, images)
-    assert "Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek sorular (2)" in page and "M001" in page and "sayfa 2" in page and "M002" in page
-    assert len(images) >= 4
-    assert data.issues[1].findings[0][1] is not None               # düşük önemde de kanıt (kullanıcı, 2026-12-16)
+    assert "İşlevi etkileyen sorular (1)" in page and "M001" in page and "sayfa 2" in page
+    assert "M002" not in page and [i.title[:4] for i in data.issues] == ["M001"]   # işlevi etkilemeyen yazılmaz
+    assert "0 soru bulgusu ve 1 sorular dışı uyumsuzluk" in page and len(images) >= 4
 
 
 def test_missing_pdfs_are_reported_not_invented(pdfs, tmp_path):
@@ -227,7 +231,7 @@ def test_connection_finding_gets_typical_application_figure(app, tmp_path):
     assert "Datasheet bağlantı şeması" in pr.report_html(data, images)
 
     res = review_result()
-    res.answers[2].findings = [dr.Finding("Çalışma sıcaklığı aralığı 85 °C için yetersiz.", ["U1"], "B01", "model")]
+    res.answers[2].findings = [dr.Finding("Çalışma sıcaklığı aralığı 85 °C için yetersiz.", ["U1"], "B01", "model", affects_function=True)]
     data = pr.build_report(res, board_doc(), datasheet_pdf_dir=ds)
     part = data.questions[0].findings[0][1].datasheets[0]
     assert not part.figures and not part.figure_note               # bağlantıyla ilgisiz bulguda şema yok
@@ -298,7 +302,7 @@ def test_calculation_finding_gets_equation(app, tmp_path):
     doc["components"][0].update(mpn="ABC200", pins=[{"pin": "5", "net": "FB", "datasheet_name": "FB"}])
     res = review_result()
     res.answers[2].findings = [dr.Finding("U1.5 (FB) bölücüsündeki R7 değeri yanlış: VOUT 3,3 V olmaz.",
-                                          ["U1", "R7"], "B01", "model")]
+                                          ["U1", "R7"], "B01", "model", affects_function=True)]
     data = pr.build_report(res, doc, datasheet_pdf_dir=ds)
     part = data.questions[0].findings[0][1].datasheets[0]
     assert part.equations and part.equations[0].quote.startswith("VOUT = VREF")
@@ -365,9 +369,9 @@ def test_limit_table_value_table_and_application_note(app, tmp_path):
                                                     {"pin": "5", "net": "FB", "datasheet_name": "FB"}])
     res = review_result()
     res.answers[2].findings = [
-        dr.Finding("U1.1 (VIN) besleme gerilimi 7 V, mutlak maksimumu aşıyor.", ["U1"], "B01", "model"),
-        dr.Finding("U1.5 (FB) bölücüsündeki R7 değeri yanlış: VOUT 3,3 V olmaz.", ["U1", "R7"], "B01", "model"),
-        dr.Finding("U1 çıkış kondansatörü 100 nF; datasheet en az 1 uF istiyor.", ["U1", "C4"], "B01", "model")]
+        dr.Finding("U1.1 (VIN) besleme gerilimi 7 V, mutlak maksimumu aşıyor.", ["U1"], "B01", "model", affects_function=True),
+        dr.Finding("U1.5 (FB) bölücüsündeki R7 değeri yanlış: VOUT 3,3 V olmaz.", ["U1", "R7"], "B01", "model", affects_function=True),
+        dr.Finding("U1 çıkış kondansatörü 100 nF; datasheet en az 1 uF istiyor.", ["U1", "C4"], "B01", "model", affects_function=True)]
     data = pr.build_report(res, doc, datasheet_pdf_dir=ds)
     f1, f2, f3 = (ev.datasheets[0] for _t, ev in data.questions[0].findings)
     assert f1.limits and "Supply Voltage" in f1.limits[0].quote and not f1.tables and not f1.equations
@@ -414,7 +418,7 @@ def test_model_finds_limit_table_and_section_when_code_cannot(app, tmp_path):
 
 
 def test_issues_grouped_by_kind_in_report():
-    mk = lambda iid, kind, sev: dr.Issue(iid, kind, f"{iid} metni", ["U1"], severity=sev)  # noqa: E731
+    mk = lambda iid, kind, sev: dr.Issue(iid, kind, f"{iid} metni", ["U1"], severity=sev, affects_function=True)  # noqa: E731
     issues = [mk("D003", "floating_pin", "low"), mk("D001", "pin_count_mismatch", "medium"),
               mk("M002", "Pin_Count_Mismatch", "high"), mk("D002", "floating_pin", "medium"),
               mk("M005", "diğer", "high"), mk("M006", "yeni tür", "low")]
@@ -426,7 +430,7 @@ def test_issues_grouped_by_kind_in_report():
     data = pr.build_report(res, board_doc())
     assert [it.group for it in data.issues][:2] == ["Pin sayısı uyumsuzlukları"] * 2
     page = pr.report_html(data, {})
-    assert "Sorular dışı uyumsuzluklar (6, 4 grup)" in page and "</a><span style='color:#2e86ab;font-size:11pt;font-weight:bold'>Pin sayısı uyumsuzlukları (2)</span>" in page
+    assert "İşlevi etkileyen sorular dışı uyumsuzluklar (6, 4 grup)" in page and "</a><span style='color:#2e86ab;font-size:11pt;font-weight:bold'>Pin sayısı uyumsuzlukları (2)</span>" in page
     body = page[page.index("name='sec_i'"):]
     assert body.index("Pin sayısı uyumsuzlukları") < body.index("M002") < body.index("D001") \
         < body.index("Boşta kalan pinler (2)")
@@ -445,7 +449,7 @@ def test_unconnected_pin_finding_shows_named_pins_and_only_figure(pdfs):
     assert pr.is_unconnected_finding("U1 OUT pini boşta, tek pinli net")
     assert pr.is_unconnected_finding("floating_pin U1.3") and not pr.is_unconnected_finding("R7 değeri yanlış")
     data = pr.build_report(dr.ReviewResult([], "deneme", "test.json", "m", issues=[
-        dr.Issue("M001", "floating_pin", "U1 OUT pini boşta bırakılmış", ["U1"], severity="low")]),
+        dr.Issue("M001", "floating_pin", "U1 OUT pini boşta bırakılmış", ["U1"], severity="low", affects_function=True)]),
         board_doc(), datasheet_pdf_dir=ds)
     ev = data.issues[0].findings[0][1]
     assert any(line.startswith("U1.3 (OUT)") or line.strip().startswith("U1.3 (OUT)") for line in ev.netlist)
@@ -496,7 +500,7 @@ def test_report_toc_links_work_in_pdf(pdfs, tmp_path):
     data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
     page = pr.report_html(data, {})
     toc = page[page.index("name='toc'"):page.index("name='sec_q'")]
-    assert "href='#gq0'>Hata/Yüksek (2)" in toc and "href='#q_Q01'>Q01</a>" in toc
+    assert "href='#gq0'>Hata/Yüksek (1)" in toc and "href='#q_Q01'>Q01</a>" in toc
     assert 'font-family:"Segoe UI",Arial,sans-serif' in page          # Windows'ta Segoe UI, yoksa Arial
     out = pr.write_report(data, tmp_path / pr.PDF_NAME)
     pdf = pdfium.PdfDocument(str(out))

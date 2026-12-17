@@ -33,8 +33,6 @@ from .payload import _keep as _keep_value
 from .text import fold, natural_key
 
 PDF_NAME = dr.FILE_STEM + ".pdf"
-REPORT_CLASSES = ["Hata/Yüksek", "Hata/Orta", "Tavsiye/Yüksek"]   # rapora giren sorular (kullanıcı, 2026-12-14)
-REPORT_CLASSES_TEXT = ", ".join(REPORT_CLASSES)
 MAX_REFS_DS = 2              # bulgu başına datasheet'i gösterilen parça
 MAX_REFS_SCH = 2             # bulgu başına şematik kesiti
 SCH_NEIGH_PAD = 510.0        # şematik bulgusu doğrulanırken netlist komşularının aranacağı uzaklık (PDF birimi; 18 cm)
@@ -2254,13 +2252,37 @@ def group_issues(issues: list[dr.Issue]) -> list[tuple[str, list[dr.Issue]]]:
                                                   -len(kv[1]), kv[0]))
 
 
+def _class_rank(a) -> int:
+    c = dr.answer_class(a)
+    return dr.CLASS_ORDER.index(c) if c in dr.CLASS_ORDER else len(dr.CLASS_ORDER)
+
+
 def selected(result: dr.ReviewResult) -> tuple[list[dr.Answer], list[dr.Issue]]:
-    qs = [a for a in result.answers if dr.answer_class(a) in REPORT_CLASSES]
-    qs.sort(key=lambda a: (REPORT_CLASSES.index(dr.answer_class(a)), _STATUS_ORDER.get(a.status, 5),
-                           natural_key(a.qid)))
-    # bütün sorular dışı uyumsuzluklar, türe göre gruplu (kullanıcı isteği, 2026-12-16); her birine kanıt
-    issues = [i for _title, items in group_issues(list(result.issues)) for i in items]
+    """Rapora yalnız kartın işlevini etkileyen bulgular girer (kullanıcı isteği, 2026-12-17; önce Hata/Yüksek,
+    Hata/Orta, Tavsiye/Yüksek kritiklikli bütün sorular ve bütün uyumsuzluklar): uygun değil / kısmen sorulardan
+    işlevi etkileyen bulgusu olanlar (kritiklik sınıfı ne olursa olsun) ve işlevi etkileyen uyumsuzluklar."""
+    qs = [a for a in result.answers if a.status in (dr.BAD, dr.PARTIAL) and any(f.affects_function for f in a.findings)]
+    qs.sort(key=lambda a: (_class_rank(a), _STATUS_ORDER.get(a.status, 5), natural_key(a.qid)))
+    issues = [i for _title, items in group_issues([i for i in result.issues if i.affects_function]) for i in items]
     return qs, issues
+
+
+def _left_out(result: dr.ReviewResult) -> str | None:
+    """Rapora girmeyenlerin sayımı (notlar için)."""
+    bad = [a for a in result.answers if a.status in (dr.BAD, dr.PARTIAL)]
+    q_out = sum(1 for a in bad for f in a.findings if not f.affects_function)
+    q_unknown = sum(1 for a in bad for f in a.findings if f.affects_function is None)
+    i_out = sum(1 for i in result.issues if not i.affects_function)
+    i_unknown = sum(1 for i in result.issues if i.affects_function is None)
+    if not (q_out or i_out):
+        return None
+    text = (f"Raporda yalnız kartın işlevini etkileyen bulgular var; {q_out} soru bulgusu ve {i_out} sorular dışı "
+            "uyumsuzluk (tavsiye, marj, belge…) yazılmadı. Hepsi tasarim_kontrolu.md / .xlsx dosyalarında ve "
+            "ekrandadır.")
+    if q_unknown or i_unknown:
+        text += (f" Bunların {q_unknown + i_unknown} tanesinde model işleve etkisi için karar vermedi; onları "
+                 "ekranda kontrol edin.")
+    return text
 
 
 def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, datasheet_pdf_dir=None,
@@ -2272,7 +2294,7 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
     loc = _Locator(view, folder, sch, client, cancelled)
     cancelled = cancelled or (lambda: False)
     qs, issues = selected(result)
-    total = sum(len(a.findings) for a in qs if a.status != dr.OK) + len(issues)
+    total = sum(1 for a in qs for f in a.findings if f.affects_function) + len(issues)
     done = 0
 
     def step(msg):
@@ -2293,9 +2315,10 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
                 item.lines.append(("Model notu", n))
             if a.how_to_check:
                 item.lines.append(("Nasıl doğrulanır", a.how_to_check))
-            for k, f in enumerate(a.findings):
-                if f.affects_function:
-                    item.impacts[k] = f.impact
+            for f in a.findings:
+                if not f.affects_function:          # yalnız işlevi etkileyen bulgular (2026-12-17)
+                    continue
+                item.impacts[len(item.findings)] = f.impact
                 where = f"{f.block_id}: " if f.block_id else ""
                 ev = None
                 if a.status != dr.OK and not cancelled():
@@ -2335,6 +2358,9 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
             + (f" ({len(folder.by_stem)} PDF)" if folder.folder else ""),
             f"Şematik PDF: {sch.name if sch else 'seçilmedi'}"]
     notes = list(loc.notes)
+    left = _left_out(result)
+    if left:
+        notes.insert(0, left)
     if cancelled():
         notes.append("Rapor durduruldu: kalan bulguların kanıtları eklenmedi.")
     else:
@@ -2568,8 +2594,8 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
     parts.append(f"<table width='100%' cellpadding='8' cellspacing='6' style='margin-top:8px'><tr>{cells}</tr></table>")
     if sm.get("answers"):
         parts.append(f"<p style='font-size:7.5pt;color:#7f8c8d'>Kutulardaki sayılar bütün soruların ({sm['answers']}) "
-                     f"sonucudur; raporda {REPORT_CLASSES_TEXT} kritiklikli {len(data.questions)} soru ayrıntılı "
-                     "yazılır.</p>")
+                     f"sonucudur; raporda yalnız kartın işlevini etkileyen bulgusu olan {len(data.questions)} soru ve "
+                     f"{len(data.issues)} uyumsuzluk ayrıntılı yazılır.</p>")
 
     # Kartın işlevini etkileyen bulgular (kullanıcı isteği, 2026-12-16; model karar verir)
     parts.append(section(f"Kartın işlevini etkileyen bulgular ({len(data.impacts)})", "sec_f", IMPACT))
@@ -2601,7 +2627,7 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
     parts.append(section("İçindekiler", "toc"))
     toc = [f"<p style='margin-bottom:2px'><b><a href='#sec_f' style='color:{IMPACT}'>Kartın işlevini etkileyen "
            f"bulgular ({len(data.impacts)})</a></b></p>",
-           f"<p style='margin-bottom:2px'><b><a href='#sec_q'>{REPORT_CLASSES_TEXT} sorular ({len(data.questions)})"
+           f"<p style='margin-bottom:2px'><b><a href='#sec_q'>İşlevi etkileyen sorular ({len(data.questions)})"
            "</a></b></p>"]
 
     def toc_rows(groups, prefix: str) -> None:
@@ -2618,8 +2644,8 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                            f"{esc(it.status)}</span>{mark} · {esc(first_line(it.short))}</p>")
 
     toc_rows(q_groups, "gq")
-    toc.append(f"<p style='margin-bottom:2px;margin-top:8px'><b><a href='#sec_i'>Sorular dışı uyumsuzluklar "
-               f"({len(data.issues)})</a></b></p>")
+    toc.append(f"<p style='margin-bottom:2px;margin-top:8px'><b><a href='#sec_i'>İşlevi etkileyen sorular dışı "
+               f"uyumsuzluklar ({len(data.issues)})</a></b></p>")
     toc_rows(i_groups, "gi")
     if data.notes:
         toc.append("<p style='margin-top:8px'><b><a href='#sec_n'>Notlar</a></b></p>")
@@ -2627,7 +2653,7 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                "kartın işlevini etkileyen bulgusu olan madde</p>")
     parts += toc
 
-    parts.append(section(f"{REPORT_CLASSES_TEXT} sorular ({len(data.questions)})", "sec_q"))
+    parts.append(section(f"İşlevi etkileyen sorular ({len(data.questions)})", "sec_q"))
     parts.append("<p style='font-size:8pt;color:#555'>Kanıtlar: datasheet PDF'inde sarı ile vurgulanan yer bulgunun "
                  "dayandığı metin, şematik kesitinde vurgulanan refdes'tir. Bağlantı bulgularında datasheet'in "
                  "bağlantı/uygulama şeması, değer/hesap bulgularında hesap denklemi ve değer tablosu, sınır "
@@ -2635,17 +2661,17 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                  "eklenir. \"Kod\" yeri kodun birebir aramasıyla, \"model\" modelin seçip kodun PDF'te birebir "
                  "doğruladığı alıntıyla bulunmuştur.</p>")
     if not data.questions:
-        parts.append(f"<p>{REPORT_CLASSES_TEXT} kritiklikli soru yok.</p>")
+        parts.append("<p>Kartın işlevini etkileyen bulgusu olan soru yok.</p>")
     for k, (title, items) in enumerate(q_groups):
         parts.append(group_head(f"{title} ({len(items)})", f"gq{k}", _CLASS_COLOR.get(title, ACCENT)))
         parts += [item_html(it) for it in items]
 
-    parts.append(section(f"Sorular dışı uyumsuzluklar ({len(data.issues)}, {len(i_groups)} grup)", "sec_i"))
+    parts.append(section(f"İşlevi etkileyen sorular dışı uyumsuzluklar ({len(data.issues)}, {len(i_groups)} grup)", "sec_i"))
     if data.issues:
         parts.append("<p style='font-size:8pt;color:#555'>Türlerine göre gruplu; grup içinde önce önemi yüksek "
                      "olanlar. Her maddenin altında netlist, datasheet ve şematik kanıtı vardır.</p>")
     else:
-        parts.append("<p>Sorular dışı uyumsuzluk yok.</p>")
+        parts.append("<p>Kartın işlevini etkileyen sorular dışı uyumsuzluk yok.</p>")
     for k, (title, items) in enumerate(i_groups):
         parts.append(group_head(f"{title} ({len(items)})", f"gi{k}", ACCENT))
         parts += [issue_html(it) for it in items]
