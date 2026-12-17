@@ -531,6 +531,30 @@ def test_pin_paths_cross_blocks_and_dnp_parts():
     assert "WHOLE board" in dr.SYSTEM_REVIEW_ALL
 
 
+def test_pin_paths_continue_past_resistor_to_bare_net():
+    """Kullanıcı bildirimi (2026-12-17): RST → R1 → /N$77075 → R2 → 3V3_ADJ; yol R1'de bitiyordu, model
+    "/N$77075 başka yere bağlı değil" dedi."""
+    parts = [
+        comp("U1", "ic", {1: "RST", 2: "+3V3", 3: "GND"}, "B01"),
+        comp("R1", "passive", {1: "RST", 2: "/N$77075"}, "B01", typ="Resistor", value="1k"),
+        comp("R2", "passive", {1: "/N$77075", 2: "3V3_ADJ"}, "B01", typ="Resistor", value="10k"),
+        comp("U5", "ic", {1: "3V3_ADJ", 2: "+3V3", 3: "GND"}, "B02"),
+        comp("R3", "passive", {1: "RST", 2: "/N$9"}, "B01", typ="Resistor", value="1k"),
+        comp("C3", "passive", {1: "/N$9", 2: "GND"}, "B01", typ="Capacitor", value="100nF"),
+        comp("R4", "passive", {1: "RST", 2: "/N$8"}, "B01", typ="Resistor", value="1k"),
+    ]
+    view = dr.BoardView(doc_of(parts, RAILS), None, DesignReviewSettings())
+    paths = dr.board_paths(view, "U1", "RST")
+    assert any("R1" in p and "/N$77075" in p and "R2" in p and "U5.1" in p for p in paths), paths
+    assert any("/N$9 (net'te: C3.1" in p for p in paths), paths
+    assert any("/N$8 (net'te başka parça yok)" in p for p in paths), paths
+    chain = [comp("U1", "ic", {1: "A0", 2: "+3V3", 3: "GND"}, "B01")]
+    chain += [comp(f"R{i}", "passive", {1: f"A{i - 1}", 2: f"A{i}"}, "B01", typ="Resistor", value="1k")
+              for i in range(1, 7)]
+    long = dr.board_paths(dr.BoardView(doc_of(chain, RAILS), None, DesignReviewSettings()), "U1", "A0")
+    assert len(long) == 1 and "kesildi" in long[0] and "R4 (1k)" in long[0] and "R5 (1k)" not in long[0]
+
+
 class StageReviewer(AllReviewer):
     """1. aşamada Q01 belirsiz ("başka blokta olabilir") ama uygun, Q02 kısmen; 2. aşamada ikisi de uygun.
     ``need`` verilirse 2. aşamanın ilk çağrısında o parçanın datasheet'i istenir."""

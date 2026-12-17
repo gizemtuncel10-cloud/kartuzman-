@@ -2598,8 +2598,10 @@ calculation (parallel capacitance, dividers, filters, pull-ups, loads), but ment
 absence causes a problem (a floating input whose pull-up is DNP, a missing termination, a divider half not mounted…). \
 "paths" of a pin are traced by code over the WHOLE board (not only this block) through two-pin series parts \
 (resistor, inductor, ferrite, 0 Ω, jumper; DNP parts included and marked): "→ R12 (0Ω) [B04] [DNP, dizili değil] → \
-OSC_OUT: Y1.3 (OUT) [B07]" means that pin reaches Y1.3 in block B07 only through the unmounted R12. [Bxx] is the \
-block of a part. Use them to judge where a signal comes from or goes to; do not say a connection "cannot be \
+OSC_OUT: Y1.3 (OUT) [B07]" means that pin reaches Y1.3 in block B07 only through the unmounted R12. A path goes \
+on through further series parts while a net has no IC / connector / rail ("→ R1 → /N$1 → R2 → 3V3_ADJ: U5.2 \
+(ADJ)"); a path that ends at a bare net lists what else is on it ("/N$1 (net'te: C4.1 (100nF))" or "(net'te başka \
+parça yok)"). A path cut at the step limit is NOT a dead end. [Bxx] is the block of a part. Use them to judge where a signal comes from or goes to; do not say a connection "cannot be \
 determined from this block's data" when the paths show it, and if no path or neighbour gives a source, say the \
 board has none. Status per question: "uygun", \
 "uygun_degil", "kismen", "degerlendirilemedi" (data not enough: say exactly what is missing) or "uygulanmaz" \
@@ -2619,7 +2621,7 @@ criterion with generic names: never search the board for those names or copy the
 serious it is; keep it in mind when you write the risk, but it does not change the status rules). All text values in \
 Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
 
-SYSTEM_REVIEW_ISSUES = """You are an experienced electrical/electronic board DESIGN REVIEW and TEST DESIGN engineer. You check ONE functional block of a board (or a part group of it) for problems. The connectivity (component pins, the nets they are on, the other parts on each net) comes from the netlist and is exact. Datasheet data may contain errors; if a datasheet contradicts the netlist, report it. Compare every datasheet pin (supply, ground, enable, select, address, NC, input, output…) with how it is connected on the board; a datasheet pin listed under "pins_not_in_netlist" is not connected on the board. Also check pin count, part type, supply/voltage ranges against the verified rails, NC pins used, floating inputs, missing or wrong connections and wrong values. Use only the given data; never invent part numbers, values, currents or limits. Parts marked DNP ("populated": false, "dnp_parts", "dnp_on_net", "[DNP, dizili değil]") are NOT mounted: leave them out of calculations but report a problem their absence causes. "paths" of a pin are traced by code over the WHOLE board through two-pin series parts ([Bxx] is the block of a part): use them to judge where a signal comes from or goes to; never say a connection "cannot be determined from this block's data" when the paths show it. List every problem in "other_issues", each with kind, a short text, refs (REFDES or REFDES.PIN), what the datasheet says, what the netlist shows, a detailed reasoning (risk and what should be done) and severity; an empty list if none. All text values in Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
+SYSTEM_REVIEW_ISSUES = """You are an experienced electrical/electronic board DESIGN REVIEW and TEST DESIGN engineer. You check ONE functional block of a board (or a part group of it) for problems. The connectivity (component pins, the nets they are on, the other parts on each net) comes from the netlist and is exact. Datasheet data may contain errors; if a datasheet contradicts the netlist, report it. Compare every datasheet pin (supply, ground, enable, select, address, NC, input, output…) with how it is connected on the board; a datasheet pin listed under "pins_not_in_netlist" is not connected on the board. Also check pin count, part type, supply/voltage ranges against the verified rails, NC pins used, floating inputs, missing or wrong connections and wrong values. Use only the given data; never invent part numbers, values, currents or limits. Parts marked DNP ("populated": false, "dnp_parts", "dnp_on_net", "[DNP, dizili değil]") are NOT mounted: leave them out of calculations but report a problem their absence causes. "paths" of a pin are traced by code over the WHOLE board through two-pin series parts ([Bxx] is the block of a part): use them to judge where a signal comes from or goes to; never say a connection "cannot be determined from this block's data" when the paths show it. A path continues through further series parts while a net has no IC / connector / rail; a path ending at a bare net lists what else is on it; a path cut at the step limit is not a dead end. List every problem in "other_issues", each with kind, a short text, refs (REFDES or REFDES.PIN), what the datasheet says, what the netlist shows, a detailed reasoning (risk and what should be done) and severity; an empty list if none. All text values in Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
 
 OTHER_ISSUES_TEMPLATE = [{"kind": "pin_function_mismatch | pin_count_mismatch | type_mismatch | supply_out_of_range | "
                                   "nc_pin_connected | missing_connection | wrong_value | diğer",
@@ -2663,12 +2665,20 @@ def _trace_end(view: BoardView, net: str, skip: set[str]) -> str | None:
     return None
 
 
+def _net_brief(view: BoardView, net: str, skip: set[str]) -> str:
+    """Yolun bittiği uçsuz net: üzerindeki diğer parçalar (kondansatör, dizili olmayanlar…) ya da hiçbiri."""
+    rest = [_part_label(view, x, q) for x, q in view.all_members.get(net, []) if x not in skip]
+    if not rest:
+        return f"{net} (net'te başka parça yok)"
+    return f"{net} (net'te: " + ", ".join(rest[:6]) + (f" +{len(rest) - 6}" if len(rest) > 6 else "") + ")"
+
+
 def board_paths(view: BoardView, r: str, net: str) -> list[str]:
     """Pinin net'inden kartın tamamında iki pinli seri parçalar (direnç, bobin, ferrit, jumper) üzerinden yollar
     (kullanıcı bildirimi, 2026-12-11: saat girişi DNP bir direncin arkasında kaldı, model öbür ucu blok verisinde
-    göremedi). Blok sınırında durmaz; DNP parçanın öbür ucuna da geçer ve işaretler. Bobin/ferrit/0 Ω/jumper'da devam
-    eder, dirençte durup öbür ucunu yazar; kondansatörden geçmez; entegre/ayrık/konnektör/test noktası ya da rayda
-    durur."""
+    göremedi). Blok sınırında durmaz; DNP parçanın öbür ucuna da geçer ve işaretler. Kondansatörden geçmez;
+    entegre/ayrık/konnektör/test noktası ya da rayda durur; uçsuz net'te sonraki seri parçaya (direnç dahil) geçer,
+    devam yoksa net'teki diğer parçaları yazar; en fazla ``MAX_TRACE_STEPS`` adım."""
     paths: list[str] = []
 
     def walk(cur: str, steps: list[str], seen_nets: set[str], seen_parts: set[str]) -> None:
@@ -2685,11 +2695,21 @@ def board_paths(view: BoardView, r: str, net: str) -> list[str]:
                 continue
             chain = steps + [_part_label(view, x)]
             end = _trace_end(view, other, seen_parts | {x, r})
-            short = view.kind(x) != "resistor" or view.ohm(x) == 0
-            if not short or end is not None or len(chain) >= MAX_TRACE_STEPS:
-                paths.append(" → ".join(chain + [end or other]))
+            if end is not None:
+                paths.append(" → ".join(chain + [end]))
                 continue
-            walk(other, chain, seen_nets | {other}, seen_parts | {x})
+            if len(seen_parts) >= MAX_TRACE_STEPS:          # seen_parts: pinin parçası + yoldaki parçalar
+                paths.append(" → ".join(chain + [_net_brief(view, other, seen_parts | {x, r})])
+                             + f" … (izleme {MAX_TRACE_STEPS} adımda kesildi, yol devam ediyor olabilir)")
+                continue
+            # Öbür uçta entegre/konnektör/ray yoksa sonraki seri parçaya geçilir (dirençler dahil; kullanıcı
+            # bildirimi, 2026-12-17: RST → R1 → /N$77075 → R2 → 3V3_ADJ yolu R1'de bitiyordu, model "/N$77075
+            # başka yere bağlı değil" dedi). Devam yoksa net'te ne olduğu yazılır.
+            before = len(paths)
+            resistor = view.kind(x) == "resistor" and view.ohm(x) != 0
+            walk(other, chain + [other] if resistor else chain, seen_nets | {other}, seen_parts | {x})
+            if len(paths) == before and len(paths) < MAX_TRACE_PATHS:
+                paths.append(" → ".join(chain + [_net_brief(view, other, seen_parts | {x, r})]))
 
     if net and not view.is_rail(net):
         walk(net, [], {net}, {r})
