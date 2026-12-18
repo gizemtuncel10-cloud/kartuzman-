@@ -311,6 +311,20 @@ def component_datasheet(view: dr.BoardView, r: str):
     return raw, None
 
 
+def _datasheet_key(view: dr.BoardView, r: str) -> str | None:
+    """Aynı datasheet'i kullanan parçalar için ortak anahtar (aynı parça numarası → aynı kanıt): eşleşen datasheet
+    dosyası, yoksa analiz dosyasındaki datasheet alanlarının içeriği (pin net'leri olmadan)."""
+    raw, ds = component_datasheet(view, r)
+    if raw is None:
+        return None
+    if ds is not None:
+        return "file:" + str(getattr(ds, "path", "") or getattr(ds, "file_stem", "") or id(ds))
+    body = {k: v for k, v in raw.items() if k != "mpn"}
+    if not body:
+        return None
+    return "doc:" + json.dumps(body, sort_keys=True, ensure_ascii=False, default=str)
+
+
 _QUOTED = re.compile(r"[\"“]([^\"”]{10,300})[\"”]")
 _SPLIT = re.compile(r"[;\n|]|\.\s|\(|\)|:\s|\s[-–—]\s|→|•")
 
@@ -1340,6 +1354,9 @@ class PartDatasheet:
     table_note: str = ""
     app_notes: list[Snippet] = field(default_factory=list)   # uygulama bilgisi alt bölümü
     app_note: str = ""
+    # Aynı parça numaralı diğer parçalar (kullanıcı bildirimi, 2026-12-17: U2 ve U3 aynı entegre, aynı bağlantı
+    # şeması iki kez basılıyordu): kanıtlar bir kez, başlıkta bütün refdes'ler.
+    also: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -1964,12 +1981,19 @@ class _Locator:
         lim = is_limit_finding(text) if limit is None else limit
         tops = app_topics(text) if topics is None else topics
         loose = is_unconnected_finding(text) if unconnected is None else unconnected
+        seen_ds: dict[str, PartDatasheet] = {}
         for r in [x for x in found if v.cat(x) not in ("passive", "test_point")][:MAX_REFS_DS]:
             if self.cancelled():
                 break
+            key = _datasheet_key(v, r)
+            if key is not None and key in seen_ds:
+                seen_ds[key].also.append(r)
+                continue
             part = self.datasheet(r, ctx, conn, calc, lim, tops, figure_only=loose)
             if part is not None:
                 ev.datasheets.append(part)
+                if key is not None:
+                    seen_ds[key] = part
         if not self.cancelled():
             ev.schematic, ev.schematic_note = self.schematic_snippets(found)
         return ev
@@ -2582,7 +2606,7 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                 body.append(snippet_html(s, 540, "Datasheet uygulama notu"))
             if d.app_note:
                 body.append(note(d.app_note))
-            out.append(box(f"DATASHEET · {esc(d.refdes)} ({esc(d.mpn or '-')})", "".join(body) or "-", ACCENT))
+            out.append(box(f"DATASHEET · {esc(', '.join([d.refdes] + d.also))} ({esc(d.mpn or '-')})", "".join(body) or "-", ACCENT))
         if ev.schematic or ev.schematic_note:
             body = "".join(snippet_html(s, 470, f"Şematik ({s.quote})") for s in ev.schematic)
             if ev.schematic_note:

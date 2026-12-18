@@ -717,3 +717,24 @@ def test_merge_duplicate_impacts_one_row_for_both_questions():
     data = pr.ReportData("t", [], [], [], [], 0, "kart", {}, [dict(merged[0], block_label="B02")])
     page = pr.report_html(data, {})
     assert "Q32 · 3" in page and "Q37 · 2" in page and page.count("Birleşik: U3 → Q4.") == 1
+
+
+def test_same_mpn_parts_share_one_datasheet_evidence(pdfs):
+    """Kullanıcı bildirimi (2026-12-17): U2 ve U3 aynı parça numaralı; bağlantı şeması iki kez basılıyordu."""
+    import copy
+    ds, _sch = pdfs
+    doc = board_doc()
+    u2 = copy.deepcopy(doc["components"][0])
+    u2["refdes"] = "U2"
+    u2["mpn"] = "XYZ100"                                 # sonek farkı: aynı parça
+    u2["pins"][2]["net"] = "SENS2_OUT"
+    doc["components"].append(u2)
+    view = dr.BoardView(doc, None, None)
+    ev = pr._Locator(view, pr.PdfFolder(ds), None).evidence("U1 ve U2 OUT pinleri boşta", ["U1", "U2"])
+    assert len(ev.datasheets) == 1 and ev.datasheets[0].also == ["U2"]
+    data = pr.ReportData("t", [], [], [], [], 0, "kart", {}, [])
+    item = pr.ReportItem("issue", "M001. boşta", "Yüksek", "high", anchor="m1")
+    item.findings.append(("", ev))
+    data.issues.append(item)
+    page = pr.report_html(data, {})
+    assert "DATASHEET · U1, U2 (" in page and page.count("DATASHEET ·") == 1
