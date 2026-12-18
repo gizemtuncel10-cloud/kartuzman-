@@ -783,3 +783,4 @@ def test_connector_bias_rule_in_review_prompts():
         assert "affects_function" in p
     assert "karşı kartta olabilir" in dr.CONNECTOR_BIAS_RULE
     assert "parts driven by that signal" in dr.CONNECTOR_BIAS_RULE
+    assert "FPGA / MCU" in dr.CONNECTOR_BIAS_RULE                      # kullanıcı isteği, 2026-12-18

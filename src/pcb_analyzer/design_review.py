@@ -354,6 +354,10 @@ class BoardView:
         self.block_of = {r: c.get("block_id") for r, c in self.comps.items()}
         self.tk = doc.get("test_knowledge") or {}
         self.board = board if same_board(doc, board) else None
+        # Besleme kondansatörleri (kullanıcı kararı, 2026-12-18): ray → paralel kondansatörler ve şematikte
+        # entegrenin yanında çizilenler (``schematic_decoupling.decoupling_map``; şematik seçilmediyse boş).
+        self.decoupling: dict[str, dict[str, list[str]]] = {}
+        self._rail_caps: dict[str, list[str]] | None = None
 
     # --- parça bilgisi --------------------------------------------------------------------------------------
     def cat(self, r: str) -> str:
@@ -467,6 +471,12 @@ class BoardView:
     def rail_v(self, net: str | None) -> float | None:
         v = (self.rails.get(net) or {}).get("nominal_voltage") if net else None
         return v if isinstance(v, (int, float)) else None
+
+    def rail_caps(self) -> dict[str, list[str]]:
+        if self._rail_caps is None:
+            from .schematic_decoupling import rail_capacitors
+            self._rail_caps = rail_capacitors(self)
+        return self._rail_caps
 
     def is_rail(self, net: str | None) -> bool:
         return bool(net) and net in self.rails and self.rails[net].get("type") in (
@@ -2772,6 +2782,14 @@ def _pin_line(view: BoardView, r: str, p: str, n: str | None, ds_fn: bool) -> di
         v = view.rail_v(n)
         out["net"] = n
         out["connection"] = f"ray ({view.rail_type(n)}" + (f", {v:g} V)" if v is not None else ")")
+        if view.cat(r) != "passive" and view.rail_type(n) in ("positive_supply", "negative_supply"):
+            caps = view.rail_caps().get(n)
+            if caps:
+                from .schematic_decoupling import rail_capacitor_summary
+                out["rail_capacitors"] = rail_capacitor_summary(view, caps)
+            near = view.decoupling.get(r, {}).get(n)
+            if near:
+                out["schematic_decoupling"] = near
     elif n:
         out["net"] = n
         others = view.others(n, r)
@@ -3050,7 +3068,8 @@ IMPACT_RULE = ("For EVERY finding and every other_issue also give \"affects_func
                "mark true by default.")
 # Konnektörden gelen sinyaller (kullanıcı isteği, 2026-12-17): pull-up/pull-down karşı kartta olabilir.
 CONNECTOR_BIAS_RULE = ("When a finding is about a missing pull-up / pull-down or a floating / unbiased input (op-amp "
-                       "input, logic input, enable…) and the signal reaches a board connector pin (directly on the net "
+                       "input, logic input, enable, and also any FPGA / MCU / processor I/O, configuration, reset or "
+                       "boot pin) and the signal reaches a board connector pin (directly on the net "
                        "or through its \"paths\"), the bias may be on the other board plugged into that connector: "
                        "still report the finding with the same status and the same affects_function decision, but "
                        "say it in the finding text and the reasoning, naming the connector pin, e.g. \"Sinyal J5.3 "
@@ -3062,9 +3081,22 @@ CONNECTOR_BIAS_RULE = ("When a finding is about a missing pull-up / pull-down or
                        "text and the reasoning, and say that the finding depends on the same condition, e.g. \"Bu "
                        "durum U3 girişinin J5.3'ten gelen sinyaline bağlı; karşı kartta pull-up/pull-down varsa Q4 "
                        "istenmeden açılmaz.\" Keep its status and affects_function decision as well.")
+# Besleme kondansatörleri (kullanıcı kararı, 2026-12-18): rayla ground arasındaki bütün kondansatörler paraleldir;
+# hangisinin entegrenin dekuplajı olduğu şematikteki yakınlıktan çıkarılır.
+DECOUPLING_RULE = ("For a supply pin, \"rail_capacitors\" summarizes ALL capacitors between that rail and another rail "
+                   "anywhere on the board (electrically in parallel; the netlist does not tell which one sits next to "
+                   "which part). \"schematic_decoupling\" lists the capacitors of that rail drawn near this part on "
+                   "the schematic PDF (distance on the schematic page; \"en yakın entegre\" names another part when "
+                   "the capacitor is drawn closer to it). When a datasheet asks for a capacitor at a supply pin "
+                   "(e.g. 100 uF between VCC and GND), decide with schematic_decoupling which capacitors serve this "
+                   "part; a capacitor that is only elsewhere on the rail does not satisfy a 'close to the pin' "
+                   "requirement. Schematic proximity is an indication, not proof of PCB placement: say so, and say "
+                   "the value comes from the netlist. Without schematic_decoupling, state that the capacitor's "
+                   "ownership cannot be established from the schematic and use the rail total only as such.")
 for _name in ("SYSTEM_REVIEW_ALL", "SYSTEM_REVIEW_ISSUES", "SYSTEM_REVIEW_BOARD"):
     globals()[_name] = globals()[_name].replace(
-        "All text values in Turkish", IMPACT_RULE + " " + CONNECTOR_BIAS_RULE + " All text values in Turkish", 1)
+        "All text values in Turkish", IMPACT_RULE + " " + CONNECTOR_BIAS_RULE + " " + DECOUPLING_RULE
+        + " All text values in Turkish", 1)
 
 
 def board_netlist(view: BoardView, rail_pins: bool = True) -> dict:
@@ -3086,6 +3118,9 @@ def board_netlist(view: BoardView, rail_pins: bool = True) -> dict:
         pins = " ".join(f"{x}.{q}" for x, q in view.all_members[n])
         if view.is_rail(n):
             rails[n] = {"type": view.rail_type(n), "voltage": view.rail_v(n)}
+            if view.rail_caps().get(n):
+                from .schematic_decoupling import rail_capacitor_summary
+                rails[n]["capacitors"] = rail_capacitor_summary(view, view.rail_caps()[n])
             if rail_pins:
                 rails[n]["pins"] = pins
             else:
@@ -3093,6 +3128,8 @@ def board_netlist(view: BoardView, rail_pins: bool = True) -> dict:
         else:
             nets[n] = pins
     out = {"parts": parts, "nets": nets, "rails": rails}
+    if view.decoupling:
+        out["schematic_decoupling"] = view.decoupling
     if view.unconnected:
         out["unconnected_pins"] = " ".join(f"{x}.{q}" for x, q in view.unconnected)
     if not rail_pins:
@@ -3433,6 +3470,10 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
     result = ReviewResult(answers, (doc.get("meta") or {}).get("board_name") or "", source, model_name,
                           list(notes or []))
     result.netlist_hash = (doc.get("meta") or {}).get("netlist_hash") or ""
+    if client is not None:
+        from .schematic_decoupling import decoupling_map
+        view.decoupling, dnotes = decoupling_map(view, getattr(settings, "schematic_pdf", "") or None)
+        result.notes.extend(dnotes)
     result.notes.append("Yöntem: tüm sorular modelle (kod değerlendirmesi yok; kod yalnız netlist ve datasheet "
                         "verisini blok blok hazırladı).")
     # Analiz dosyasının uyumsuzluk kayıtları da listelenir (kullanıcı isteği, 2026-12-07); netlist'ten kurulan
@@ -3538,6 +3579,10 @@ def run_issues_review(doc: dict, settings, board=None, client=None, budget_token
     view = BoardView(doc, board, settings)
     result = ReviewResult([], (doc.get("meta") or {}).get("board_name") or "", source, model_name, list(notes or []))
     result.netlist_hash = (doc.get("meta") or {}).get("netlist_hash") or ""
+    if client is not None:
+        from .schematic_decoupling import decoupling_map
+        view.decoupling, dnotes = decoupling_map(view, getattr(settings, "schematic_pdf", "") or None)
+        result.notes.extend(dnotes)
     result.notes.append("Yöntem: yalnız uyumsuzluk kontrolü (yüklenen sorular sorulmadı; model her blokta "
                         "datasheet ile netlist'i karşılaştırdı).")
     if ((doc.get("meta") or {}).get("model") or {}).get("role") != "netlist_only":
