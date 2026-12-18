@@ -751,3 +751,27 @@ def test_pin_finding_shows_pin_description_rows(app, tmp_path):
     assert part.pin_rows and part.pin_rows[0].page == 2 and not part.snippets
     assert "CS Chip select" in part.pin_rows[0].quote and "STBY Standby" in part.pin_rows[0].quote
     assert "Datasheet pin açıklaması" in pr.report_html(data, {})
+
+
+def test_similar_impacts_grouped_into_one_item_with_linked_questions():
+    """Kullanıcı isteği (2026-12-18): aynı soruna değinen bulgular tek maddede, sorular bağlantılı kısa açıklamalarla."""
+    from fake_llm import FakeResult, ScriptedClient
+    mk = lambda qid, n, imp, st=dr.BAD: {"id": qid, "finding": n, "block_id": "B01", "block_label": "B01 · ADC",  # noqa: E731
+                                         "impact": imp, "text": f"{qid} metni", "refs": ["U5"], "status": st,
+                                         "anchor": f"q_{qid}"}
+    rows = [mk("Q07", 3, "Referans boşta, ADC doğruluğu bozulur", dr.PARTIAL), mk("Q08", 3, "Referans boşta"),
+            mk("Q22", 1, "ADC beslemesi gürültülü"), mk("Q22", 2, "Referans osilasyon yapabilir")]
+    client = ScriptedClient([FakeResult(json.dumps({"groups": [
+        {"title": "ADC referans pinleri boşta: ADC doğruluğu bozulur.",
+         "items": [{"row": 1, "short": "dekuplajsız"}, {"row": 2, "short": "NC değil"}, {"row": 4, "short": "osilasyon"}]},
+        {"title": "tek", "items": [{"row": 3, "short": "x"}]}]}))])
+    out, notes = pr.group_similar_impacts(rows, client)
+    assert len(out) == 2 and out[0]["impact"].startswith("ADC referans") and out[0]["status"] == dr.BAD
+    assert [m["ids"][0][0] for m in out[0]["members"]] == ["Q07", "Q08", "Q22"]
+    assert out[1] is rows[2] and "3 satır" in notes[0] and "1 maddede" in notes[0]
+    assert pr.group_similar_impacts(rows, None) == (rows, [])                  # model yok: olduğu gibi
+    data = pr.ReportData("t", [], [], [], [], 0, "kart", {}, out)
+    page = pr.report_html(data, {})
+    assert "(4 bulgu, 2 madde)" in page and "href='#q_Q08'>Q08 · 3</a>" in page and "— osilasyon" in page
+    bad = ScriptedClient([FakeResult("bozuk")])
+    assert pr.group_similar_impacts(rows, bad)[0] == rows

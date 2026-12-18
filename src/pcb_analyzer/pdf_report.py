@@ -2248,6 +2248,121 @@ def merge_duplicate_impacts(impacts: list[dict], result, client=None, cancelled=
     return out, notes
 
 
+SYSTEM_GROUP_FINDINGS = """You are an electrical/electronic board design review engineer. Below are the findings of ONE \
+functional block of a board that a design review marked as affecting the board's function; many come from different \
+review questions and describe the SAME underlying problem in other words (e.g. "ADC reference buffer outputs are \
+floating" under three questions). Group the rows that describe the same underlying problem (same parts/pins and the \
+same root cause; different symptoms of one cause belong together; different causes stay apart even when the effect is \
+similar). For each group write a Turkish "title": one sentence naming the problem and the affected board function, \
+using only what the rows say. For every row of a group write a Turkish "short" (at most 20 words) saying what that \
+row adds (its question's angle, its parts/pins), adding nothing new. Every row appears in exactly one group; a row \
+with no partner is a group of its own. Answer ONLY with JSON: {"groups": [{"title": "...", "items": [{"row": 1, \
+"short": "..."}]}]}."""
+GROUP_CHUNK = 40
+MAX_GROUP_CALLS = 30
+
+
+def _worst(rows: list[dict]) -> dict:
+    """Satırlardan en kötü sonuç/önem: önce soru sonucu (uygun değil > kısmen), yoksa uyumsuzluk önemi."""
+    return min(rows, key=lambda x: (_STATUS_ORDER.get(x.get("status"), 5) if x.get("status") else 6,
+                                    _SEVERITY_ORDER.get(x.get("severity"), 3)))
+
+
+def group_similar_impacts(impacts: list[dict], client=None, cancelled=None) -> tuple[list[dict], list[str]]:
+    """Aynı bloktaki, aynı soruna farklı sözlerle değinen bulguları modelle tek maddede toplar (kullanıcı isteği,
+    2026-12-18: "çoğu madde aynı anlama geliyor, tek madde altında, sorular yine bağlantılı kısa açıklamalarla").
+    Birleşik maddede ``members`` (kimlikler, kısa açıklama, sonuç) ve ortak başlık (``impact``); model yoksa ya da
+    cevap geçersizse satırlar olduğu gibi kalır. (yeni liste, notlar)"""
+    if client is None:
+        return impacts, []
+    from .llm.client import JSONParseError, parse_json_response
+    by_block: dict = {}
+    order: list = []
+    for x in impacts:
+        key = x.get("block_id") or "_"
+        if key not in by_block:
+            order.append(key)
+        by_block.setdefault(key, []).append(x)
+    out: list[dict] = []
+    calls, grouped, rows_in, failed = 0, 0, 0, 0
+    for key in order:
+        rows = by_block[key]
+        for start in range(0, len(rows), GROUP_CHUNK):
+            chunk = rows[start:start + GROUP_CHUNK]
+            if len(chunk) < 2 or (cancelled and cancelled()) or calls >= MAX_GROUP_CALLS:
+                out += chunk
+                continue
+            payload = {"block": chunk[0].get("block_label") or "Kart geneli",
+                       "rows": [{"row": n + 1,
+                                 "ids": ", ".join(f"{i}" + (f"·{f}" if f else "") for i, f, _a in
+                                                  (x.get("ids") or [(x["id"], x.get("finding"), "")])),
+                                 "impact": x.get("impact") or "", "finding": (x.get("text") or "")[:500],
+                                 "refs": x.get("refs", [])[:12]} for n, x in enumerate(chunk)]}
+            calls += 1
+            try:
+                res = client.chat([{"role": "system", "content": SYSTEM_GROUP_FINDINGS},
+                                   {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+                                  json_mode=True)
+                obj = parse_json_response(res.content or "")
+            except (JSONParseError, Exception):            # noqa: BLE001 - gruplama raporu durdurmasın
+                failed += 1
+                out += chunk
+                continue
+            groups = obj.get("groups") if isinstance(obj, dict) else obj
+            used: set[int] = set()
+            made: list[tuple[int, dict]] = []
+            for g in groups if isinstance(groups, list) else []:
+                if not isinstance(g, dict):
+                    continue
+                members = []
+                for it in g.get("items") or []:
+                    try:
+                        n = int(it.get("row")) - 1 if isinstance(it, dict) else int(it) - 1
+                    except (TypeError, ValueError):
+                        continue
+                    if 0 <= n < len(chunk) and n not in used:
+                        used.add(n)
+                        short = str(it.get("short") or "").strip() if isinstance(it, dict) else ""
+                        members.append((n, short))
+                if not members:
+                    continue
+                title = str(g.get("title") or "").strip()
+                if len(members) == 1 or not title:
+                    for n, _sh in members:
+                        made.append((n, chunk[n]))
+                    continue
+                rows_g = [chunk[n] for n, _sh in members]
+                head = dict(_worst(rows_g))
+                head["impact"] = title
+                head["text"] = ""
+                head["ids"] = [t for x in rows_g for t in (x.get("ids") or [(x["id"], x.get("finding"),
+                                                                              x.get("anchor", ""))])]
+                head["refs"] = sorted({r for x in rows_g for r in x.get("refs", [])}, key=natural_key)
+                head["members"] = [{"ids": x.get("ids") or [(x["id"], x.get("finding"), x.get("anchor", ""))],
+                                    "short": sh or first_text(x.get("impact") or x.get("text") or "", 140),
+                                    "status": x.get("status"), "severity": x.get("severity")}
+                                   for (_n, sh), x in zip(members, rows_g)]
+                made.append((min(n for n, _sh in members), head))
+                grouped += 1
+                rows_in += len(rows_g)
+            for n, x in enumerate(chunk):                  # modelin atladığı satır kendi maddesi
+                if n not in used:
+                    made.append((n, x))
+            out += [x for _n, x in sorted(made, key=lambda t: t[0])]
+    notes = []
+    if grouped:
+        notes.append(f"Kartın işlevini etkileyen bulgulardan aynı soruna değinen {rows_in} satır modelle "
+                     f"{grouped} maddede toplandı (sorular maddede bağlantılı kısa açıklamalarla).")
+    if failed:
+        notes.append(f"{failed} blokta bulgu gruplaması alınamadı; satırlar ayrı yazıldı.")
+    return out, notes
+
+
+def first_text(text: str, n: int) -> str:
+    t = " ".join(str(text).split())
+    return t if len(t) <= n else t[:n - 1].rstrip() + "…"
+
+
 def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, datasheet_pdf_dir=None,
                  schematic_pdf=None, client=None, report=None, cancelled=None) -> ReportData:
     """Rapor verisi (görüntüler dahil); arka plan iş parçacığında çalışabilir."""
@@ -2347,6 +2462,8 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
                             if x.get("block_id") else "Kart geneli"))
     impacts, merge_notes = merge_duplicate_impacts(impacts, result, None if cancelled() else client, cancelled)
     notes += merge_notes
+    impacts, group_notes = group_similar_impacts(impacts, None if cancelled() else client, cancelled)
+    notes += group_notes
     counts = result.counts()
     summary = {"answers": len(result.answers), "counts": counts, "issues": len(result.issues),
                "issues_high": sum(1 for i in result.issues if i.severity == "high"), "impacts": len(impacts)}
@@ -2575,7 +2692,9 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                      f"{len(data.issues)} uyumsuzluk ayrıntılı yazılır.</p>")
 
     # Kartın işlevini etkileyen bulgular (kullanıcı isteği, 2026-12-16; model karar verir)
-    parts.append(section(f"Kartın işlevini etkileyen bulgular ({len(data.impacts)})", "sec_f", IMPACT))
+    n_rows = sum(len(x.get("members") or [1]) for x in data.impacts)
+    n_label = f"{n_rows} bulgu, {len(data.impacts)} madde" if n_rows != len(data.impacts) else str(len(data.impacts))
+    parts.append(section(f"Kartın işlevini etkileyen bulgular ({n_label})", "sec_f", IMPACT))
     if data.impacts:
         parts.append("<p style='font-size:8pt;color:#555'>Modelin, kartın çalışmasını durdurabilir ya da bozabilir "
                      "dediği bulgular (uygun değil / kısmen sorular ve sorular dışı uyumsuzluklar), bloklara göre. "
@@ -2593,9 +2712,22 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                     ident = iid + (f" · {fno}" if fno else "")
                     links.append(f"<a href='#{anc}'>{esc(ident)}</a>" if anc else esc(ident))
                 link = "<br>".join(links)
+                if x.get("members"):            # aynı soruna değinen bulgular tek maddede (2026-12-18)
+                    sub = []
+                    for m in x["members"]:
+                        mk = m.get("status") or m.get("severity") or ""
+                        ml = ", ".join(f"<a href='#{anc}'>{esc(iid + (f' · {fno}' if fno else ''))}</a>" if anc
+                                       else esc(iid + (f" · {fno}" if fno else "")) for iid, fno, anc in m["ids"])
+                        mtag = dr.STATUS_LABELS.get(mk) or dr.SEVERITY_LABELS.get(mk, "")
+                        sub.append(f"• {ml}" + (f" <span style='color:{_STATUS_COLOR.get(mk, '#7f8c8d')}'>"
+                                                f"({esc(mtag)})</span>" if mtag else "")
+                                   + f" — {esc(m.get('short') or '')}")
+                    detail = "<br>".join(sub)
+                else:
+                    detail = esc(first_line(x['text'], 220))
                 rows.append(f"<tr><td bgcolor='{'#ffffff' if k % 2 else '#faf7fc'}' width='70'><b>{link}</b></td>"
                             f"<td bgcolor='{'#ffffff' if k % 2 else '#faf7fc'}'><b>{esc(x.get('impact') or '-')}</b>"
-                            f"<br><span style='font-size:7.5pt;color:#555'>{esc(first_line(x['text'], 220))}</span></td>"
+                            f"<br><span style='font-size:7.5pt;color:#555'>{detail}</span></td>"
                             f"<td bgcolor='{'#ffffff' if k % 2 else '#faf7fc'}' width='95' align='right'>"
                             f"{badge(tag, _STATUS_COLOR.get(key, '#7f8c8d'), '7pt')}</td></tr>")
             parts.append(group_head(f"{label} ({len(by_block[label])})", "", IMPACT))
@@ -2606,7 +2738,7 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
     # İçindekiler (kullanıcı isteği, 2026-12-16): grup başlıkları ve altında tek satırlık, tıklanınca giden maddeler.
     parts.append(section("İçindekiler", "toc"))
     toc = [f"<p style='margin-bottom:2px'><b><a href='#sec_f' style='color:{IMPACT}'>Kartın işlevini etkileyen "
-           f"bulgular ({len(data.impacts)})</a></b></p>",
+           f"bulgular ({n_label})</a></b></p>",
            f"<p style='margin-bottom:2px'><b><a href='#sec_q'>İşlevi etkileyen sorular ({len(data.questions)})"
            "</a></b></p>"]
 
