@@ -1489,6 +1489,8 @@ class Snippet:
     width_pt: float = 0.0         # kesitin PDF genişliği (0: sayfa genişliği)
     quote_tr: str = ""            # alıntının Türkçesi (model çevirisi; kullanıcı isteği, 2026-12-16)
     context: str = ""             # kesitteki PDF metni (model ilgi kontrolü için; rapora yazılmaz)
+    why: str = ""                 # modelin bu kesiti neden seçtiği (Türkçe)
+    selected: bool = False        # model bulguyu okuyup seçti, kod doğruladı (ilgi kontrolüne yeniden girmez)
 
 
 @dataclass
@@ -1566,6 +1568,8 @@ class _Locator:
         self._sch_neigh: dict[str, list[str]] = {}
         self._fig_cache: dict[Path, list] = {}
         self._fig_png: dict[tuple, tuple[bytes, float]] = {}
+        self._outline: dict[Path, list] = {}
+        self.evidence_calls = 0
 
     # --- pdf açma -------------------------------------------------------------------------------------------
     def _open(self, path: Path) -> PdfIndex | None:
@@ -1629,7 +1633,10 @@ class _Locator:
     def datasheet(self, r: str, ctx: str, connection: bool = False, calculation: bool = False,
                   limit: bool = False, topics: list[str] | None = None,
                   figure_only: bool = False, others: list[str] | tuple = ()) -> PartDatasheet | None:
-        """``figure_only``: boşta/bağlantısız pin bulgusu; yalnız bağlantı şeması (JSON alanı, metin kesiti yok)."""
+        """Datasheet kanıtı: JSON alanları (kod) ve PDF kesitleri (model bulguyu okuyup seçer, kod doğrular;
+        ``datasheet_evidence``). ``connection``/``calculation``/``limit``/``topics`` artık kullanılmaz (model
+        bulgunun türüne göre tablo satırı, cümle, şekil, denklem ya da pin satırı seçer). ``figure_only``: boşta pin
+        bulgusu; JSON alanları gösterilmez."""
         raw, ds = component_datasheet(self.view, r)
         if raw is None:
             return None
@@ -1641,20 +1648,7 @@ class _Locator:
         pins_hint |= {m.group(1) for m in re.finditer(r"\bpin(?:i|in|e|de)?\s*(\d+)\b", fold(ctx))}
         if not pins_hint:  # metindeki pin adları ("GND") yalnız pin numarası yoksa
             pins_hint = set(named_pins(self.view, r, ctx))
-        names = [str(pin.get("datasheet_name") or "") for pin in (c.get("pins") or [])
-                 if str(pin.get("pin")) in pins_hint]
         desc_pins = sorted(pins_hint) + [p for p in finding_pins(self.view, r, ctx, others) if p not in pins_hint]
-        if figure_only:
-            path = self.ds_folder.for_part(ds.file_stem if ds is not None else None, mpn)
-            if self.ds_folder.folder is None:
-                out.note = "Datasheet PDF klasörü seçilmedi."
-            elif path is None:
-                out.note = f"Datasheet PDF'i bulunamadı ({ds.file_stem if ds is not None else mpn}.pdf klasörde yok)."
-            elif (idx := self._open(path)) is None:
-                out.note = f"{path.name} açılamadı."
-            elif not self.cancelled():
-                out.figures, out.figure_note = self.figures(idx, mpn, names)
-            return out
         leaves = _leaves(raw)
         scored = []
         for leaf in leaves:
@@ -1666,8 +1660,14 @@ class _Locator:
             scored.append((s, leaf))
         scored.sort(key=lambda x: -x[0])
         relevant = [(s, leaf) for s, leaf in scored if s > 0]
-        out.json_lines = [f"{leaf.path}: {_short(leaf.value, 300)}" for _s, leaf in relevant
-                          if len(leaf.value) >= 6 and fold(leaf.value) != fold(mpn)][:MAX_JSON_LINES]
+        out.json_lines = [] if figure_only else [
+            f"{leaf.path}: {_short(leaf.value, 300)}" for _s, leaf in relevant
+            if len(leaf.value) >= 6 and fold(leaf.value) != fold(mpn)][:MAX_JSON_LINES]
+        if self.client is None:
+            # Model yoksa datasheet PDF'inden kesit eklenmez (kullanıcı kararı, 2026-12-18): kesiti bulguyu okuyan
+            # model seçer, kod yalnız doğrular.
+            out.note = "Model seçilmedi: datasheet PDF'inden kesit eklenmedi."
+            return out
         path = self.ds_folder.for_part(ds.file_stem if ds is not None else None, mpn)
         if self.ds_folder.folder is None:
             out.note = "Datasheet PDF klasörü seçilmedi."
@@ -1680,332 +1680,28 @@ class _Locator:
         if idx is None:
             out.note = f"{path.name} açılamadı."
             return out
-        if desc_pins and not self.cancelled():
-            named = [(p, str(self.view.ds_name(r, p) or "")) for p in desc_pins]
-            for _sc, p, region, marks, text in pin_desc_rows(idx, named, self._mpn_pages(idx, mpn) or None):
-                png = idx.crop_png(p, region, marks, LIMIT_SCALE)
-                out.pin_rows.append(Snippet(idx.path.name, p + 1, png, text, "pin_table", width_pt=idx.last_width))
-        # pin açıklama satırları bulunduysa genel metin alıntısı aranmaz (ilgisiz cümle seçilmesin)
-        out.snippets = [] if out.pin_rows else self._code_search(idx, relevant, pins_hint, mpn, leaves)
-        if not out.snippets and not out.pin_rows and self.client is not None and self.model_calls < MAX_MODEL_LOOKUPS \
-                and not self.cancelled():
-            snip = self._model_search(idx, ctx, mpn, relevant)
-            if snip is not None:
-                out.snippets = [snip]
-        if not out.snippets and not out.pin_rows:
-            out.note = f"Datasheet PDF'inde ({path.name}) yeri bulunamadı."
-        if connection and not self.cancelled():
-            out.figures, out.figure_note = self.figures(idx, mpn, names)
-        mpn_pages = self._mpn_pages(idx, mpn) or None
-        if calculation and not self.cancelled():
-            keys = equation_keys(ctx, names)
-            out.equations, out.equation_note = self.equations(idx, ctx, mpn, keys)
-            for score, p, region, box, title in value_tables(idx, keys, mpn_pages, limit=1):
-                png = idx.crop_png(p, region, [Hit(p, [box])], TABLE_SCALE)
-                out.tables.append(Snippet(idx.path.name, p + 1, png, title, "table", width_pt=idx.last_width))
-            if not out.tables and self._can_ask():
-                snip = self._model_table(idx, ctx, mpn, keys)
-                if snip is not None:
-                    out.tables.append(snip)
-            if not out.tables:
-                out.table_note = f"Datasheet PDF'inde ({path.name}) hazır değer tablosu bulunamadı."
-        if limit and not self.cancelled():
-            terms = limit_param_terms(ctx, names)
-            for score, p, region, marks, title, row, label in limit_rows(idx, terms, limit_preference(ctx),
-                                                                        mpn_pages, limit=1):
-                png = idx.crop_png(p, region, marks, LIMIT_SCALE)
-                out.limits.append(Snippet(idx.path.name, p + 1, png, f"{title} · {row}", "limit",
-                                          width_pt=idx.last_width))
-            if not out.limits and self._can_ask():
-                snip = self._model_limit(idx, ctx, mpn, terms)
-                if snip is not None:
-                    out.limits.append(snip)
-            if not out.limits:
-                out.limit_note = (f"Datasheet PDF'inde ({path.name}) bulguyla ilgili sınır tablosu satırı "
-                                  "bulunamadı.")
-        if topics and not self.cancelled():
-            for score, p, region, box, title in app_sections(idx, topics, equation_keys(ctx, names), mpn_pages):
-                png = idx.crop_png(p, region, [Hit(p, [box])], APP_SCALE)
-                out.app_notes.append(Snippet(idx.path.name, p + 1, png, title, "section",
-                                             width_pt=idx.last_width))
-            if not out.app_notes and self._can_ask():
-                snip = self._model_section(idx, ctx, mpn, topics)
-                if snip is not None:
-                    out.app_notes.append(snip)
-            if not out.app_notes:
-                out.app_note = f"Datasheet PDF'inde ({path.name}) ilgili uygulama bilgisi bölümü bulunamadı."
+        if self.cancelled():
+            return out
+        from . import datasheet_evidence as de
+        if path not in self._outline:
+            self._outline[path] = de.pdf_outline(idx)
+        res = de.find_evidence(idx, self.client, ctx, self.view, r, mpn, self._outline[path], self.cancelled,
+                               focus_pins=desc_pins)
+        self.model_calls += res.calls
+        self.evidence_calls += res.calls
+        self.notes += res.notes
+        target = {"pin_row": (out.pin_rows, "pin_table"), "table_row": (out.limits, "row"),
+                  "note": (out.limits, "note"), "sentence": (out.snippets, "model"),
+                  "figure": (out.figures, "figure"), "equation": (out.equations, "equation")}
+        for f in res.items:
+            lst, method = target.get(f.kind, (out.snippets, "model"))
+            lst.append(Snippet(idx.path.name, f.page + 1, f.png, f.quote, method, width_pt=f.width_pt,
+                               why=f.why, selected=True))
+        if not res.items:
+            why = res.error and f"model cevabı alınamadı ({res.error})" or res.none_reason or "kanıt seçilmedi"
+            out.note = f"Datasheet PDF'inde ({path.name}) bulguyu destekleyen yer bulunamadı: {why}."
         return out
 
-    def equations(self, idx: PdfIndex, ctx: str, mpn: str, keys: set[str]) -> tuple[list[Snippet], str]:
-        """Bulgudaki sinyali/pini veren hesap denklemi (kod; bulamazsa model alıntısı, kod doğrular)."""
-        found = equation_regions(idx, keys, self._mpn_pages(idx, mpn) or None, limit=2)
-        out: list[Snippet] = []
-        for k, (score, p, region, box, text) in enumerate(found):
-            if k and score < found[0][0] - 2:
-                break
-            png = idx.crop_png(p, region, [Hit(p, [box])], EQ_SCALE)
-            out.append(Snippet(idx.path.name, p + 1, png, text, "equation", width_pt=idx.last_width))
-        if not out and self.client is not None and self.model_calls < MAX_MODEL_LOOKUPS and not self.cancelled():
-            snip = self._model_equation(idx, ctx, mpn, keys)
-            if snip is not None:
-                out.append(snip)
-        note = "" if out else f"Datasheet PDF'inde ({idx.path.name}) bulguyla ilgili hesap denklemi bulunamadı."
-        return out, note
-
-    def _can_ask(self) -> bool:
-        return self.client is not None and self.model_calls < MAX_MODEL_LOOKUPS and not self.cancelled()
-
-    def _model_hit(self, idx: PdfIndex, ctx: str, mpn: str, task: str, rank) -> tuple[Hit, Snippet] | None:
-        """Model en ilgili 3 sayfanın metninden birebir alıntı seçer; kod PDF'te geçtiği yeri bulur."""
-        pages = sorted(range(len(idx)), key=lambda i: (-rank(i), i))[:MODEL_PAGES]
-        snip = self._model_search(idx, ctx, mpn, [], task=task, pages=pages)
-        if snip is None:
-            return None
-        hits = idx.find(snip.quote, MAX_HITS + 1)
-        hit = next((h for h in hits if h.page == snip.page - 1), None)
-        return None if hit is None else (hit, snip)
-
-    def _model_limit(self, idx: PdfIndex, ctx: str, mpn: str, terms) -> Snippet | None:
-        """Sınır tablosu satırı (kod bulamadıysa): model satırın parametre metnini alıntılar."""
-        def rank(i: int) -> int:
-            text = idx.text(i)
-            heads = sum(3 for ln in _page_lines(idx, i) for _k, rx in _LIMIT_SECTIONS if _section_heading(ln[2], rx))
-            return heads + _row_score(text, terms)
-        task = ("The finding below is about a limit or range (absolute maximum rating, recommended operating "
-                "condition, input threshold, temperature, current...). Find the table row in the datasheet "
-                "(Absolute Maximum Ratings, Recommended Operating Conditions or Electrical Characteristics) that "
-                "gives this limit. Copy the row's parameter name or the row text exactly as it appears in one of "
-                "the given page texts (8-150 characters, same characters and order; do not rewrite or translate). "
-                "If none of the pages contains such a row, return null.")
-        got = self._model_hit(idx, ctx, mpn, task, rank)
-        if got is None:
-            return None
-        hit, snip = got
-        region, marks = _limit_region(idx, hit.page, hit.bbox())
-        png = idx.crop_png(hit.page, region, marks, LIMIT_SCALE)
-        return Snippet(idx.path.name, hit.page + 1, png, snip.quote, "model", snip.other_pages,
-                       width_pt=idx.last_width)
-
-    def _model_table(self, idx: PdfIndex, ctx: str, mpn: str, keys: set[str]) -> Snippet | None:
-        """Hazır değer tablosu (kod bulamadıysa): model tablonun başlığını alıntılar."""
-        def rank(i: int) -> int:
-            lines = _page_lines(idx, i)
-            return sum(3 for ln in lines if _VALUE_TABLE.match(ln[2])) + \
-                sum(1 for ln in lines if re.search(r"(?i)resistor|\bR\d\b", ln[2])) + _eq_score_keys(idx.text(i), keys)
-        task = ("The finding below is about a component value or a calculated quantity. Find a datasheet table that "
-                "lists ready-made component values for it (for example resistor values for common output voltages, "
-                "gain settings, timing or current-limit resistor values). Copy the table's title or caption exactly "
-                "as it appears in one of the given page texts (8-150 characters, same characters and order). If "
-                "none of the pages contains such a table, return null.")
-        got = self._model_hit(idx, ctx, mpn, task, rank)
-        if got is None:
-            return None
-        hit, snip = got
-        i = _line_at(idx, hit.page, hit)
-        if i is None:
-            return snip
-        region, _body, numeric = _table_region(idx, hit.page, i, hit.bbox())
-        if numeric < 2:
-            return snip
-        png = idx.crop_png(hit.page, region, [hit], TABLE_SCALE)
-        return Snippet(idx.path.name, hit.page + 1, png, snip.quote, "model", snip.other_pages,
-                       width_pt=idx.last_width)
-
-    def _model_section(self, idx: PdfIndex, ctx: str, mpn: str, topics: list[str]) -> Snippet | None:
-        """Uygulama bilgisi bölümü (kod bulamadıysa): model bölüm başlığını alıntılar."""
-        rx = [re.compile(r"(?i)" + r) for name, _f, r in _APP_TOPICS if name in topics]
-        words = re.compile(r"(?i)capacitor|decoupl|bypass|pull.?up|open.?drain|thermal|dissipation|heat\s*sink|"
-                           r"inductor|layout|application")
-
-        def rank(i: int) -> int:
-            lines = _page_lines(idx, i)
-            return sum(3 for ln in lines if _heading_like(ln[2]) and any(r.search(ln[2]) for r in rx)) + \
-                len(words.findall(idx.text(i)))
-        topic_txt = {"capacitor": "capacitor selection / decoupling", "pullup": "pull-up resistor / open-drain output",
-                     "thermal": "thermal considerations / power dissipation", "inductor": "inductor selection",
-                     "layout": "PCB layout"}
-        task = ("The finding below is about " + ", ".join(topic_txt.get(t, t) for t in topics) + ". Find the "
-                "application-information section of the datasheet that explains this (for example 'Output "
-                "Capacitor', 'Thermal Considerations', 'Pull-Up Resistors'). Copy that section's heading exactly "
-                "as it appears in one of the given page texts (same characters and order; if the heading is "
-                "shorter than 8 characters copy the heading and the first words after it). If none of the pages "
-                "contains such a section, return null.")
-        got = self._model_hit(idx, ctx, mpn, task, rank)
-        if got is None:
-            return None
-        hit, snip = got
-        i = _line_at(idx, hit.page, hit)
-        if i is None:
-            return snip
-        region, _prose = _section_region(idx, hit.page, i, hit.bbox())
-        png = idx.crop_png(hit.page, region, [hit], APP_SCALE)
-        return Snippet(idx.path.name, hit.page + 1, png, snip.quote, "model", snip.other_pages,
-                       width_pt=idx.last_width)
-
-    def _model_equation(self, idx: PdfIndex, ctx: str, mpn: str, keys: set[str]) -> Snippet | None:
-        def rank(i: int) -> int:
-            lines = idx.text(i).splitlines()
-            return sum(2 for ln in lines if _is_equation(ln.strip())) + \
-                sum(1 for ln in lines if _EQ_INTRO.search(ln)) + _eq_score_keys(idx.text(i), keys)
-        pages = sorted(range(len(idx)), key=lambda i: (-rank(i), i))[:MODEL_PAGES]
-        task = ("The finding below is about a component value or a calculated quantity (divider resistor, gain, "
-                "threshold, frequency, current limit...). Find the datasheet equation used to calculate it (for "
-                "example 'VOUT = VREF x (1 + R1/R2)'). Copy the equation line exactly as it appears in one of the "
-                "given page texts (8-150 characters, same characters and order; do not rewrite, translate or "
-                "complete it). If none of the pages contains such an equation, return null.")
-        snip = self._model_search(idx, ctx, mpn, [], task=task, pages=pages)
-        if snip is None:
-            return None
-        hits = idx.find(snip.quote, MAX_HITS + 1)
-        hit = next((h for h in hits if h.page == snip.page - 1), None)
-        if hit is None:
-            return snip
-        w, h = idx.page_size(hit.page)
-        l, b, r, t = hit.bbox()
-        region = (max(l - 120, 0), max(b - 46, 0), min(r + 120, w), min(t + 60, h))
-        png = idx.crop_png(hit.page, region, [hit], EQ_SCALE)
-        return Snippet(idx.path.name, snip.page, png, snip.quote, "model", snip.other_pages,
-                       width_pt=idx.last_width)
-
-    def figures(self, idx: PdfIndex, mpn: str, pin_names: list[str] | None = None) -> tuple[list[Snippet], str]:
-        """Datasheet'in bağlantı/uygulama şeması. Şekiller PDF başına bir kez aranır; öncelikli şekilde
-        bulgunun pin adları yoksa o pinleri gösteren sonraki şekil seçilir (ör. BOOT0 için pin diyagramı)."""
-        if idx.path not in self._fig_cache:
-            caps = figure_captions(idx)
-            mpn_pages = self._mpn_pages(idx, mpn)
-            caps.sort(key=lambda c: (c.rank, 0 if not mpn_pages or c.page in mpn_pages else 1, c.page,
-                                     not c.numbered))
-            regions = []
-            lines = caption_lines(idx)
-            for cap in caps[:40]:
-                got = figure_region(idx, cap.page, cap.box, heading=not cap.numbered,
-                                    barriers=[b for b in lines.get(cap.page, []) if b != cap.box])
-                if got is not None:
-                    regions.append((cap, got[0], _text_in(idx, cap.page, got[0])))
-                    if len(regions) >= FIG_CANDIDATES:
-                        break
-            self._fig_cache[idx.path] = regions
-        regions = self._fig_cache[idx.path]
-        if not regions:
-            return [], f"Datasheet PDF'inde ({idx.path.name}) bağlantı/uygulama şeması bulunamadı."
-        pats = [re.compile(rf"(?<![A-Za-z0-9_]){re.escape(n)}(?![A-Za-z0-9_])")
-                for n in {n.strip() for n in (pin_names or [])} if len(n) >= 2]
-        pick = regions[0]
-        if pats and not any(pt.search(pick[2]) for pt in pats):
-            pick = next((reg for reg in regions if any(pt.search(reg[2]) for pt in pats)), pick)
-        cap, region, _text = pick
-        key = (idx.path, cap.page, tuple(region))
-        if key not in self._fig_png:
-            self._fig_png[key] = (idx.crop_png(cap.page, region, [], FIG_SCALE), idx.last_width)
-        png, width = self._fig_png[key]
-        return [Snippet(idx.path.name, cap.page + 1, png, cap.label, "figure", width_pt=width)], ""
-
-    def _mpn_pages(self, idx: PdfIndex, mpn: str) -> set[int]:
-        base = re.match(r"[A-Za-z]+\d+", mpn or "")
-        if not base:
-            return set()
-        key = base.group(0).lower()
-        return {i for i in range(len(idx)) if key in idx.norm(i)}
-
-    def _pick(self, idx: PdfIndex, hits: list[Hit], mpn_pages: set[int]) -> tuple[Hit, list[int]]:
-        pages = sorted({h.page for h in hits})
-        best = next((h for h in hits if h.page in mpn_pages), hits[0]) if mpn_pages else hits[0]
-        return best, [p + 1 for p in pages if p != best.page]
-
-    def _code_search(self, idx: PdfIndex, relevant, pins_hint: set[str], mpn: str, leaves) -> list[Snippet]:
-        mpn_pages = self._mpn_pages(idx, mpn)
-        cands: list[tuple[float, str, list[Hit]]] = []
-        names = {}
-        for leaf in leaves:
-            if leaf.pin and re.search(r"ad[ıi]|name", fold(leaf.path.rsplit("›", 1)[-1])):
-                names[leaf.pin] = leaf.value.strip()
-        for pin in pins_hint:
-            name = names.get(pin)
-            if not name or len(name) > 20:
-                continue
-            for q in (f"{name} {pin}", f"{pin} {name}"):
-                hits = idx.find(q, MAX_HITS + 1)
-                if 0 < len(hits) <= MAX_HITS:
-                    cands.append((25.0, q, hits))      # bulgudaki pin: pin diyagramı / pin tablosu
-        for s, leaf in relevant[:60]:
-            for frag in fragments(leaf.value):
-                hits = idx.find(frag, MAX_HITS + 1)
-                if 0 < len(hits) <= MAX_HITS:
-                    cands.append((s * 10 + min(len(frag), 120) / 12, frag, hits))
-                    break
-            if len(cands) >= 8:
-                break
-        cands.sort(key=lambda c: -c[0])
-        out: list[Snippet] = []
-        used: list[Hit] = []
-        for _s, quote, hits in cands:
-            best, others = self._pick(idx, hits, mpn_pages)
-            if any(u.page == best.page and abs(u.bbox()[3] - best.bbox()[3]) < 2 * DS_PAD for u in used):
-                continue                         # aynı kesitte zaten görünüyor
-            used.append(best)
-            out.append(self._ds_snippet(idx, best, quote, "code", others))
-            if len(out) >= MAX_SNIPPETS:
-                break
-        return out
-
-    def _ds_snippet(self, idx: PdfIndex, hit: Hit, quote: str, method: str, others: list[int]) -> Snippet:
-        w, h = idx.page_size(hit.page)
-        l, b, r, t = hit.bbox()
-        region = (0, max(b - DS_PAD, 0), w, min(t + DS_PAD, h))
-        png = idx.crop_png(hit.page, region, [hit], DS_SCALE)
-        return Snippet(idx.path.name, hit.page + 1, png, quote, method, others)
-
-    def _model_search(self, idx: PdfIndex, ctx: str, mpn: str, relevant, task: str | None = None,
-                      pages: list[int] | None = None) -> Snippet | None:
-        from .llm.client import JSONParseError, parse_json_response
-        if pages is None:
-            want = tokens(ctx) | set().union(*[tokens(leaf.value) for _s, leaf in relevant[:5]]) if relevant \
-                else tokens(ctx)
-            pages = sorted(range(len(idx)), key=lambda i: (-_score(tokens(idx.text(i)), want), i))[:MODEL_PAGES]
-        ranked = pages
-        payload = {
-            "task": task or "Find where the datasheet supports the statement below. Copy ONE short passage (8-150 "
-                    "characters) exactly as it appears in one of the given page texts (same words, same order; "
-                    "do not translate or paraphrase). If none of the pages contains such a passage, return null.",
-            "statement": ctx[:3000], "part": mpn,
-            "pages": [{"page": i + 1, "text": idx.text(i)[:MODEL_PAGE_CHARS]} for i in sorted(ranked)],
-            "response_format": {"quote": "exact passage or null", "page": "page number or null"},
-        }
-        messages = [{"role": "system", "content": "You locate evidence in datasheet text. Answer only with JSON."},
-                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
-        for _round in range(2):
-            if self.cancelled() or self.model_calls >= MAX_MODEL_LOOKUPS:
-                return None
-            self.model_calls += 1
-            try:
-                res = self.client.chat(messages, json_mode=True)
-                obj = parse_json_response(res.content or "")
-            except (JSONParseError, Exception) as exc:  # noqa: BLE001
-                self.notes.append(f"Yer bulma ({mpn}): model cevabı alınamadı ({exc}).")
-                return None
-            quote = obj.get("quote") if isinstance(obj, dict) else None
-            if not isinstance(quote, str) or not quote.strip():
-                return None
-            if _BOILERPLATE.search(quote):           # sayfa üst/alt bilgisi kanıt değildir
-                messages += [{"role": "assistant", "content": res.content or ""},
-                             {"role": "user", "content": "That passage is a page header/footer (page number, "
-                                                         "revision, copyright, web address). Copy a passage from "
-                                                         "the body text that supports the statement, or return "
-                                                         "null."}]
-                continue
-            hits = idx.find(quote.strip(), MAX_HITS + 1)
-            if hits:
-                page = obj.get("page")
-                hit = next((h for h in hits if isinstance(page, int) and h.page == page - 1), hits[0])
-                others = sorted({h.page + 1 for h in hits if h.page != hit.page})
-                return self._ds_snippet(idx, hit, quote.strip(), "model", others)
-            messages += [{"role": "assistant", "content": res.content or ""},
-                         {"role": "user", "content": "That passage does not occur verbatim in the page texts. Copy "
-                                                     "a passage character by character from the text, or return "
-                                                     "null."}]
-        return None
-
-    # --- şematik --------------------------------------------------------------------------------------------
     def schematic_hits(self, r: str) -> list[Hit]:
         idx = self.schematic()
         if idx is None:
@@ -2275,6 +1971,8 @@ def check_relevance(items: list, client, pdfs: list, cancelled=None) -> tuple[in
             cands.append(("json", k, {"kind": _KIND_TR["json"], "text": _short(line, 500)}))
         for attr, _note, _label in _PART_LISTS:
             for k, sn in enumerate(getattr(part, attr)):
+                if sn.selected:          # model bulguyu okuyup seçti, kod doğruladı: yeniden sorulmaz
+                    continue
                 sn.context = sn.context or texts.get(sn.png, "")
                 cands.append((attr, k, {"kind": _KIND_TR.get(sn.method if attr == "snippets" else
                                                              {"pin_rows": "pin_table", "figures": "figure", "equations": "equation",
@@ -2633,9 +2331,13 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
         notes += rel_notes
         _calls, tr_notes = translate_quotes(_all_snippets(q_items + i_items), client, cancelled)
         notes += tr_notes
-    if loc.model_calls:
-        notes.append(f"Datasheet'te yer bulmak için {loc.model_calls} model çağrısı yapıldı; modelin seçtiği "
-                     "alıntı yalnız PDF'te birebir geçiyorsa kullanıldı.")
+    if loc.evidence_calls:
+        notes.append(f"Datasheet kanıtı için {loc.evidence_calls} model çağrısı yapıldı: model bulguyu okuyup "
+                     "datasheet'in içindekilerinden sayfaları, sayfa metninden kanıtı (tablo satırı, cümle, şekil, "
+                     "denklem, pin satırı) seçti; kod her seçimin PDF'te birebir geçtiğini doğruladı, geçmeyen "
+                     "kesit eklenmedi. Tablo satırının andığı dipnotlar kodla eklendi.")
+    elif client is None:
+        notes.append("Model seçilmediği için datasheet PDF'lerinden kesit eklenmedi.")
     anchors = {it.title.split(".")[0]: it.anchor for it in q_items + i_items}
     impacts = []
     for x in result.functional_impacts():
@@ -2709,17 +2411,22 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
         other = f" (ayrıca s. {', '.join(map(str, s.other_pages[:8]))})" if s.other_pages else ""
         how = {"code": "kod", "model": "model (doğrulandı)", "figure": "şekil başlığından",
                "equation": "denklem araması", "limit": "sınır tablosu araması",
-               "table": "tablo başlığından", "section": "bölüm başlığından"}.get(s.method, s.method)
+               "table": "tablo başlığından", "section": "bölüm başlığından",
+               "row": "tablo satırı", "note": "satırın andığı dipnot", "pin_table": "pin tablosu"}.get(s.method, s.method)
+        if s.selected:
+            how += " · model seçti, PDF'te doğrulandı"
         cap = (f"<span style='color:{NAVY};font-weight:bold'>{esc(label)}</span> · {esc(s.file)}, "
                f"<b>sayfa {s.page}</b>{other} · <span style='color:#7f8c8d'>{how}</span>")
         if s.width_pt:
             width = min(width, max(260, int(s.width_pt * 1.9)))
         # Çeviri varsa yalnız Türkçesi (kullanıcı isteği, 2026-12-16: "İngilizce kısmı hiç olmasın"); yoksa İngilizcesi.
         quote = s.quote_tr if s.quote_tr and label.startswith("Datasheet") else s.quote
-        if quote and s.method in ("figure", "table", "section", "limit"):
+        if quote and s.method in ("figure", "table", "section", "limit", "row"):
             cap += f"<br><b>{esc(_short(quote, 200))}</b>"
         elif quote and label.startswith("Datasheet"):
             cap += f"<br><i>“{esc(_short(quote, 400 if s.quote_tr else 200))}”</i>"
+        if s.why:
+            cap += f"<br><span style='color:#555'>Neden: {esc(_short(s.why, 300))}</span>"
         # başlık görüntünün altında: görüntü sonraki sayfaya geçerse başlık da onunla gider
         return (f"<p style='margin-top:6px;margin-bottom:0'>{img(s.png, width)}</p>"
                 f"<p style='font-size:7.5pt;color:#333;margin-top:2px;margin-bottom:6px'>{cap}</p>")
@@ -2764,7 +2471,8 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                 body.append(snippet_html(s, 540, "Datasheet değer tablosu"))
             # değer tablosu her datasheet'te yoktur: bulunamaması ayrıca yazılmaz (denklem notu yeterli)
             for s in d.limits:
-                body.append(snippet_html(s, 580, "Datasheet sınır tablosu"))
+                body.append(snippet_html(s, 580, {"row": "Datasheet tablo satırı", "note": "Datasheet dipnotu"}
+                                         .get(s.method, "Datasheet sınır tablosu")))
             if d.limit_note:
                 body.append(note(d.limit_note))
             for s in d.app_notes:

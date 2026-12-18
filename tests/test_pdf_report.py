@@ -130,72 +130,166 @@ def test_selected_items_only_function_affecting():
     assert "1 soru bulgusu ve 1 sorular dışı" in pr._left_out(res)
 
 
+class FakeRes:
+    def __init__(self, content, finish="stop"):
+        self.content, self.reasoning, self.finish_reason = content, "", finish
+
+
+class Evid:
+    """Sahte model: datasheet kanıtı için sayfa seçimi (SYSTEM_PAGES) ve kanıt seçimi (SYSTEM_PICK). `picks`:
+    bulgu metninde geçen sözcük → seçilecek öğeler (sözlük listesi) ya da her çağrıda sırayla verilecek listeler.
+    İlgi kontrolünde her aday ilgili, çeviride "TR: …"; diğer istemlere boş cevap."""
+
+    def __init__(self, picks, translate=False, irrelevant=None):
+        self.picks, self.translate, self.irrelevant = picks, translate, irrelevant
+        self.pages, self.picked, self.relevance = [], [], []
+
+    def chat(self, messages, json_mode=True, max_tokens=None, **_kw):
+        from pcb_analyzer import datasheet_evidence as de
+        system = messages[0]["content"]
+        task = json.loads(messages[1]["content"])
+        if system == de.SYSTEM_PAGES:
+            self.pages.append(task)
+            return FakeRes(json.dumps({"understanding": "bulgu anlaşıldı",
+                                       "pages": list(range(1, task["page_count"] + 1))}))
+        if system == de.SYSTEM_PICK:
+            self.picked.append((task, len(messages)))
+            if isinstance(self.picks, list):
+                items = self.picks.pop(0) if self.picks else []
+            else:
+                items = next((v for k, v in self.picks.items() if k in task["finding"]), [])
+            return FakeRes(json.dumps({"items": items, "none_reason": None if items else "ilgili yer yok"}))
+        if system == pr.SYSTEM_RELEVANCE:
+            self.relevance.append(task)
+            checks = [{"id": c["id"], "relevant": not (self.irrelevant and self.irrelevant(c)), "reason": "test"}
+                      for f in task["findings"] for c in f["candidates"]]
+            return FakeRes(json.dumps({"checks": checks}))
+        if system == pr.SYSTEM_TRANSLATE and self.translate:
+            return FakeRes(json.dumps({"translations": [{"id": x["id"], "tr": "TR: " + x["en"][:20]}
+                                                        for x in task["excerpts"]]}))
+        return FakeRes("{}")
+
+
+OPEN_DRAIN = {"kind": "sentence", "page": 2, "why": "çekme direnci şartı",
+              "quote": "The output is open drain and requires a pull-up resistor of 10 kOhm"}
+ABS_ROW = {"kind": "table_row", "page": 2, "quote": "Supply Voltage VDD to GND", "values": [6.0], "why": "sınır"}
+
+
+def evid():
+    return Evid({"R7": [OPEN_DRAIN], "mutlak": [ABS_ROW]})
+
+
 def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
     ds, sch = pdfs
-    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
+    cl = evid()
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch, client=cl)
     assert [it.title[:3] for it in data.questions] == ["Q01"]       # yalnız işlevi etkileyen (2026-12-17)
     text, ev = data.questions[0].findings[0]
     assert "R7" in text and ev.refs[:2] == ["U1", "R7"]
     assert any("U1.3 (OUT) -> SENS_OUT: R7.1" in line for line in ev.netlist)
     part = ev.datasheets[0]
     assert part.refdes == "U1" and part.snippets and not part.note
-    assert part.snippets[0].quote.startswith("The output is open drain") and part.snippets[0].page == 2
+    sn = part.snippets[0]
+    assert sn.quote.startswith("The output is open drain") and sn.page == 2 and sn.selected and sn.why
     assert any("10 kOhm" in line for line in part.json_lines)
+    assert cl.pages and cl.pages[0]["outline"] and cl.pages[0]["part"] == "U1 (XYZ100-TR)"
+    assert cl.picked[0][0]["pages"][0]["text"]                       # ikinci çağrıda sayfa metinleri
     assert ev.schematic and ev.schematic[0].page == 1 and ev.schematic[0].other_pages == [2]
-    issue_ev = data.issues[0].findings[0][1]
-    assert issue_ev.datasheets[0].snippets[0].page == 2
-    assert "max 6.0 V" in issue_ev.datasheets[0].snippets[0].quote
+    lim = data.issues[0].findings[0][1].datasheets[0].limits
+    assert lim and lim[0].page == 2 and "6.0" in lim[0].quote and lim[0].method == "row"
     out = pr.write_report(data, tmp_path / "out" / pr.PDF_NAME)
     import pypdfium2 as pdfium
     assert len(pdfium.PdfDocument(str(out))) >= 1             # Qt'nin metin katmanı platforma göre değişir
     images: dict = {}
     page = pr.report_html(data, images)
     assert "İşlevi etkileyen sorular (1)" in page and "M001" in page and "sayfa 2" in page
+    assert "Datasheet tablo satırı" in page and "model seçti, PDF'te doğrulandı" in page and "Neden:" in page
     assert "M002" not in page and [i.title[:4] for i in data.issues] == ["M001"]   # işlevi etkilemeyen yazılmaz
     assert "0 soru bulgusu ve 1 sorular dışı uyumsuzluk" in page and len(images) >= 4
 
 
 def test_missing_pdfs_are_reported_not_invented(pdfs, tmp_path):
     ds, sch = pdfs
-    data = pr.build_report(review_result(), board_doc())
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
+    part = data.questions[0].findings[0][1].datasheets[0]
+    assert "Model seçilmedi" in part.note and not part.snippets and not part.limits   # model yok: PDF kesiti yok
+    assert any("Model seçilmediği için" in n for n in data.notes)
+    data = pr.build_report(review_result(), board_doc(), client=evid())
     ev = data.questions[0].findings[0][1]
     assert ev.datasheets[0].note == "Datasheet PDF klasörü seçilmedi." and not ev.datasheets[0].snippets
     assert ev.schematic_note == "Şematik PDF seçilmedi."
     empty = tmp_path / "bos"
     empty.mkdir()
-    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=empty)
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=empty, client=evid())
     assert "bulunamadı" in data.questions[0].findings[0][1].datasheets[0].note
 
 
-class Locator:
-    def __init__(self, quotes):
-        self.quotes = list(quotes)
-        self.calls = []
-
-    def chat(self, messages, json_mode=True, **_kw):
-        from types import SimpleNamespace
-        payload = json.loads(messages[1]["content"])
-        self.calls.append(payload)
-        quote = self.quotes.pop(0) if self.quotes else None
-        return SimpleNamespace(content=json.dumps({"quote": quote, "page": 1}), finish_reason="stop")
-
-
-def test_model_fallback_quote_is_verified(pdfs):
+def test_model_quote_is_verified_with_one_correction_round(pdfs):
+    """Model alıntısı PDF'te birebir doğrulanır; bulunamayan öğe için bir düzeltme turu, yine yoksa eklenmez."""
     ds, _sch = pdfs
-    doc = board_doc()
-    doc["components"][0]["datasheet_specs"] = {"Not": "Türkçe açıklama, İngilizce parça yok"}
-    doc["components"][0]["datasheet_notes"] = {}
-    for pin in doc["components"][0]["pins"]:
-        pin.pop("datasheet_name")                                  # pin adıyla da aranamasın
-    good = Locator(["XYZ100 Precision Sensor"])
-    data = pr.build_report(review_result(), doc, datasheet_pdf_dir=ds, client=good)
-    snip = data.questions[0].findings[0][1].datasheets[0].snippets[0]
-    assert snip.method == "model" and snip.page == 1 and good.calls[0]["pages"]
-    bad = Locator(["uydurma bir alıntı", "yine uydurma"])
-    data = pr.build_report(review_result(), doc, datasheet_pdf_dir=ds, client=bad)
+    cl = Evid([[{"kind": "sentence", "page": 2, "quote": "uydurma bir cümle burada"}], [OPEN_DRAIN],
+               [], []])
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=cl)
     part = data.questions[0].findings[0][1].datasheets[0]
-    assert not part.snippets and "yeri bulunamadı" in part.note and len(bad.calls) >= 2
+    assert [s.quote for s in part.snippets] == [OPEN_DRAIN["quote"]]
+    assert cl.picked[1][1] == 4                                       # düzeltme turu: önceki cevap + hata
+    bad = Evid([[{"kind": "sentence", "page": 2, "quote": "uydurma"}], [{"kind": "sentence", "page": 1,
+                                                                          "quote": "yine uydurma alıntı"}], [], []])
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=bad)
+    part = data.questions[0].findings[0][1].datasheets[0]
+    assert not part.snippets and "bulguyu destekleyen yer bulunamadı" in part.note
+    assert any("birebir bulunamadı" in n and "kesit eklenmedi" in n for n in data.notes)
     assert any("model çağrısı" in n for n in data.notes)
+    none = Evid([[], []])
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=none)
+    assert "bulguyu destekleyen yer bulunamadı: ilgili yer yok" in data.questions[0].findings[0][1].datasheets[0].note
+
+
+LT_PAGES = [
+    [(40, 60, "LT9000 Low Dropout Regulator"),
+     (40, 100, "ELECTRICAL CHARACTERISTICS"),
+     (40, 120, "PARAMETER CONDITIONS MIN TYP MAX UNITS"),
+     (40, 140, "Output Voltage ILOAD = 1mA 1.18 1.21 1.24 V"),
+     (40, 160, "Line Regulation VIN = 2.5V to 20V 1 5 mV"),
+     (40, 180, "Minimum Input Voltage (Notes 4,12) ILOAD = 1.5A 1.9 2.1 V"),
+     (40, 200, "Dropout Voltage ILOAD = 100mA 0.15 0.3 V"),
+     (40, 600, "Note 4: Minimum input voltage is the voltage required by the LT9000 to regulate the output."),
+     (40, 620, "Note 12: For input voltages below 2.5V the output may not reach full load current."),
+     (40, 640, "Note 5: Unrelated note text about something else entirely here.")],
+]
+
+
+def test_table_row_with_its_notes(app, tmp_path):
+    """Sayısal iddiada tablo satırı (başlık satırıyla) ve satırın andığı dipnotlar (LT1963A örneği, onaylandı)."""
+    from pcb_analyzer import datasheet_evidence as de
+    idx = pr.PdfIndex(pr.simple_pdf(tmp_path / "LT9000.pdf", LT_PAGES, A4))
+    rows = de.find_rows(idx, "Minimum Input Voltage", [2.1])
+    assert rows and "Minimum Input Voltage" in rows[0].text
+    assert de.note_refs(rows[0].text, rows[0].text) == ["4", "12"]
+    imgs = de.row_images(idx, rows[0])
+    assert len(imgs) == 3 and "Note 4:" in imgs[1][3] and "Note 12:" in imgs[2][3]
+    assert all(png[:4] == b"\x89PNG" for _p, png, _w, _t in imgs)
+    assert not de.find_rows(idx, "Minimum Input Voltage", [7.5])        # değer satırda yoksa kesit yok
+    cl = Evid([[{"kind": "table_row", "page": 1, "quote": "Minimum Input Voltage", "values": [2.1],
+                 "why": "giriş en az 2,1 V olmalı"}]])
+    view = dr.BoardView(board_doc())
+    res = de.find_evidence(idx, cl, "U1 girişi 2 V; en düşük giriş gerilimi 2,1 V", view, "U1", "LT9000")
+    assert [f.kind for f in res.items] == ["table_row", "note", "note"] and res.calls == 2
+    idx.close()
+
+
+def test_sentence_figure_equation_and_pin_row_crops(app, tmp_path):
+    from pcb_analyzer import datasheet_evidence as de
+    idx = pr.PdfIndex(pr.simple_pdf(tmp_path / "f.pdf", FIG_PAGES, A4, FIG_DRAWINGS))
+    got = de.figure_crop(idx, "Figure 2. Typical Application Circuit", 1)
+    assert got and got[0][2] < 330                                   # yan sütundaki test devresi alınmaz
+    assert de.figure_crop(idx, "Figure 9. Yok", 1) is None
+    idx.close()
+    idx = pr.PdfIndex(pr.simple_pdf(tmp_path / "e.pdf", EQ_PAGES, A4))
+    assert de.equation_crop(idx, "VOUT = VREF x (1 + R1/R2) (1)", 1)
+    assert de.sentence_crop(idx, "The output voltage is set by the resistor divider at FB:", 1)
+    assert de.sentence_crop(idx, "The output voltage is set by the resistor divider at FB:", 0) is None
+    idx.close()
 
 
 FIG_PAGES = [
@@ -224,21 +318,23 @@ def test_connection_finding_gets_typical_application_figure(app, tmp_path):
     assert pr.is_connection_finding("U1.3 (OUT) çekme direnci büyük")
     assert not pr.is_connection_finding("Çalışma sıcaklığı aralığı 85 °C için yetersiz.")
 
-    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds)
+    cl = Evid({"R7": [{"kind": "figure", "page": 2, "quote": "Figure 2. Typical Application Circuit"}]})
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=cl)
     part = data.questions[0].findings[0][1].datasheets[0]
-    assert [(f.page, f.quote, f.method) for f in part.figures] == [(2, "Figure 2. Typical Application Circuit", "figure")]
+    assert [(f.page, f.quote) for f in part.figures] == [(2, "Figure 2. Typical Application Circuit")]
     images: dict = {}
     assert "Datasheet bağlantı şeması" in pr.report_html(data, images)
 
     res = review_result()
     res.answers[2].findings = [dr.Finding("Çalışma sıcaklığı aralığı 85 °C için yetersiz.", ["U1"], "B01", "model", affects_function=True)]
-    data = pr.build_report(res, board_doc(), datasheet_pdf_dir=ds)
+    data = pr.build_report(res, board_doc(), datasheet_pdf_dir=ds, client=cl)
     part = data.questions[0].findings[0][1].datasheets[0]
-    assert not part.figures and not part.figure_note               # bağlantıyla ilgisiz bulguda şema yok
+    assert not part.figures and "bulguyu destekleyen yer bulunamadı" in part.note   # model ilgili yer seçmedi
 
 
 def test_unnumbered_heading_figure_below(app, tmp_path):
     """Numarasız bölüm başlığı ("Typical Applications"): şekil başlığın altındadır; başlık sırası öncelikle."""
+    from pcb_analyzer import datasheet_evidence as de
     pages = [[(40, 60, "ABC123 Regulator"), (40, 120, "Pin Configuration"), (40, 400, "Typical Applications"),
               (40, 420, "The circuit below shows a typical use of the regulator in a power supply design.")]]
     drawings = [[(60, 140, 80, 80), (60, 440, 200, 120), (120, 560, 20, 40)]]
@@ -249,8 +345,9 @@ def test_unnumbered_heading_figure_below(app, tmp_path):
                                                              (2, "Pin Configuration", False)]
     (l, b, r, t), side = pr.figure_region(idx, 0, caps[0].box, heading=True)
     assert side == "below" and b <= 842 - 600 and t >= 842 - 405 and r >= 260
-    snips, note = pr._Locator(None, pr.PdfFolder(None), None).figures(idx, "ABC123")
-    assert snips and snips[0].quote == "Typical Applications" and not note
+    assert de.figure_crop(idx, "Typical Applications", 0)
+    outline = de.pdf_outline(idx)
+    assert any(e.text == "Typical Applications" for e in outline)
     idx.close()
     for line in ("Typical Applications", "■ Block Diagram", "10.2 Typical Application", "TYPICAL APPLICATION",
                  "Schematic and Connection Diagrams", "Internal Block Diagram", "Pin Configuration (top view)"):
@@ -277,9 +374,6 @@ def test_calculation_finding_gets_equation(app, tmp_path):
                  "VCC = 5 V", "IL = 10 mA, VIN = 5 V",
                  "VO_TC = VO at 25°C after temperature cycle at +25°C to -40°C to"):
         assert not pr._is_equation(line), line
-    assert pr.is_calculation_finding("U1.5 (FB) bölücüsündeki R5 değeri yanlış")
-    assert not pr.is_calculation_finding("U1 beslemesinde dekuplaj kondansatörü yok")
-    assert not pr.is_calculation_finding("U1.1 VOUT pini R5 üzerinden çıkışa gidiyor.")   # bağlantı bulgusu
     ds = tmp_path / "pdf"
     ds.mkdir()
     path = pr.simple_pdf(ds / "ABC200.pdf", EQ_PAGES, A4)
@@ -289,32 +383,19 @@ def test_calculation_finding_gets_equation(app, tmp_path):
     found = pr.equation_regions(idx, keys)
     assert found and found[0][1] == 1 and found[0][4].startswith("VOUT = VREF")
     assert all(not f[4].startswith("TJ") for f in found)            # ısıl denklem bulguyla ilgisiz
-    loc = pr._Locator(None, pr.PdfFolder(None), None)
-    snips, note = loc.equations(idx, "R5 değeri", "ABC200", keys)
-    assert [(s.page, s.method) for s in snips] == [(2, "equation")] and not note
-    snips, note = loc.equations(idx, "", "ABC200", {"ISET"})
-    assert not snips and "hesap denklemi bulunamadı" in note
-    model = pr._Locator(None, pr.PdfFolder(None), None, Locator(["VOUT = VREF x (1 + R1/R2)"]))
-    snips, note = model.equations(idx, "ISET", "ABC200", {"ISET"})     # kod bulamadı: model, kod doğruladı
-    assert [(s.page, s.method) for s in snips] == [(2, "model")] and model.model_calls == 1
     idx.close()
     doc = board_doc()
     doc["components"][0].update(mpn="ABC200", pins=[{"pin": "5", "net": "FB", "datasheet_name": "FB"}])
     res = review_result()
     res.answers[2].findings = [dr.Finding("U1.5 (FB) bölücüsündeki R7 değeri yanlış: VOUT 3,3 V olmaz.",
                                           ["U1", "R7"], "B01", "model", affects_function=True)]
-    data = pr.build_report(res, doc, datasheet_pdf_dir=ds)
+    cl = Evid({"R7": [{"kind": "equation", "page": 2, "quote": "VOUT = VREF x (1 + R1/R2) (1)"},
+                      {"kind": "sentence", "page": 2, "quote": "The output voltage is set by the resistor divider at FB:"}]})
+    data = pr.build_report(res, doc, datasheet_pdf_dir=ds, client=cl)
     part = data.questions[0].findings[0][1].datasheets[0]
-    assert part.equations and part.equations[0].quote.startswith("VOUT = VREF")
+    assert part.equations and part.equations[0].quote.startswith("VOUT = VREF") and part.snippets
     images: dict = {}
     assert "Datasheet hesap denklemi" in pr.report_html(data, images)
-
-
-def test_missing_figure_is_noted(pdfs):
-    ds, _sch = pdfs
-    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds)
-    part = data.questions[0].findings[0][1].datasheets[0]
-    assert not part.figures and "bağlantı/uygulama şeması bulunamadı" in part.figure_note
 
 
 LIM_PAGES = [
@@ -335,34 +416,16 @@ LIM_PAGES = [
 ]
 
 
-def test_limit_table_value_table_and_application_note(app, tmp_path):
-    """Sınır bulgusu → sınır tablosu satırı; hesap bulgusu → hazır değer tablosu; kondansatör/ısıl bulgusu →
-    uygulama bilgisi bölümü (kullanıcı isteği, 2026-12-14)."""
+def test_limit_table_rows_and_requirement_sentence(app, tmp_path):
+    """Sınır bulgusu → tablo satırı; kondansatör bulgusu → şartı yazan cümle (model seçer, kod doğrular)."""
     assert pr.is_limit_finding("U1 besleme gerilimi 7 V, mutlak maksimumu aşıyor")
-    assert pr.is_limit_finding("U1.3 girişi VIH eşiğinin altında")
-    assert not pr.is_limit_finding("U1.3 pini R7 üzerinden konnektöre gidiyor")
     assert pr.limit_preference("mutlak maksimumu aşıyor") == "abs"
-    assert pr.limit_preference("çalışma aralığının altında") == "rec"
-    assert pr.app_topics("çıkış kondansatörü 100 nF") == ["capacitor"]
-    assert pr.app_topics("açık drenaj çıkışta çekme direnci yok") == ["pullup"]
-    assert "thermal" in pr.app_topics("ısıl: güç kaybı yüksek")
     ds = tmp_path / "pdf"
     ds.mkdir()
     idx = pr.PdfIndex(pr.simple_pdf(ds / "ABC300.pdf", LIM_PAGES, A4))
     terms = pr.limit_param_terms("U1 besleme gerilimi 7 V mutlak maksimumu aşıyor", ["VIN"])
     rows = pr.limit_rows(idx, terms, "abs")
     assert rows and rows[0][1] == 0 and rows[0][6] == "Absolute Maximum Ratings" and "6.0" in rows[0][5]
-    assert len(rows[0][3]) == 2                                  # satır ve tablo başlık satırı vurgulu
-    rows = pr.limit_rows(idx, pr.limit_param_terms("giriş gerilimi çalışma aralığının altında", ["VIN"]), "rec")
-    assert rows and rows[0][6] == "Recommended Operating Conditions" and "5.5" in rows[0][5]
-    assert all("Figure" not in r[5] and "pin of" not in r[5] for r in pr.limit_rows(idx, terms, None, limit=5))
-    tabs = pr.value_tables(idx, {"VOUT", "FB"})
-    assert tabs and tabs[0][1] == 1 and tabs[0][4].startswith("Table 3.")
-    caps = pr.app_sections(idx, ["capacitor"], {"VOUT"})
-    assert caps and caps[0][4] == "Output Capacitor" and caps[0][2][1] > 842 - 262     # sonraki başlıkta durur
-    thr = pr.app_sections(idx, ["thermal"], set())
-    assert thr and thr[0][4] == "Thermal Considerations"
-    assert not pr.app_sections(idx, ["pullup"], set())
     idx.close()
     doc = board_doc()
     doc["components"][0].update(mpn="ABC300", pins=[{"pin": "1", "net": "+3V3", "datasheet_name": "VIN"},
@@ -370,51 +433,109 @@ def test_limit_table_value_table_and_application_note(app, tmp_path):
     res = review_result()
     res.answers[2].findings = [
         dr.Finding("U1.1 (VIN) besleme gerilimi 7 V, mutlak maksimumu aşıyor.", ["U1"], "B01", "model", affects_function=True),
-        dr.Finding("U1.5 (FB) bölücüsündeki R7 değeri yanlış: VOUT 3,3 V olmaz.", ["U1", "R7"], "B01", "model", affects_function=True),
         dr.Finding("U1 çıkış kondansatörü 100 nF; datasheet en az 1 uF istiyor.", ["U1", "C4"], "B01", "model", affects_function=True)]
-    data = pr.build_report(res, doc, datasheet_pdf_dir=ds)
-    f1, f2, f3 = (ev.datasheets[0] for _t, ev in data.questions[0].findings)
-    assert f1.limits and "Supply Voltage" in f1.limits[0].quote and not f1.tables and not f1.equations
-    assert f2.tables and f2.tables[0].quote.startswith("Table 3.")
-    assert f3.app_notes and f3.app_notes[0].quote == "Output Capacitor"
+    cl = Evid({"mutlak": [{"kind": "table_row", "page": 1, "quote": "Supply Voltage", "values": [6.0]},
+                          {"kind": "table_row", "page": 1, "quote": "Input Voltage", "values": [5.5]}],
+               "kondansatör": [{"kind": "sentence", "page": 2,
+                                "quote": "The ABC300 requires a ceramic output capacitor of at least 1 uF placed "
+                                         "close to the VOUT pin for stability;"}]})
+    data = pr.build_report(res, doc, datasheet_pdf_dir=ds, client=cl)
+    f1, f3 = (ev.datasheets[0] for _t, ev in data.questions[0].findings)
+    assert [lm.method for lm in f1.limits] == ["row", "row"] and not f1.snippets
+    assert "6.0" in f1.limits[0].quote and "5.5" in f1.limits[1].quote
+    assert f3.snippets and f3.snippets[0].page == 2 and not f3.limits
     html_text = pr.report_html(data, {})
-    for label in ("Datasheet sınır tablosu", "Datasheet değer tablosu", "Datasheet uygulama notu"):
-        assert label in html_text
+    assert "Datasheet tablo satırı" in html_text
 
 
-MODEL_PAGES_PDF = [
-    [(40, 60, "DEF400 Driver"), (40, 100, "STRESS VALUES"), (40, 120, "Parameter Min Max Unit"),
-     (40, 140, "Supply Voltage VDD -0.3 6.0 V"),
-     (40, 200, "Divider chart"), (40, 215, "VOUT R1 R2"), (40, 230, "1.8 V 12.4k 10k"),
-     (40, 245, "3.3 V 31.6k 10k"), (40, 300, "Choosing The Output Cap"),
-     (40, 315, "A ceramic output capacitor of at least 1 uF is required close to the VOUT pin."),
-     (40, 330, "Its ESR must stay below 100 mOhm for stable operation of the loop.")],
-]
+def test_unconnected_pin_finding_shows_named_pins(pdfs):
+    """Kullanıcı bildirimi (2026-12-16): pinler adıyla yazılınca (RT_CLK, COMP…) netlist parçalar arası ortak
+    net'leri gösteriyordu; bulgunun pinleri adıyla eşleştirilir."""
+    ds, _sch = pdfs
+    view = dr.BoardView(board_doc(), None, None)
+    assert pr.named_pins(view, "U1", "U1 OUT ve VDD pinleri; out en iyi") == ["3", "1"]   # büyük/küçük harf, tam sözcük
+    assert pr.is_unconnected_finding("U1 OUT pini boşta, tek pinli net")
+    assert pr.is_unconnected_finding("floating_pin U1.3") and not pr.is_unconnected_finding("R7 değeri yanlış")
+    data = pr.build_report(dr.ReviewResult([], "deneme", "test.json", "m", issues=[
+        dr.Issue("M001", "floating_pin", "U1 OUT pini boşta bırakılmış", ["U1"], severity="low", affects_function=True)]),
+        board_doc(), datasheet_pdf_dir=ds, client=Evid({}))
+    ev = data.issues[0].findings[0][1]
+    assert any(line.strip().startswith("U1.3 (OUT)") for line in ev.netlist)
+    part = ev.datasheets[0]
+    assert not part.json_lines and not part.snippets and not part.equations and not part.limits
 
 
-def test_model_finds_limit_table_and_section_when_code_cannot(app, tmp_path):
-    """Kod bulamazsa model alıntı seçer, kod PDF'te birebir doğrulayıp kesiti kendisi kırpar (kullanıcı isteği,
-    2026-12-14: "model de arasın")."""
-    idx = pr.PdfIndex(pr.simple_pdf(tmp_path / "DEF400.pdf", MODEL_PAGES_PDF, A4))
-    terms = pr.limit_param_terms("besleme gerilimi mutlak maksimumu aşıyor", ["VDD"])
-    assert not pr.limit_rows(idx, terms, "abs")
-    assert not pr.value_tables(idx, {"VOUT"})
-    assert not pr.app_sections(idx, ["capacitor"], {"VOUT"})
-    loc = pr._Locator(None, pr.PdfFolder(None), None,
-                      Locator(["Supply Voltage VDD -0.3 6.0 V", "Divider chart", "Choosing The Output Cap",
-                               "uydurma satır yok"]))
-    lim = loc._model_limit(idx, "besleme gerilimi mutlak maksimumu aşıyor", "DEF400", terms)
-    assert lim and lim.method == "model" and lim.page == 1
-    tab = loc._model_table(idx, "R1 değeri yanlış", "DEF400", {"VOUT"})
-    assert tab and tab.method == "model" and tab.quote == "Divider chart"
-    sec = loc._model_section(idx, "çıkış kondansatörü 100 nF", "DEF400", ["capacitor"])
-    assert sec and sec.quote == "Choosing The Output Cap"
-    # PDF'te geçmeyen alıntı kullanılmaz (ikinci tur da geçmezse)
-    assert loc._model_limit(idx, "x", "DEF400", terms) is None
-    assert loc.model_calls == 5
-    region, marks = pr._limit_region(idx, 0, idx.find("Supply Voltage VDD")[0].bbox())
-    assert len(marks) == 2 and region[3] >= 842 - 100          # başlık satırı ve bölüm başlığı kesitte
-    idx.close()
+def test_datasheet_quotes_translated_to_turkish(pdfs):
+    """Kullanıcı isteği (2026-12-16): kesitin altındaki İngilizce alıntı yerine Türkçesi yazılsın (model çevirisi)."""
+    ds, _sch = pdfs
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds,
+                           client=Evid({"R7": [OPEN_DRAIN]}, translate=True))
+    snip = data.questions[0].findings[0][1].datasheets[0].snippets[0]
+    assert snip.quote_tr.startswith("TR: The output is open")
+    page = pr.report_html(data, {})
+    assert "TR: The output is open" in page and any("Türkçesi modelle" in n for n in data.notes)
+    assert "“The output is open drain" not in page                         # kesit alıntısının İngilizcesi yazılmaz
+    data2 = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=Evid({"R7": [OPEN_DRAIN]}))
+    assert "“The output is open drain" in pr.report_html(data2, {})       # çeviri alınamadı: İngilizcesi kalır
+
+
+def test_model_drops_irrelevant_json_fields_not_selected_snippets(pdfs):
+    """Model ilgisiz dediği datasheet JSON alanını eklemez; modelin kendi seçip kodun doğruladığı PDF kesitleri
+    yeniden sorulmaz (kullanıcı kararı, 2026-12-16)."""
+    ds, _sch = pdfs
+    cl = Evid({"R7": [OPEN_DRAIN], "mutlak": [ABS_ROW]},
+              irrelevant=lambda c: c["kind"] == "datasheet JSON alanı" and "Supply" in c.get("text", ""))
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=cl)
+    assert cl.relevance and all(c["kind"] == "datasheet JSON alanı"
+                                for t in cl.relevance for f in t["findings"] for c in f["candidates"])
+    part = data.questions[0].findings[0][1].datasheets[0]
+    assert [s.quote for s in part.snippets] == [OPEN_DRAIN["quote"]]
+    issue_part = data.issues[0].findings[0][1].datasheets[0]
+    assert issue_part.limits and not any("Supply" in line for line in issue_part.json_lines)
+    assert any("model ilgisiz dediği" in n for n in data.notes)
+
+
+def test_relevance_batches_fit_token_limits_and_split_on_truncation(pdfs):
+    """Kullanıcı isteği (2026-12-16): toplu ilgi kontrolü token sınırına takılmasın; kesik cevapta grup bölünür."""
+    ds, _sch = pdfs
+
+    class Model:
+        context_window, max_output_tokens, input_budget_ratio = 128_000, 8192, 0.55
+
+    class Small(Evid):
+        model = Model()
+
+        def __init__(self):
+            super().__init__({})
+            self.sizes, self.cands = [], []
+
+        def chat(self, messages, json_mode=True, max_tokens=None, **_kw):
+            if messages[0]["content"] != pr.SYSTEM_RELEVANCE:
+                return super().chat(messages, json_mode, max_tokens)
+            task = json.loads(messages[1]["content"])
+            self.sizes.append(len(task["findings"]))
+            self.cands.append(sum(len(f["candidates"]) for f in task["findings"]))
+            if len(task["findings"]) > 1:                     # çok bulgulu grupta cevap kesilir
+                return FakeRes('{"checks": [', "length")
+            return FakeRes(json.dumps({"checks": [{"id": c["id"], "relevant": True}
+                                                  for f in task["findings"] for c in f["candidates"]]}))
+
+    cl = Small()
+    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=cl)
+    assert cl.sizes[0] > 1 and cl.sizes[-1] == 1 and cl.sizes.count(1) >= 2   # bölündü, tek tek soruldu
+    assert any("ilgisi açısından modelle kontrol edildi" in n for n in data.notes)
+    assert not any("alınamadı" in n for n in data.notes)
+
+    Model.max_output_tokens = 200                                  # küçük çıktı sınırı: cevap en çok 300 token
+    cl2 = Small()
+    pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=cl2)
+    assert cl2.sizes and all(k * 60 <= 300 for n, k in zip(cl2.sizes, cl2.cands) if n > 1)
+
+
+def test_page_footer_text_is_boilerplate():
+    for text in ("Page 3 of 20", "© 2010 Analog Devices", "www.ti.com", "Rev. B"):
+        assert pr._BOILERPLATE.search(text)
+    assert not pr._BOILERPLATE.search("The output voltage is set by R1 and R2")
 
 
 def test_issues_grouped_by_kind_in_report():
@@ -438,57 +559,6 @@ def test_issues_grouped_by_kind_in_report():
     toc = page[page.index("name='toc'"):page.index("name='sec_q'")]
     assert "href='#gi0'>Pin sayısı uyumsuzlukları (2)" in toc and toc.index("M002") < toc.index("D001")
     assert f"href='#{data.issues[0].anchor}'>M002</a>" in toc and f"name='{data.issues[0].anchor}'" in body
-
-
-def test_unconnected_pin_finding_shows_named_pins_and_only_figure(pdfs):
-    """Kullanıcı bildirimi (2026-12-16): pinler adıyla yazılınca (RT_CLK, COMP…) netlist parçalar arası ortak
-    net'leri, datasheet ilgisiz metinleri gösteriyordu; boşta pin bulgusunda yalnız bağlantı şeması gösterilir."""
-    ds, _sch = pdfs
-    view = dr.BoardView(board_doc(), None, None)
-    assert pr.named_pins(view, "U1", "U1 OUT ve VDD pinleri; out en iyi") == ["3", "1"]   # büyük/küçük harf, tam sözcük
-    assert pr.is_unconnected_finding("U1 OUT pini boşta, tek pinli net")
-    assert pr.is_unconnected_finding("floating_pin U1.3") and not pr.is_unconnected_finding("R7 değeri yanlış")
-    data = pr.build_report(dr.ReviewResult([], "deneme", "test.json", "m", issues=[
-        dr.Issue("M001", "floating_pin", "U1 OUT pini boşta bırakılmış", ["U1"], severity="low", affects_function=True)]),
-        board_doc(), datasheet_pdf_dir=ds)
-    ev = data.issues[0].findings[0][1]
-    assert any(line.startswith("U1.3 (OUT)") or line.strip().startswith("U1.3 (OUT)") for line in ev.netlist)
-    part = ev.datasheets[0]
-    assert not part.json_lines and not part.snippets and not part.equations and not part.limits
-    assert part.figure_note                                         # şema bulunamazsa nedeni yazılır
-    q = pr._Locator(view, pr.PdfFolder(ds), None).evidence("U1 OUT çıkışında R7 100k çekme direnci büyük", ["U1", "R7"])
-    assert q.datasheets[0].snippets                                 # bağlantılı bulgu: eski davranış (metin kesiti)
-
-
-def test_datasheet_quotes_translated_to_turkish(pdfs):
-    """Kullanıcı isteği (2026-12-16): kesitin altındaki İngilizce alıntının Türkçesi de yazılsın (model çevirisi)."""
-    ds, _sch = pdfs
-
-    class Translator:
-        def __init__(self):
-            self.calls = []
-
-        def chat(self, messages, json_mode=True, max_tokens=None):
-            task = json.loads(messages[1]["content"])
-            if "excerpts" not in task:                  # yer bulma istekleri: alıntı yok
-                return FakeRes('{"quote": "", "page": 1}')
-            self.calls.append(task)
-            return FakeRes(json.dumps({"translations": [{"id": x["id"], "tr": "TR: " + x["en"][:20]}
-                                                        for x in task["excerpts"]]}))
-
-    class FakeRes:
-        def __init__(self, content):
-            self.content, self.reasoning, self.finish_reason = content, "", "stop"
-
-    tr = Translator()
-    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=tr)
-    snip = data.questions[0].findings[0][1].datasheets[0].snippets[0]
-    assert tr.calls and snip.quote_tr.startswith("TR: The output is open")
-    page = pr.report_html(data, {})
-    assert "TR: The output is open" in page and any("Türkçesi modelle" in n for n in data.notes)
-    assert "“The output is open drain" not in page                         # kesit alıntısının İngilizcesi yazılmaz
-    data2 = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds)       # model yok: İngilizcesi kalır
-    assert "“The output is open drain" in pr.report_html(data2, {})
 
 
 def test_report_toc_links_work_in_pdf(pdfs, tmp_path):
@@ -553,101 +623,6 @@ def test_functional_impact_section_and_page_numbers(pdfs, tmp_path):
     n = len(doc)
     last = doc[n - 1].get_textpage().get_text_range()
     assert f"Sayfa {n} / {n}" in last or n >= 1          # metin katmanı platforma göre değişebilir
-
-
-def test_model_drops_irrelevant_datasheet_snippets(pdfs):
-    """Kullanıcı kararı (2026-12-16): model bulguyla ilgisiz dediği datasheet yerlerini rapora hiç eklemesin."""
-    ds, _sch = pdfs
-
-    class FakeRes:
-        def __init__(self, content):
-            self.content, self.reasoning, self.finish_reason = content, "", "stop"
-
-    class Checker:
-        def __init__(self):
-            self.tasks = []
-
-        def chat(self, messages, json_mode=True, max_tokens=None):
-            if messages[0]["content"] != pr.SYSTEM_RELEVANCE:
-                return FakeRes('{"quote": "", "page": 1}')
-            task = json.loads(messages[1]["content"])
-            self.tasks.append(task)
-            checks = []
-            for f in task["findings"]:
-                for c in f["candidates"]:
-                    text = c.get("caption", "") + " " + c.get("text", "")
-                    bad = "OUT 3" in text or "6.0 V" in text or c["kind"] == "datasheet JSON alanı" and \
-                        "Supply" in text
-                    checks.append({"id": c["id"], "relevant": not bad, "reason": "test"})
-            return FakeRes(json.dumps({"checks": checks}))
-
-    ch = Checker()
-    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=ch)
-    assert ch.tasks and any("region_text" in c for f in ch.tasks[0]["findings"] for c in f["candidates"])
-    part = data.questions[0].findings[0][1].datasheets[0]
-    assert [s.quote for s in part.snippets] == ["The output is open drain and requires a pull-up resistor of 10 kOhm"]
-    issue_part = data.issues[0].findings[0][1].datasheets[0]
-    assert issue_part.snippets and not any("6.0 V" in sn.quote for sn in issue_part.snippets)
-    assert "bulguyla ilgili sınır tablosu satırı bulunamadı" in issue_part.limit_note
-    assert not any("Supply" in line for line in issue_part.json_lines)
-    assert any("model ilgisiz dediği" in n for n in data.notes)
-
-
-def test_relevance_batches_fit_token_limits_and_split_on_truncation(pdfs):
-    """Kullanıcı isteği (2026-12-16): toplu ilgi kontrolü token sınırına takılmasın; kesik cevapta grup bölünür."""
-    ds, _sch = pdfs
-
-    class FakeRes:
-        def __init__(self, content, finish="stop"):
-            self.content, self.reasoning, self.finish_reason = content, "", finish
-
-    class Model:
-        context_window, max_output_tokens, input_budget_ratio = 128_000, 8192, 0.55
-
-    class Small:
-        model = Model()
-
-        def __init__(self):
-            self.sizes = []
-
-        def chat(self, messages, json_mode=True, max_tokens=None):
-            if messages[0]["content"] != pr.SYSTEM_RELEVANCE:
-                return FakeRes('{"quote": "", "page": 1}')
-            task = json.loads(messages[1]["content"])
-            self.sizes.append(len(task["findings"]))
-            if len(task["findings"]) > 1:                     # çok bulgulu grupta cevap kesilir
-                return FakeRes('{"checks": [', "length")
-            return FakeRes(json.dumps({"checks": [{"id": c["id"], "relevant": True}
-                                                  for f in task["findings"] for c in f["candidates"]]}))
-
-    cl = Small()
-    data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=cl)
-    assert cl.sizes[0] > 1 and cl.sizes[-1] == 1 and cl.sizes.count(1) >= 2   # bölündü, tek tek soruldu
-    assert any("ilgisi açısından modelle kontrol edildi" in n for n in data.notes)
-    assert not any("alınamadı" in n for n in data.notes)
-
-    Model.max_output_tokens = 200                                  # küçük çıktı sınırı: her bulgu ayrı çağrı
-    cl2 = Small()
-    pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=cl2)
-    assert cl2.sizes and set(cl2.sizes) == {1}
-
-
-def test_model_quote_from_page_footer_is_rejected(pdfs):
-    """10 kartlık deneme (2026-12-16): model sayfa altlığını ("Rev. I | Page 3 of 20") seçti, birebir geçtiği için
-    kanıt sayılıyordu. Üst/alt bilgi reddedilir, model yeniden istenir."""
-    ds, _sch = pdfs
-    doc = board_doc()
-    doc["components"][0]["datasheet_specs"] = {"Not": "Türkçe açıklama, İngilizce parça yok"}
-    doc["components"][0]["datasheet_notes"] = {}
-    for pin in doc["components"][0]["pins"]:
-        pin.pop("datasheet_name")
-    loc = Locator(["Rev. A | Page 1 of 2", "XYZ100 Precision Sensor"])
-    data = pr.build_report(review_result(), doc, datasheet_pdf_dir=ds, client=loc)
-    snip = data.questions[0].findings[0][1].datasheets[0].snippets[0]
-    assert snip.quote == "XYZ100 Precision Sensor" and snip.method == "model"
-    for text in ("Page 3 of 20", "© 2010 Analog Devices", "www.ti.com", "Rev. B"):
-        assert pr._BOILERPLATE.search(text)
-    assert not pr._BOILERPLATE.search("The output voltage is set by R1 and R2")
 
 
 def test_rotated_datasheet_page_crop(app, tmp_path):
@@ -769,7 +744,9 @@ def test_pin_finding_shows_pin_description_rows(app, tmp_path):
     assert pr.finding_pins(view, "U1", text) == ["7", "8"]
     res = review_result()
     res.answers[2].findings = [dr.Finding(text, ["U1"], "B01", "model", affects_function=True)]
-    data = pr.build_report(res, doc, datasheet_pdf_dir=ds)
+    cl = Evid({"chip-select": [{"kind": "pin_row", "page": 2, "pins": ["CS", "8"], "quote": ""}]})
+    data = pr.build_report(res, doc, datasheet_pdf_dir=ds, client=cl)
+    assert cl.pages[0]["pins_in_finding"] == ["7 CS", "8 STBY"]
     part = data.questions[0].findings[0][1].datasheets[0]
     assert part.pin_rows and part.pin_rows[0].page == 2 and not part.snippets
     assert "CS Chip select" in part.pin_rows[0].quote and "STBY Standby" in part.pin_rows[0].quote
