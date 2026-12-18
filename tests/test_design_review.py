@@ -784,3 +784,21 @@ def test_connector_bias_rule_in_review_prompts():
     assert "karşı kartta olabilir" in dr.CONNECTOR_BIAS_RULE
     assert "parts driven by that signal" in dr.CONNECTOR_BIAS_RULE
     assert "FPGA / MCU" in dr.CONNECTOR_BIAS_RULE                      # kullanıcı isteği, 2026-12-18
+
+
+def test_connector_fed_bias_findings_are_warnings_not_errors():
+    """Kullanıcı kararı (2026-12-18): konnektörden gelen girişte (FPGA/MCU dahil, bütün girişler) eksik
+    pull-up/pull-down uyarıdır: "UYARI:" ile yazılır, tek başına "uygun değil" yapmaz, en çok "kısmen"."""
+    warn = {"text": "Sinyal J5.3'ten geliyor; pull-up karşı kartta olabilir.", "refs": ["U1.3"], "warning": True}
+    obj = {"answers": [
+        {"id": "Q01", "status": "uygun_degil", "reasoning": "r", "findings": [warn]},
+        {"id": "Q02", "status": "uygun_degil", "reasoning": "r",
+         "findings": [warn, {"text": "U1 beslemesi yok", "refs": ["U1"]}]},
+        {"id": "Q03", "status": "uygun_degil", "findings": [{"text": "UYARI: J2.1'den geliyor", "refs": []}]}]}
+    got, errors = dr._parse_answers(obj, {"Q01", "Q02", "Q03"}, {"U1"})
+    assert not errors
+    assert got["Q01"]["status"] == dr.PARTIAL and "kısmen" in got["Q01"]["reasoning"]
+    assert got["Q01"]["findings"][0]["text"].startswith("UYARI: Sinyal J5.3")
+    assert got["Q02"]["status"] == dr.BAD                     # uyarı dışında gerçek bulgu var
+    assert got["Q03"]["status"] == dr.PARTIAL and got["Q03"]["findings"][0]["text"].count("UYARI") == 1
+    assert "WARNING, not an error" in dr.CONNECTOR_BIAS_RULE and "UYARI:" in dr.CONNECTOR_BIAS_RULE

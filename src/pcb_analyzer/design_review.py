@@ -2260,6 +2260,14 @@ def _impact(it: dict) -> tuple[bool | None, str]:
     return v, (text if v else "")
 
 
+def _is_warning(fd: dict, text: str) -> bool:
+    """Bulgu uyarı mı: ``warning`` true/"evet" ya da metin "UYARI" ile başlıyor."""
+    v = fd.get("warning")
+    if isinstance(v, str):
+        v = fold(v).strip() in ("true", "evet", "yes")
+    return v is True or fold(text).lstrip().startswith("uyari")
+
+
 def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, dict], list[str]]:
     errors = []
     if isinstance(obj, dict) and "answers" not in obj and len(obj) == 1 and isinstance(next(iter(obj.values())), (dict, list)):
@@ -2297,8 +2305,18 @@ def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, di
             if bad:
                 text += f" [kod: kartta olmayan refdes atıldı: {', '.join(bad)}]"
             aff, impact = _impact(fd)
-            findings.append({"text": text, "refs": good, "affects_function": aff, "impact": impact})
-        got[qid] = {"status": status, "reasoning": str(it.get("reasoning") or "").strip(), "findings": findings}
+            warn = _is_warning(fd, text)
+            if warn and not fold(text).startswith("uyari"):
+                text = "UYARI: " + text
+            findings.append({"text": text, "refs": good, "affects_function": aff, "impact": impact, "warning": warn})
+        reasoning = str(it.get("reasoning") or "").strip()
+        # Konnektörden gelen girişte eksik pull-up/pull-down uyarıdır (kullanıcı kararı, 2026-12-18): bulguların
+        # hepsi uyarıysa "uygun değil" olmaz, "kısmen" olur.
+        if status == BAD and findings and all(f["warning"] for f in findings):
+            status = PARTIAL
+            reasoning += (" " if reasoning else "") + ("[kod: bulguların hepsi konnektörden gelen sinyal uyarısı "
+                                                       "(karşı kartta olabilir); 'uygun değil' yerine 'kısmen'.]")
+        got[qid] = {"status": status, "reasoning": reasoning, "findings": findings}
     missing = sorted(asked - set(got))
     if missing:
         errors.append(f"answers missing for: {', '.join(missing)}")
@@ -2376,6 +2394,8 @@ def _parse_issues(obj, refdes: set[str]) -> list[dict]:
         sev = fold(str(it.get("severity") or "")).strip()
         sev = {"yuksek": "high", "orta": "medium", "dusuk": "low"}.get(sev, sev)
         aff, impact = _impact(it)
+        if _is_warning(it, text) and not fold(text).startswith("uyari"):
+            text = "UYARI: " + text
         out.append({"kind": str(it.get("kind") or "").strip() or "diğer", "text": text, "refs": good,
                     "affects_function": aff, "impact": impact,
                     "datasheet_claim": str(it.get("datasheet_claim") or "").strip(),
@@ -2684,7 +2704,8 @@ OTHER_ISSUES_TEMPLATE = [{"kind": "pin_function_mismatch | pin_count_mismatch | 
 RESPONSE_TEMPLATE_ALL = {"answers": [{"id": "Q33", "status": "uygun | uygun_degil | kismen | degerlendirilemedi | uygulanmaz",
                                       "reasoning": "Ayrıntılı Türkçe gerekçe: kontrol edilen parça/pin/net/değer, datasheet'in istediği, kartta olan, sonuç, risk ve öneri",
                                       "findings": [{"text": "Türkçe bulgu", "refs": ["U3.3"], "affects_function": True,
-                                                    "impact": "Türkçe: kartın hangi işlevi nasıl etkilenir"}]}]}
+                                                    "impact": "Türkçe: kartın hangi işlevi nasıl etkilenir",
+                                                    "warning": False}]}]}
 
 
 MAX_TRACE_STEPS, MAX_TRACE_PATHS = 4, 4
@@ -3066,21 +3087,28 @@ IMPACT_RULE = ("For EVERY finding and every other_issue also give \"affects_func
                "the affected board function and how it is affected (e.g. \"RS-485 haberleşmesi çalışmaz: U12 alıcısı "
                "beslenmiyor\"), empty when false. Decide only from the given data with a concrete mechanism; do not "
                "mark true by default.")
-# Konnektörden gelen sinyaller (kullanıcı isteği, 2026-12-17): pull-up/pull-down karşı kartta olabilir.
+# Konnektörden gelen sinyaller (kullanıcı isteği, 2026-12-17): pull-up/pull-down karşı kartta olabilir. Kullanıcı
+# kararı (2026-12-18): bütün girişlerde (FPGA/MCU dahil) bu bir uyarıdır, hata değil: "uygun değil" olmaz, en çok
+# "kısmen"; bulgu "UYARI:" ile başlar (kod `_parse_answers`'ta da uygular).
 CONNECTOR_BIAS_RULE = ("When a finding is about a missing pull-up / pull-down or a floating / unbiased input (op-amp "
                        "input, logic input, enable, and also any FPGA / MCU / processor I/O, configuration, reset or "
                        "boot pin) and the signal reaches a board connector pin (directly on the net "
                        "or through its \"paths\"), the bias may be on the other board plugged into that connector: "
-                       "still report the finding with the same status and the same affects_function decision, but "
-                       "say it in the finding text and the reasoning, naming the connector pin, e.g. \"Sinyal J5.3 "
-                       "konnektöründen geliyor; pull-up/pull-down karşı kartta olabilir, karşı kart kontrol "
-                       "edilmeli.\" Apply the same to the parts driven by that signal: when a finding about another "
+                       "this is a WARNING, not an error. Report the finding with \"warning\": true, start its text "
+                       "with \"UYARI:\" and name the connector pin in the finding text and the reasoning, e.g. "
+                       "\"UYARI: Sinyal J5.3 konnektöründen geliyor; pull-up/pull-down karşı kartta olabilir, karşı "
+                       "kart kontrol edilmeli.\" Such warnings must not make the answer uygun_degil: when they are the "
+                       "only problems the status is kismen (the code turns an uygun_degil answer whose findings are "
+                       "all warnings into kismen). For other_issues of this kind use severity low and start the text "
+                       "with \"UYARI:\". Keep the affects_function decision as you would judge it. Apply the same to "
+                       "the parts driven by that signal: when a finding about another "
                        "part (an op-amp output driving a transistor that may turn on unexpectedly, a node pulled to "
                        "ground, a logic gate, a comparator…) follows from such a connector-fed input, trace it back "
                        "(nets, \"paths\", the parts in between), name the connector pin and the chain in the finding "
-                       "text and the reasoning, and say that the finding depends on the same condition, e.g. \"Bu "
+                       "text and the reasoning, say that the finding depends on the same condition, e.g. \"UYARI: Bu "
                        "durum U3 girişinin J5.3'ten gelen sinyaline bağlı; karşı kartta pull-up/pull-down varsa Q4 "
-                       "istenmeden açılmaz.\" Keep its status and affects_function decision as well.")
+                       "istenmeden açılmaz.\", and mark it \"warning\": true as well. A finding that does not depend "
+                       "on a connector-fed signal is not a warning.")
 # Besleme kondansatörleri (kullanıcı kararı, 2026-12-18): rayla ground arasındaki bütün kondansatörler paraleldir;
 # hangisinin entegrenin dekuplajı olduğu şematikteki yakınlıktan çıkarılır.
 DECOUPLING_RULE = ("For a supply pin, \"rail_capacitors\" summarizes ALL capacitors between that rail and another rail "
