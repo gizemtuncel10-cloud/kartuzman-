@@ -738,3 +738,39 @@ def test_same_mpn_parts_share_one_datasheet_evidence(pdfs):
     data.issues.append(item)
     page = pr.report_html(data, {})
     assert "DATASHEET · U1, U2 (" in page and page.count("DATASHEET ·") == 1
+
+
+PIN_TABLE_PAGES = [
+    [(40, 60, "ADC900 10-Bit ADC"),
+     (40, 100, "A low power mode feature is provided such that for STBY = HIGH and the clock disabled,"),
+     (40, 115, "the static power of the ADC900 will drop below 22 mW.")],
+    [(40, 60, "PIN FUNCTION DESCRIPTIONS"), (40, 90, "Pin No. Mnemonic Description"),
+     (40, 110, "1 VDD Analog supply voltage input"),
+     (40, 130, "7 CS Chip select input, active low. Must be driven low to read data"),
+     (40, 150, "8 STBY Standby input, active high. Low for normal operation"),
+     (40, 170, "9 OUT Data output")],
+]
+
+
+def test_pin_finding_shows_pin_description_rows(app, tmp_path):
+    """İşlev sözcüğüyle yazılan pinlerde (chip-select, sleep) datasheet'in pin açıklama tablosundaki satırlar
+    gösterilir, ilgisiz metin alıntısı gösterilmez (kullanıcı bildirimi, 2026-12-18)."""
+    ds = tmp_path / "pdf"
+    ds.mkdir()
+    pr.simple_pdf(ds / "ADC900.pdf", PIN_TABLE_PAGES, A4)
+    doc = board_doc()
+    doc["components"][0].update(mpn="ADC900", pins=[
+        {"pin": "1", "net": "+3V3", "datasheet_name": "VDD"},
+        {"pin": "7", "net": "ADC_CS", "datasheet_name": "CS", "datasheet_function": "Chip select"},
+        {"pin": "8", "net": "ADC_SLEEP", "datasheet_name": "STBY", "datasheet_function": "Standby / sleep"},
+        {"pin": "9", "net": "SENS_OUT", "datasheet_name": "OUT"}])
+    view = dr.BoardView(doc)
+    text = "U1 chip-select ve sleep pinleri pull-up yapılmış; low sürülmezse ADC çalışmaz."
+    assert pr.finding_pins(view, "U1", text) == ["7", "8"]
+    res = review_result()
+    res.answers[2].findings = [dr.Finding(text, ["U1"], "B01", "model", affects_function=True)]
+    data = pr.build_report(res, doc, datasheet_pdf_dir=ds)
+    part = data.questions[0].findings[0][1].datasheets[0]
+    assert part.pin_rows and part.pin_rows[0].page == 2 and not part.snippets
+    assert "CS Chip select" in part.pin_rows[0].quote and "STBY Standby" in part.pin_rows[0].quote
+    assert "Datasheet pin açıklaması" in pr.report_html(data, {})

@@ -1007,6 +1007,160 @@ def _row_score(text: str, terms: list[tuple[str, int]]) -> int:
     return score
 
 
+# Pin açıklama tablosu (kullanıcı bildirimi, 2026-12-18: ADC'nin chip-select ve sleep pinleri bulgusunda
+# datasheet'ten ilgisiz bir güç tüketimi cümlesi gösterildi; pin açıklamalarının olduğu satırlar gösterilmeli).
+_PIN_TABLE_PAGE = re.compile(r"(?i)pin\s+(function|description|configuration|assignment|definition)s?|"
+                             r"terminal\s+functions?|pin\s+functions?|signal\s+descriptions?")
+_PIN_HEAD = re.compile(r"(?i)\b(pin|no\.?|number|name|mnemonic|description|function|terminal|type|i/o)\b")
+# bulgudaki işlev sözcüğü → datasheet pin adları / görev sözcükleri
+_PIN_ROLE_WORDS = (
+    (r"chip[\s-]*select|\bcs\b|secim\s*pin", ("CS", "CSB", "NCS", "SS", "CE", "CHIPSELECT"), ("chip select",)),
+    (r"sleep|uyku", ("SLEEP", "SLP", "STBY", "STANDBY", "PD", "PWDN", "SHDN"), ("sleep", "power down", "standby")),
+    (r"standby|bekleme", ("STBY", "STANDBY", "SLEEP"), ("standby",)),
+    (r"shutdown|kapatma|power[\s-]*down", ("SHDN", "SD", "PD", "PWDN"), ("shutdown", "power down")),
+    (r"enable|etkinles|\ben\s+pin", ("EN", "ENABLE", "OE", "CE"), ("enable",)),
+    (r"reset|resetle", ("RST", "RESET", "MR", "NRST"), ("reset",)),
+    (r"output\s*enable", ("OE", "NOE"), ("output enable",)),
+)
+
+
+def _pin_key(name: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", fold(name or "").upper())
+
+
+def finding_pins(view, r: str, text: str, others: list[str] | tuple = ()) -> list[str]:
+    """Bulgunun ilgilendiği pin numaraları: REFDES.PIN / "pin N", datasheet adıyla geçen pinler, işlev sözcükleri
+    ("chip-select", "sleep", "enable"…) ve bulgudaki diğer parçalarla ortak (ray dışı) net'teki pinler."""
+    pins: list[str] = []
+
+    def add(p):
+        if p not in pins:
+            pins.append(p)
+    for m in re.finditer(rf"\b{re.escape(r)}\.([A-Za-z0-9+\-_]+)", text or ""):
+        add(m.group(1))
+    for p in named_pins(view, r, text):
+        add(p)
+    f = fold(text or "")
+    all_pins = list(view.pins_of(r))
+    for rx, names, words in _PIN_ROLE_WORDS:
+        if not re.search(rx, f):
+            continue
+        keys = {_pin_key(n) for n in names}
+        for p, _n in all_pins:
+            name = str(view.ds_name(r, p) or "")
+            func = fold(str(_pin_field(view, r, p, "datasheet_function") or ""))
+            if _pin_key(name).lstrip("N") in keys or _pin_key(name) in keys or any(w in func for w in words):
+                add(p)
+    nets = {}
+    for o in others:
+        if o == r:
+            continue
+        for _p, n in view.pins_of(o):
+            if n and n not in view.rails:
+                nets[n] = o
+    for p, n in all_pins:
+        if n in nets:
+            add(p)
+    return pins
+
+
+def _pin_field(view, r: str, p: str, key: str):
+    for pin in (view.comps.get(r) or {}).get("pins") or []:
+        if str(pin.get("pin")) == str(p):
+            return pin.get(key)
+    return None
+
+
+def pin_desc_rows(idx: PdfIndex, pins: list[tuple[str, str]], pages: set[int] | None = None, limit: int = 2):
+    """Datasheet'in pin açıklama tablosunda bulgudaki pinlerin satırları: [(puan, sayfa, bölge, vurgular, metin)].
+    Satırda pin numarası ve adı (ya da satır başında ad) ve açıklama sözcükleri olmalı (pin diyagramındaki
+    "12 SLEEP" etiketleri alınmaz). Kesit tablonun başlık satırından son satıra kadar."""
+    want = [(str(num), _pin_key(name), name) for num, name in pins if name and len(_pin_key(name)) >= 2]
+    if not want:
+        return []
+    by_page = []
+    for p in range(len(idx)):
+        lines = _page_lines(idx, p)
+        page_bonus = 3 if _PIN_TABLE_PAGE.search(idx.text(p)) or any(
+            _PIN_HEAD.match(ln[2]) and len(ln[2].split()) <= 8 and
+            len({m.group(1).lower()[:4] for m in _PIN_HEAD.finditer(ln[2])}) >= 2 for ln in lines) else 0
+        rows = []
+        for j, ln in enumerate(lines):
+            toks = ln[2].split()
+            if not toks:
+                continue
+            head = toks[:3]
+            head_keys = [_pin_key(t) for t in head]
+            for num, key, name in want:
+                multi = len(name.split()) > 1 and fold(ln[2][:40]).upper().find(fold(name).upper()) >= 0
+                if not (key in head_keys or multi):
+                    continue
+                k = head_keys.index(key) if key in head_keys else 0
+                if k + 1 < len(toks) and toks[k + 1].startswith(("=", "<", ">")):
+                    continue                                 # "CE = 1": koşul/zaman satırı, pin satırı değil
+                has_num = any(re.fullmatch(rf"{re.escape(num)}[,;:]?", t) for t in head)
+                rest = toks[:k] + toks[k + 1:]
+                rest = [t for t in rest if not re.fullmatch(rf"{re.escape(num)}[,;:]?", t)]
+                words = re.findall(r"\b[A-Za-z][a-z]{2,}\b", " ".join(rest))
+                if len(words) < 2:
+                    # açıklama alt satırda olabilir ("4 EN I" / "Enable logic input…"); pin diyagramı satırı değil
+                    nxt = lines[j + 1][2] if j + 1 < len(lines) else ""
+                    if len(rest) > 2 or len(re.findall(r"\b[A-Za-z][a-z]{2,}\b", nxt)) < 3 or re.match(r"\s*\d", nxt):
+                        continue
+                score = (4 if has_num else 2) + page_bonus + (1 if pages and p in pages else 0)
+                if score < 4:
+                    continue
+                box = _lbox(idx, p, ln)
+                if box is None:
+                    continue
+                # açıklama alt satırlara taşabilir: sonraki satır yeni bir pin satırı değilse eklenir
+                bottom = box[1]
+                for q in range(j + 1, min(j + 4, len(lines))):
+                    t = lines[q][2]
+                    qb = _lbox(idx, p, lines[q])
+                    if qb is None or bottom - qb[3] > 6 or re.match(r"\s*\d{1,3}\b", t) or \
+                            _pin_key(t.split()[0]) in {k for _n, k, _a in want}:
+                        break
+                    bottom = qb[1]
+                rows.append((score, (box[0], bottom, box[2], box[3]), ln[2], num))
+                break
+        if rows:
+            best: dict[str, int] = {}
+            for r_ in rows:
+                best[r_[3]] = max(best.get(r_[3], 0), r_[0])
+            by_page.append((sum(best.values()) + len(best) * 2, p, rows))
+    by_page.sort(key=lambda x: (-x[0], x[1]))
+    out = []
+    for score, p, rows in by_page[:limit]:
+        lines = _page_lines(idx, p)
+        w, h = idx.page_size(p)
+        top_row = max(r[1][3] for r in rows)
+        low = min(r[1][1] for r in rows)
+        x0, x1 = _column(idx, p, min(r[1][0] for r in rows), max(r[1][2] for r in rows), low, top_row + 300)
+        if top_row - low > 520:                       # satırlar çok dağınıksa en iyi satırın çevresi
+            best = max(rows, key=lambda r: r[0])
+            rows = [r for r in rows if abs(r[1][3] - best[1][3]) <= 260]
+            top_row = max(r[1][3] for r in rows)
+            low = min(r[1][1] for r in rows)
+        header = None
+        for ln in lines:
+            hb = _lbox(idx, p, ln)
+            if hb is None or hb[1] < top_row or hb[1] - top_row > 420:
+                continue
+            if len({m.group(1).lower()[:4] for m in _PIN_HEAD.finditer(ln[2])}) >= 2 and len(ln[2].split()) <= 8:
+                if header is None or hb[1] < header[1]:
+                    header = hb
+        marks = [Hit(p, [(x0, r[1][1] - 1, x1, r[1][3] + 1)]) for r in rows]
+        top = top_row + 16
+        if header is not None:
+            marks.append(Hit(p, [(x0, header[1] - 1, x1, header[3] + 1)]))
+            top = header[3] + 6 if header[3] - top_row <= 260 else top
+        region = (max(x0 - 4, 0), max(low - 10, 0), min(x1 + 4, w), min(top + 10, h))
+        text = " | ".join(" ".join(r[2].split())[:120] for r in rows)
+        out.append((score, p, region, marks, text))
+    return out
+
+
 def limit_rows(idx: PdfIndex, terms: list[tuple[str, int]], prefer: str | None = None,
                pages: set[int] | None = None, limit: int = 1):
     """Sınır tablolarında (Absolute Maximum Ratings, Recommended Operating Conditions, Electrical
@@ -1344,6 +1498,7 @@ class PartDatasheet:
     json_lines: list[str] = field(default_factory=list)
     snippets: list[Snippet] = field(default_factory=list)
     note: str = ""                # bulunamadıysa nedeni
+    pin_rows: list[Snippet] = field(default_factory=list)    # pin açıklama tablosu satırları
     figures: list[Snippet] = field(default_factory=list)     # bağlantı/uygulama şeması
     figure_note: str = ""
     equations: list[Snippet] = field(default_factory=list)   # hesap denklemi
@@ -1473,7 +1628,7 @@ class _Locator:
     # --- datasheet ------------------------------------------------------------------------------------------
     def datasheet(self, r: str, ctx: str, connection: bool = False, calculation: bool = False,
                   limit: bool = False, topics: list[str] | None = None,
-                  figure_only: bool = False) -> PartDatasheet | None:
+                  figure_only: bool = False, others: list[str] | tuple = ()) -> PartDatasheet | None:
         """``figure_only``: boşta/bağlantısız pin bulgusu; yalnız bağlantı şeması (JSON alanı, metin kesiti yok)."""
         raw, ds = component_datasheet(self.view, r)
         if raw is None:
@@ -1488,6 +1643,7 @@ class _Locator:
             pins_hint = set(named_pins(self.view, r, ctx))
         names = [str(pin.get("datasheet_name") or "") for pin in (c.get("pins") or [])
                  if str(pin.get("pin")) in pins_hint]
+        desc_pins = sorted(pins_hint) + [p for p in finding_pins(self.view, r, ctx, others) if p not in pins_hint]
         if figure_only:
             path = self.ds_folder.for_part(ds.file_stem if ds is not None else None, mpn)
             if self.ds_folder.folder is None:
@@ -1524,13 +1680,19 @@ class _Locator:
         if idx is None:
             out.note = f"{path.name} açılamadı."
             return out
-        out.snippets = self._code_search(idx, relevant, pins_hint, mpn, leaves)
-        if not out.snippets and self.client is not None and self.model_calls < MAX_MODEL_LOOKUPS \
+        if desc_pins and not self.cancelled():
+            named = [(p, str(self.view.ds_name(r, p) or "")) for p in desc_pins]
+            for _sc, p, region, marks, text in pin_desc_rows(idx, named, self._mpn_pages(idx, mpn) or None):
+                png = idx.crop_png(p, region, marks, LIMIT_SCALE)
+                out.pin_rows.append(Snippet(idx.path.name, p + 1, png, text, "pin_table", width_pt=idx.last_width))
+        # pin açıklama satırları bulunduysa genel metin alıntısı aranmaz (ilgisiz cümle seçilmesin)
+        out.snippets = [] if out.pin_rows else self._code_search(idx, relevant, pins_hint, mpn, leaves)
+        if not out.snippets and not out.pin_rows and self.client is not None and self.model_calls < MAX_MODEL_LOOKUPS \
                 and not self.cancelled():
             snip = self._model_search(idx, ctx, mpn, relevant)
             if snip is not None:
                 out.snippets = [snip]
-        if not out.snippets:
+        if not out.snippets and not out.pin_rows:
             out.note = f"Datasheet PDF'inde ({path.name}) yeri bulunamadı."
         if connection and not self.cancelled():
             out.figures, out.figure_note = self.figures(idx, mpn, names)
@@ -1989,7 +2151,7 @@ class _Locator:
             if key is not None and key in seen_ds:
                 seen_ds[key].also.append(r)
                 continue
-            part = self.datasheet(r, ctx, conn, calc, lim, tops, figure_only=loose)
+            part = self.datasheet(r, ctx, conn, calc, lim, tops, figure_only=loose, others=found)
             if part is not None:
                 ev.datasheets.append(part)
                 if key is not None:
@@ -2073,8 +2235,9 @@ Keep each reason under 12 words."""
 
 _KIND_TR = {"json": "datasheet JSON alanı", "code": "PDF metin alıntısı", "model": "PDF metin alıntısı",
             "figure": "şekil (bağlantı/uygulama şeması)", "equation": "hesap denklemi", "table": "değer tablosu",
-            "limit": "sınır tablosu satırı", "section": "uygulama notu bölümü"}
-_PART_LISTS = (("snippets", "note", "yeri"), ("figures", "figure_note", "bağlantı/uygulama şeması"),
+            "limit": "sınır tablosu satırı", "section": "uygulama notu bölümü",
+            "pin_table": "pin açıklama tablosu satırı"}
+_PART_LISTS = (("pin_rows", "note", "pin açıklaması"), ("snippets", "note", "yeri"), ("figures", "figure_note", "bağlantı/uygulama şeması"),
                ("equations", "equation_note", "hesap denklemi"), ("tables", "table_note", "değer tablosu"),
                ("limits", "limit_note", "sınır tablosu satırı"), ("app_notes", "app_note", "uygulama notu"))
 
@@ -2114,7 +2277,7 @@ def check_relevance(items: list, client, pdfs: list, cancelled=None) -> tuple[in
             for k, sn in enumerate(getattr(part, attr)):
                 sn.context = sn.context or texts.get(sn.png, "")
                 cands.append((attr, k, {"kind": _KIND_TR.get(sn.method if attr == "snippets" else
-                                                             {"figures": "figure", "equations": "equation",
+                                                             {"pin_rows": "pin_table", "figures": "figure", "equations": "equation",
                                                               "tables": "table", "limits": "limit",
                                                               "app_notes": "section"}[attr], attr),
                                         "page": sn.page, "caption": _short(sn.quote, 300),
@@ -2219,7 +2382,7 @@ def _all_snippets(items: list) -> list[Snippet]:
     for it in items:
         for _text, ev in it.findings:
             for d in (ev.datasheets if ev is not None else []):
-                out += d.snippets + d.figures + d.tables + d.limits + d.app_notes
+                out += d.pin_rows + d.snippets + d.figures + d.tables + d.limits + d.app_notes
     return out
 
 
@@ -2583,6 +2746,8 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
             if d.json_lines:
                 body.append("<p style='font-size:8pt;margin-top:0'><span style='color:#7f8c8d'>Datasheet JSON:</span> "
                             + "<br>".join(esc(x) for x in d.json_lines) + "</p>")
+            for s in d.pin_rows:
+                body.append(snippet_html(s, 580, "Datasheet pin açıklaması"))
             for s in d.snippets:
                 body.append(snippet_html(s, 600, "Datasheet PDF"))
             if d.note:
