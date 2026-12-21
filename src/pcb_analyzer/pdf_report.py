@@ -1085,6 +1085,7 @@ def pin_desc_rows(idx: PdfIndex, pins: list[tuple[str, str]], pages: set[int] | 
             _PIN_HEAD.match(ln[2]) and len(ln[2].split()) <= 8 and
             len({m.group(1).lower()[:4] for m in _PIN_HEAD.finditer(ln[2])}) >= 2 for ln in lines) else 0
         rows = []
+        w2 = idx.page_size(p)[0]
         for j, ln in enumerate(lines):
             toks = ln[2].split()
             if not toks:
@@ -1121,6 +1122,9 @@ def pin_desc_rows(idx: PdfIndex, pins: list[tuple[str, str]], pages: set[int] | 
                     if qb is None or bottom - qb[3] > 6 or re.match(r"\s*\d{1,3}\b", t) or \
                             _pin_key(t.split()[0]) in {k for _n, k, _a in want}:
                         break
+                    if (qb[2] <= w2 * 0.56) != (box[2] <= w2 * 0.56) or \
+                            (qb[0] >= w2 * 0.44) != (box[0] >= w2 * 0.44):
+                        break                                # öbür sütunun satırı (iki sütunlu sayfa)
                     bottom = qb[1]
                 rows.append((score, (box[0], bottom, box[2], box[3]), ln[2], num))
                 break
@@ -1150,10 +1154,16 @@ def pin_desc_rows(idx: PdfIndex, pins: list[tuple[str, str]], pages: set[int] | 
             if len({m.group(1).lower()[:4] for m in _PIN_HEAD.finditer(ln[2])}) >= 2 and len(ln[2].split()) <= 8:
                 if header is None or hb[1] < header[1]:
                     header = hb
-        marks = [Hit(p, [(x0, r[1][1] - 1, x1, r[1][3] + 1)]) for r in rows]
+        # her satır kendi sütununda vurgulanır (kullanıcı bildirimi, 2026-12-21: iki sütunlu sayfada soldaki ve
+        # sağdaki satırların vurgusu bütün sayfa genişliğinde çiziliyordu)
+        marks = []
+        for r in rows:
+            c0, c1 = _column(idx, p, r[1][0], r[1][2], r[1][1], r[1][3])
+            marks.append(Hit(p, [(max(c0, x0), r[1][1] - 1, min(c1, x1), r[1][3] + 1)]))
         top = top_row + 16
         if header is not None:
-            marks.append(Hit(p, [(x0, header[1] - 1, x1, header[3] + 1)]))
+            c0, c1 = _column(idx, p, header[0], header[2], header[1], header[3])
+            marks.append(Hit(p, [(max(c0, x0), header[1] - 1, min(c1, x1), header[3] + 1)]))
             top = header[3] + 6 if header[3] - top_row <= 260 else top
         region = (max(x0 - 4, 0), max(low - 10, 0), min(x1 + 4, w), min(top + 10, h))
         text = " | ".join(" ".join(r[2].split())[:120] for r in rows)

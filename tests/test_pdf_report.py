@@ -775,3 +775,24 @@ def test_similar_impacts_grouped_into_one_item_with_linked_questions():
     assert "(4 bulgu, 2 madde)" in page and "href='#q_Q08'>Q08 · 3</a>" in page and "— osilasyon" in page
     bad = ScriptedClient([FakeResult("bozuk")])
     assert pr.group_similar_impacts(rows, bad)[0] == rows
+
+
+def test_pin_rows_in_two_columns_are_highlighted_in_their_own_column(app, tmp_path):
+    """Kullanıcı bildirimi (2026-12-21): iki sütunlu sayfada soldaki (ADJ) ve sağdaki (IN) pin satırlarının vurgusu
+    bütün sayfa genişliğinde çiziliyordu; her vurgu kendi sütununda kalmalı."""
+    left = [(40, 100 + i * 14, t) for i, t in enumerate([
+        "PIN FUNCTIONS", "ADJ (Pin 4): Adjust pin. The ADJ pin voltage is", "referenced to ground and output range.",
+        "SENSE (Pin 2): Output sense for fixed parts.", "More sense text goes here for testing."])]
+    right = [(320, 100 + i * 14, t) for i, t in enumerate([
+        "the divider bottom resistor to the GND pins", "for best load regulation of the output.",
+        "IN (Pin 8): Input. Power is supplied to the", "device through the IN pin and a bypass cap.",
+        "SHDN (Pin 5): Shutdown pin is used here."])]
+    idx = pr.PdfIndex(pr.simple_pdf(tmp_path / "two.pdf", [left + right], A4))
+    rows = pr.pin_desc_rows(idx, [("4", "ADJ"), ("8", "IN")])
+    assert rows
+    _sc, _p, region, marks, text = rows[0]
+    assert "ADJ (Pin 4)" in text and "IN (Pin 8)" in text
+    mid = A4[0] / 2
+    assert region[0] < mid < region[2]                       # kesit iki sütunu da gösterir
+    boxes = sorted(m.bbox() for m in marks)
+    assert len(boxes) == 2 and boxes[0][2] <= mid + 1 and boxes[1][0] >= mid - 1
