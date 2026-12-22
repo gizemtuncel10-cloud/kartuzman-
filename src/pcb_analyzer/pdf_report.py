@@ -2769,9 +2769,9 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     back = ""
 
-    def feedback_html(it: ReportItem, section: str) -> str:
-        """Madde başlığında sonuç etiketinin altında "Doğru / Yanlış alarm" bağlantıları (adres ayarlıysa;
-        kullanıcı isteği, 2026-12-22)."""
+    def feedback_html(it: ReportItem, section: str, finding: int | None = None) -> str:
+        """"Doğru / Yanlış alarm" bağlantıları (adres ayarlıysa; kullanıcı isteği, 2026-12-22): madde başlığında
+        sonuç etiketinin altında (maddenin geneli) ve her "Bulgu N" satırının altında (``finding``, 1'den)."""
         if not data.feedback_url or not it.ref_id:
             return ""
         # Düğme görünümü (kullanıcı bildirimi, 2026-12-22: düz yazı tıklanabilir anlaşılmıyordu): açık zeminli,
@@ -2781,12 +2781,17 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
                                             ("false_alarm", T("✗ Yanlış alarm", "✗ False alarm"), "#b03a2e",
                                              "#fdedec")):
             url = feedback_link(data.feedback_url, data.feedback_params, id=it.ref_id, section=section,
-                                verdict=verdict)
+                                finding=finding or "", verdict=verdict)
             cells.append(f"<td bgcolor='{tint}' style='border:1px solid {color};border-color:{color}' "
                          f"align='center'><a href='{esc(url, quote=True)}' style='color:{color};font-weight:bold;"
                          f"font-size:7.5pt;text-decoration:underline'>{esc(label)}</a></td>")
-        return ("<table cellspacing='3' cellpadding='3' border='0' align='right' "
-                "style='margin-top:3px'><tr>" + "".join(cells) + "</tr></table>")
+        if finding is None:
+            return ("<table cellspacing='3' cellpadding='3' border='0' align='right' "
+                    "style='margin-top:3px'><tr>" + "".join(cells) + "</tr></table>")
+        lead = (f"<td style='color:#7f8c8d;font-size:7.5pt'>&nbsp;&nbsp;&nbsp;"
+                f"{esc(T('Bulgu', 'Finding'))} {finding}:</td>")
+        return ("<table cellspacing='3' cellpadding='3' border='0' style='margin-top:1px;margin-left:10px'><tr>"
+                + lead + "".join(cells) + "</tr></table>")
 
     def impact_line(text: str) -> str:
         return (f"<p style='margin-top:2px;margin-left:14px'>"
@@ -2818,6 +2823,8 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
                            f"{T('Bulgu', 'Finding')} {k + 1}</span> &nbsp;{esc(text)}</p>")
             if k in it.impacts:
                 out.append(impact_line(it.impacts[k]))
+            if text:
+                out.append(feedback_html(it, "function", k + 1))
             if ev is not None:
                 out.append(evidence_html(ev))
         out.append(back)
@@ -2859,6 +2866,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
                        f"{T('Bulgu', 'Finding')} {k + 1}</span> &nbsp;{esc(text)}</p>")
             if k in it.impacts:
                 out.append(impact_line(it.impacts[k]))
+            out.append(feedback_html(it, "checklist", k + 1))
         out.append(back)
         return "".join(out)
 
