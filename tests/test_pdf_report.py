@@ -127,7 +127,7 @@ def test_selected_items_only_function_affecting():
                     mk("Q07", "Hata/Yüksek", dr.OK, hit())]
     qs, _i = pr.selected(res)
     assert [a.qid for a in qs] == ["Q01", "Q05", "Q04"]
-    assert "1 soru bulgusu ve 1 sorular dışı" in pr._left_out(res)
+    assert "1 uyumsuzluk (tavsiye" in pr._left_out(res)
 
 
 class FakeRes:
@@ -207,10 +207,11 @@ def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
     assert len(pdfium.PdfDocument(str(out))) >= 1             # Qt'nin metin katmanı platforma göre değişir
     images: dict = {}
     page = pr.report_html(data, images)
-    assert "İşlevi etkileyen sorular (1)" in page and "M001" in page and "sayfa 2" in page
+    assert "Fonksiyonu etkileyen sorular (kanıtlı) (1)" in page and "M001" in page and "sayfa 2" in page
     assert "Datasheet tablo satırı" in page and "model seçti, PDF'te doğrulandı" in page and "Neden:" in page
     assert "M002" not in page and [i.title[:4] for i in data.issues] == ["M001"]   # işlevi etkilemeyen yazılmaz
-    assert "0 soru bulgusu ve 1 sorular dışı uyumsuzluk" in page and len(images) >= 4
+    assert "1 uyumsuzluk (tavsiye" in page and len(images) >= 4
+    assert "Checklist sonuçları" in page and "href='#c_Q02'>Q02</a>" in page
 
 
 def test_missing_pdfs_are_reported_not_invented(pdfs, tmp_path):
@@ -498,11 +499,12 @@ def test_english_report_keeps_original_quotes_and_english_labels(pdfs, tmp_path)
     assert data.questions[0].status == "Not compliant" and data.questions[0].lines[0][0] == "Criticality"
     images: dict = {}
     page = pr.report_html(data, images)
-    for text in ("DESIGN REVIEW REPORT", "Function-affecting questions (1)", "Contents", "“The output is open drain",
+    for text in ("DESIGN REVIEW REPORT", "Questions affecting board function (with evidence) (1)", "Checklist results",
+                 "CRITICAL", "RECOMMENDATION", "FUNCTIONAL IMPACT", "Contents", "“The output is open drain",
                  "page 2", "selected by the model, verified in the PDF", "Why:", "NETLIST", "SCHEMATIC",
                  "Datasheet table row", "Finding 1", "Error/High"):
         assert text in page, text
-    for text in ("İçindekiler", "sayfa 2", "Bulgu 1", "NETLİST", "Neden:", "Hata/Yüksek"):
+    for text in ("İçindekiler", "sayfa 2", "Bulgu 1", "NETLİST", "Neden:", "Hata/Yüksek", "Checklist sonuçları"):
         assert text not in page, text
     assert any("model calls were made for datasheet evidence" in n for n in data.notes)
     out = pr.write_report(data, tmp_path / pr.PDF_NAME)
@@ -585,7 +587,7 @@ def test_issues_grouped_by_kind_in_report():
     data = pr.build_report(res, board_doc())
     assert [it.group for it in data.issues][:2] == ["Pin sayısı uyumsuzlukları"] * 2
     page = pr.report_html(data, {})
-    assert "İşlevi etkileyen sorular dışı uyumsuzluklar (6, 4 grup)" in page and "</a><span style='color:#2e86ab;font-size:11pt;font-weight:bold'>Pin sayısı uyumsuzlukları (2)</span>" in page
+    assert "Fonksiyonu etkileyen sorular dışı uyumsuzluklar (kanıtlı) (6, 4 grup)" in page and "</a><span style='color:#2e86ab;font-size:11pt;font-weight:bold'>Pin sayısı uyumsuzlukları (2)</span>" in page
     body = page[page.index("name='sec_i'"):]
     assert body.index("Pin sayısı uyumsuzlukları") < body.index("M002") < body.index("D001") \
         < body.index("Boşta kalan pinler (2)")
@@ -604,7 +606,8 @@ def test_report_toc_links_work_in_pdf(pdfs, tmp_path):
     data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
     page = pr.report_html(data, {})
     toc = page[page.index("name='toc'"):page.index("name='sec_q'")]
-    assert "href='#gq0'>Hata/Yüksek (1)" in toc and "href='#q_Q01'>Q01</a>" in toc
+    assert "href='#gq0'>Kritik (1)" in toc and "href='#q_Q01'>Q01</a>" in toc
+    assert "href='#gc0'>Kritik (1)" in toc and "href='#c_Q01'>Q01</a>" in toc
     assert 'font-family:"Segoe UI",Arial,sans-serif' in page          # Windows'ta Segoe UI, yoksa Arial
     out = pr.write_report(data, tmp_path / pr.PDF_NAME)
     pdf = pdfium.PdfDocument(str(out))

@@ -836,3 +836,14 @@ def test_english_review_localizes_prompts_and_code_texts(analysed):
         assert "[code:" in got["Q1"]["reasoning"] and T("a", "b") == "b"
     assert dr._is_warning({}, "WARNING: x") and dr._is_warning({}, "UYARI: x")
     assert localize_prompt("All text values in Turkish", "tr") == "All text values in Turkish"
+
+
+def test_parse_answers_reads_label_only_for_failed_questions():
+    """Checklist etiketi (kullanıcı kararı, 2026-12-22): yalnız uygun değil / kısmen cevapta okunur."""
+    got, errors = dr._parse_answers({"answers": [
+        {"id": "Q1", "status": "uygun_degil", "label": "Kritik", "reasoning": "r"},
+        {"id": "Q2", "status": "uygun", "label": "kritik", "reasoning": "r"},
+        {"id": "Q3", "status": "kismen", "label": "uyarı", "reasoning": "r"}]}, {"Q1", "Q2", "Q3"}, set())
+    assert not errors and [got[q]["label"] for q in ("Q1", "Q2", "Q3")] == ["kritik", "", "warning"]
+    assert "label" in dr.SYSTEM_REVIEW_ALL and "\"kritik\"" in dr.SYSTEM_REVIEW_BOARD
+    assert "label" in dr.RESPONSE_TEMPLATE_ALL["answers"][0]

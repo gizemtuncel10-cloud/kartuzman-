@@ -1548,6 +1548,7 @@ class ReportItem:
     anchor: str = ""              # içindekiler bağlantısının hedefi
     short: str = ""               # içindekiler satırı (tek satır açıklama)
     impacts: dict[int, str] = field(default_factory=dict)     # bulgu sırası (0'dan) → kartın işlevine etkisi
+    ref_anchor: str = ""          # checklist maddesinde: kanıtlı ayrıntının (fonksiyonu etkileyen bölüm) bağlantısı
 
 
 @dataclass
@@ -1562,6 +1563,7 @@ class ReportData:
     summary: dict = field(default_factory=dict)       # bütün sonucun sayımları (özet kutuları)
     impacts: list[dict] = field(default_factory=list)  # kartın işlevini etkileyen bulgular (blok adıyla, bağlantıyla)
     lang: str = "tr"                                   # rapor dili (kullanıcı isteği, 2026-12-22; ``lang``)
+    checklist: list[ReportItem] = field(default_factory=list)   # bütün soruların cevapları, gruplu (2026-12-22)
 
 
 class _Locator:
@@ -2195,35 +2197,36 @@ def _class_rank(a) -> int:
     return dr.CLASS_ORDER.index(c) if c in dr.CLASS_ORDER else len(dr.CLASS_ORDER)
 
 
+def _label_rank(a) -> int:
+    k = dr.answer_label(a)
+    return dr.LABELS.index(k) if k in dr.LABELS else len(dr.LABELS)
+
+
 def selected(result: dr.ReviewResult) -> tuple[list[dr.Answer], list[dr.Issue]]:
     """Rapora yalnız kartın işlevini etkileyen bulgular girer (kullanıcı isteği, 2026-12-17; önce Hata/Yüksek,
     Hata/Orta, Tavsiye/Yüksek kritiklikli bütün sorular ve bütün uyumsuzluklar): uygun değil / kısmen sorulardan
     işlevi etkileyen bulgusu olanlar (kritiklik sınıfı ne olursa olsun) ve işlevi etkileyen uyumsuzluklar."""
     qs = [a for a in result.answers if a.status in (dr.BAD, dr.PARTIAL) and any(f.affects_function for f in a.findings)]
-    qs.sort(key=lambda a: (_class_rank(a), _STATUS_ORDER.get(a.status, 5), natural_key(a.qid)))
+    qs.sort(key=lambda a: (_label_rank(a), _STATUS_ORDER.get(a.status, 5), natural_key(a.qid)))
     issues = [i for _title, items in group_issues([i for i in result.issues if i.affects_function]) for i in items]
     return qs, issues
 
 
 def _left_out(result: dr.ReviewResult) -> str | None:
     """Rapora girmeyenlerin sayımı (notlar için)."""
-    bad = [a for a in result.answers if a.status in (dr.BAD, dr.PARTIAL)]
-    q_out = sum(1 for a in bad for f in a.findings if not f.affects_function)
-    q_unknown = sum(1 for a in bad for f in a.findings if f.affects_function is None)
     i_out = sum(1 for i in result.issues if not i.affects_function)
     i_unknown = sum(1 for i in result.issues if i.affects_function is None)
-    if not (q_out or i_out):
+    if not i_out:
         return None
-    text = T(f"Raporda yalnız kartın işlevini etkileyen bulgular var; {q_out} soru bulgusu ve {i_out} sorular dışı "
-             "uyumsuzluk (tavsiye, marj, belge…) yazılmadı. Hepsi design_control.md / .xlsx dosyalarında ve "
-             "ekrandadır.",
-             f"The report contains only findings that affect the board's function; {q_out} question findings and "
-             f"{i_out} other discrepancies (recommendations, margins, documentation…) are not included. All of them "
-             "are in design_control.md / .xlsx and on screen.")
-    if q_unknown or i_unknown:
-        text += T(f" Bunların {q_unknown + i_unknown} tanesinde model işleve etkisi için karar vermedi; onları "
+    text = T(f"Sorular dışı uyumsuzluklardan yalnız kartın işlevini etkileyenler yazıldı; {i_out} uyumsuzluk "
+             "(tavsiye, marj, belge…) yazılmadı. Hepsi design_control.md / .xlsx dosyalarında ve ekrandadır.",
+             f"Of the discrepancies outside the questions only those that affect the board's function are included; "
+             f"{i_out} (recommendations, margins, documentation…) are not. All of them are in design_control.md / "
+             ".xlsx and on screen.")
+    if i_unknown:
+        text += T(f" Bunların {i_unknown} tanesinde model işleve etkisi için karar vermedi; onları "
                   "ekranda kontrol edin.",
-                  f" For {q_unknown + i_unknown} of them the model did not decide on the functional impact; check "
+                  f" For {i_unknown} of them the model did not decide on the functional impact; check "
                   "them on screen.")
     return text
 
@@ -2461,7 +2464,7 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
     try:
         for a in qs:
             item = ReportItem("question", f"{a.qid}. {a.question}", dr.status_label(a.status), a.status,
-                              group=dr.class_label(dr.answer_class(a)), anchor=f"q_{_anchor(a.qid)}", short=a.question)
+                              group=dr.label_title(dr.answer_label(a)), anchor=f"q_{_anchor(a.qid)}", short=a.question)
             item.lines.append((T("Kritiklik", "Criticality"), dr.class_label(a.criticality) or "-"))
             if a.summary:
                 item.lines.append((T("Cevap ve gerekçe", "Answer and reasoning"), a.summary))
@@ -2508,6 +2511,7 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
             i_items.append(item)
     finally:
         loc.close()
+    c_items = checklist_items(result, {a.qid: f"q_{_anchor(a.qid)}" for a in qs})
     none = T("seçilmedi", "not selected")
     meta = [T("Kaynak: ", "Source: ") + (result.source or "-"),
             T("Tasarım kontrolü modeli: ", "Design review model: ") + (result.model or "-"),
@@ -2553,11 +2557,13 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
     impacts, group_notes = group_similar_impacts(impacts, None if cancelled() else client, cancelled)
     notes += group_notes
     counts = result.counts()
+    labelled = dict(result.labelled())
     summary = {"answers": len(result.answers), "counts": counts, "issues": len(result.issues),
-               "issues_high": sum(1 for i in result.issues if i.severity == "high"), "impacts": len(impacts)}
+               "issues_high": sum(1 for i in result.issues if i.severity == "high"), "impacts": len(impacts),
+               "labels": {k: len(labelled.get(k, [])) for k in dr.LABELS}}
     board_name = result.board_name or T("kart", "board")
     return ReportData(T("Tasarım kontrolü raporu: ", "Design review report: ") + board_name, meta, q_items, i_items,
-                      notes, loc.model_calls, board_name, summary, impacts)
+                      notes, loc.model_calls, board_name, summary, impacts, checklist=c_items)
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -2575,6 +2581,35 @@ _CLASS_COLOR.update({dr._CLASS_WORDS_EN[fold(k.split("/")[0])] + "/" + dr._CLASS
                      for k, v in list(_CLASS_COLOR.items())})
 NAVY, ACCENT, LIGHT, LINE, IMPACT = "#1f3a5f", "#2e86ab", "#f4f6f8", "#d5dbe1", "#8e44ad"
 FONT = "\"Segoe UI\",Arial,sans-serif"
+
+
+_LABEL_COLOR = {dr.CRITICAL: "#c0392b", dr.WARNING: "#e67e22", dr.ADVICE: "#2e86ab"}
+
+
+def checklist_items(result: dr.ReviewResult, detail_anchors: dict[str, str] | None = None) -> list[ReportItem]:
+    """Checklist sonuçları (kullanıcı kararı, 2026-12-22): sorulan bütün soruların cevapları; uygun değil / kısmen
+    sorular Kritik, Warning, Tavsiye gruplarında, en altta Uygun ve Değerlendirilemedi grupları. Kanıt kesiti yok;
+    kanıtlı ayrıntısı "Fonksiyonu etkileyen bulgular"da olan soruya bağlantı verilir (``ref_anchor``)."""
+    detail_anchors = detail_anchors or {}
+    out: list[ReportItem] = []
+    groups = [(dr.label_title(k), k, items) for k, items in result.labelled()]
+    groups += [(dr.status_label(st), st, [a for a in result.answers if a.status == st]) for st in (dr.OK, dr.UNKNOWN)]
+    for title, key, items in groups:
+        for a in items:
+            it = ReportItem("check", f"{a.qid}. {a.question}", dr.status_label(a.status), a.status, group=title,
+                            anchor=f"c_{_anchor(a.qid)}", short=a.question, ref_anchor=detail_anchors.get(a.qid, ""))
+            if a.criticality:
+                it.lines.append((T("Kritiklik (Excel)", "Criticality (Excel)"), dr.class_label(a.criticality)))
+            if a.summary:
+                it.lines.append((T("Cevap", "Answer"), a.summary))
+            for n in a.model_notes:
+                it.lines.append((T("Gerekçe", "Reasoning"), n))
+            for f in a.findings:
+                if f.affects_function:
+                    it.impacts[len(it.findings)] = f.impact
+                it.findings.append(((f"{f.block_id}: " if f.block_id else "") + f.text, None))
+            out.append(it)
+    return out
 
 
 def tr_upper(text: str) -> str:
@@ -2767,7 +2802,27 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
             out[-1][1].append(it)
         return out
 
-    q_groups, i_groups = grouped(data.questions), grouped(data.issues)
+    def check_html(it: ReportItem) -> str:
+        color = _STATUS_COLOR.get(it.status_key, "#333")
+        out = [item_head(it, color)]
+        if it.ref_anchor:
+            out.append(f"<p style='margin-top:2px;margin-left:10px;font-size:8pt'><a href='#{it.ref_anchor}' "
+                       f"style='color:{IMPACT}'>" + T("→ Kanıtlı ayrıntı: Fonksiyonu etkileyen bulgular",
+                                                      "→ Details with evidence: Findings affecting board function")
+                       + "</a></p>")
+        for label, text in it.lines:
+            out.append(label_line(label, text, 10))
+        for k, (text, _ev) in enumerate(it.findings):
+            out.append(f"<p style='margin-top:6px;margin-left:10px'><span style='color:{color};font-weight:bold'>"
+                       f"{T('Bulgu', 'Finding')} {k + 1}</span> &nbsp;{esc(text)}</p>")
+            if k in it.impacts:
+                out.append(impact_line(it.impacts[k]))
+        out.append(back)
+        return "".join(out)
+
+    group_color = {dr.label_title(k): v for k, v in _LABEL_COLOR.items()}
+    group_color.update({dr.status_label(st): _STATUS_COLOR[st] for st in (dr.OK, dr.UNKNOWN)})
+    q_groups, i_groups, c_groups = grouped(data.questions), grouped(data.issues), grouped(data.checklist)
     parts: list[str] = []
 
     # Kapak bandı
@@ -2780,15 +2835,13 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
     # Özet kutuları
     sm = data.summary or {}
     c = sm.get("counts") or {}
+    # Kritik · Warning · Tavsiye · Fonksiyonu etkileyen (kullanıcı kararı, 2026-12-22)
+    lab = sm.get("labels") or {}
     cards = []
     if sm.get("answers"):
-        cards += [(dr.status_label(k), c.get(k, 0), _STATUS_COLOR[k], _STATUS_TINT[k])
-                  for k in (dr.BAD, dr.PARTIAL, dr.UNKNOWN, dr.OK)]
-    cards.append((T("Uyumsuzluk", "Discrepancies") + (T(f" ({sm.get('issues_high', 0)} yüksek)",
-                                                          f" ({sm.get('issues_high', 0)} high)")
-                                                        if sm.get("issues_high") else ""),
-                  sm.get("issues", len(data.issues)), ACCENT, "#ebf5fb"))
-    cards.append((T("İşlevi etkileyen bulgu", "Function-affecting findings"), sm.get("impacts", len(data.impacts)),
+        cards += [(dr.label_title(k), lab.get(k, 0), _LABEL_COLOR[k], tint)
+                  for k, tint in zip(dr.LABELS, ("#fdedec", "#fef5e7", "#ebf5fb"))]
+    cards.append((T("Fonksiyonu etkileyen", "Functional impact"), sm.get("impacts", len(data.impacts)),
                   IMPACT, "#f5eef8"))
     cells = "".join(f"<td bgcolor='{tint}' align='center' width='{100 // len(cards)}%'>"
                     f"<span style='color:{col};font-size:20pt;font-weight:bold'>{n}</span><br>"
@@ -2797,17 +2850,21 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
     parts.append(f"<table width='100%' cellpadding='8' cellspacing='6' style='margin-top:8px'><tr>{cells}</tr></table>")
     if sm.get("answers"):
         parts.append("<p style='font-size:7.5pt;color:#7f8c8d'>" + T(
-            f"Kutulardaki sayılar bütün soruların ({sm['answers']}) sonucudur; raporda yalnız kartın işlevini "
-            f"etkileyen bulgusu olan {len(data.questions)} soru ve {len(data.issues)} uyumsuzluk ayrıntılı yazılır.",
-            f"The numbers in the boxes are the results of all {sm['answers']} questions; the report details only "
-            f"the {len(data.questions)} questions and {len(data.issues)} discrepancies with findings that affect "
-            "the board's function.") + "</p>")
+            f"{sm['answers']} soru: {c.get(dr.OK, 0)} uygun, {c.get(dr.UNKNOWN, 0)} değerlendirilemedi · "
+            f"{sm.get('issues', 0)} sorular dışı uyumsuzluk. Kritik, Warning ve Tavsiye uygun değil / kısmen çıkan "
+            "sorulardır (Excel'de Tavsiye olan sorular Tavsiye; Hata olanları model Kritik ya da Warning diye "
+            "ayırdı). Fonksiyonu etkileyen: modelin kartın işlevini etkiler dediği bulgular.",
+            f"{sm['answers']} questions: {c.get(dr.OK, 0)} compliant, {c.get(dr.UNKNOWN, 0)} not evaluated · "
+            f"{sm.get('issues', 0)} discrepancies outside the questions. Critical, Warning and Recommendation are "
+            "questions that are not compliant or partially compliant (questions marked Recommendation in the "
+            "Excel list are Recommendation; the model split those marked Error into Critical and Warning). "
+            "Functional impact: findings the model says affect the board's function.") + "</p>")
 
     # Kartın işlevini etkileyen bulgular (kullanıcı isteği, 2026-12-16; model karar verir)
     n_rows = sum(len(x.get("members") or [1]) for x in data.impacts)
     n_label = (T(f"{n_rows} bulgu, {len(data.impacts)} madde", f"{n_rows} findings, {len(data.impacts)} items")
                if n_rows != len(data.impacts) else str(len(data.impacts)))
-    f_title = T("Kartın işlevini etkileyen bulgular", "Findings that affect the board's function")
+    f_title = T("Fonksiyonu etkileyen bulgular", "Findings affecting board function")
     parts.append(section(f"{f_title} ({n_label})", "sec_f", IMPACT))
     whole = T("Kart geneli", "Whole board")
     if data.impacts:
@@ -2856,8 +2913,10 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
                                "The model reported no finding that affects the board's function.") + "</p>")
 
     # İçindekiler (kullanıcı isteği, 2026-12-16): grup başlıkları ve altında tek satırlık, tıklanınca giden maddeler.
-    q_title = T("İşlevi etkileyen sorular", "Function-affecting questions")
-    i_title = T("İşlevi etkileyen sorular dışı uyumsuzluklar", "Function-affecting discrepancies outside the questions")
+    q_title = T("Fonksiyonu etkileyen sorular (kanıtlı)", "Questions affecting board function (with evidence)")
+    c_title = T("Checklist sonuçları", "Checklist results")
+    i_title = T("Fonksiyonu etkileyen sorular dışı uyumsuzluklar (kanıtlı)",
+                "Discrepancies outside the questions affecting board function (with evidence)")
     parts.append(section(T("İçindekiler", "Contents"), "toc"))
     toc = [f"<p style='margin-bottom:2px'><b><a href='#sec_f' style='color:{IMPACT}'>{f_title} "
            f"({n_label})</a></b></p>",
@@ -2866,7 +2925,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     def toc_rows(groups, prefix: str) -> None:
         for k, (title, items) in enumerate(groups):
-            col = _CLASS_COLOR.get(title, ACCENT) if prefix == "gq" else ACCENT
+            col = group_color.get(title, ACCENT) if prefix in ("gq", "gc") else ACCENT
             toc.append(f"<p style='margin-left:12px;margin-top:6px;margin-bottom:1px'><span style='color:{col}'>■</span> "
                        f"<b><a href='#{prefix}{k}'>{esc(title)} ({len(items)})</a></b></p>")
             for it in items:
@@ -2881,6 +2940,10 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
     toc.append(f"<p style='margin-bottom:2px;margin-top:8px'><b><a href='#sec_i'>{i_title} "
                f"({len(data.issues)})</a></b></p>")
     toc_rows(i_groups, "gi")
+    if data.checklist:
+        toc.append(f"<p style='margin-bottom:2px;margin-top:8px'><b><a href='#sec_c'>{c_title} "
+                   f"({len(data.checklist)})</a></b></p>")
+        toc_rows(c_groups, "gc")
     if data.notes:
         toc.append(f"<p style='margin-top:8px'><b><a href='#sec_n'>{T('Notlar', 'Notes')}</a></b></p>")
     toc.append(f"<p style='font-size:7.5pt;color:#7f8c8d;margin-top:8px'><span style='color:{IMPACT}'>●</span> "
@@ -2903,7 +2966,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         parts.append("<p>" + T("Kartın işlevini etkileyen bulgusu olan soru yok.",
                                "No question has a finding that affects the board's function.") + "</p>")
     for k, (title, items) in enumerate(q_groups):
-        parts.append(group_head(f"{title} ({len(items)})", f"gq{k}", _CLASS_COLOR.get(title, ACCENT)))
+        parts.append(group_head(f"{title} ({len(items)})", f"gq{k}", group_color.get(title, ACCENT)))
         parts += [item_html(it) for it in items]
 
     parts.append(section(f"{i_title} ({len(data.issues)}, {len(i_groups)} {T('grup', 'groups')})", "sec_i"))
@@ -2919,6 +2982,21 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
     for k, (title, items) in enumerate(i_groups):
         parts.append(group_head(f"{title} ({len(items)})", f"gi{k}", ACCENT))
         parts += [issue_html(it) for it in items]
+    if data.checklist:
+        parts.append(section(f"{c_title} ({len(data.checklist)})", "sec_c"))
+        parts.append("<p style='font-size:8pt;color:#555'>" + T(
+            "Sorulan bütün soruların cevapları. Uygun değil / kısmen çıkan sorular Kritik, Warning ve Tavsiye "
+            "gruplarındadır: Excel'de Tavsiye olan sorular Tavsiye; Hata olanları model bu karttaki bulgulara göre "
+            "Kritik ya da Warning diye ayırdı. En altta Uygun ve Değerlendirilemedi grupları. Kanıt kesitleri "
+            "yalnız fonksiyonu etkileyen bulgularda vardır (bağlantı).",
+            "Answers to all questions asked. Questions that are not compliant or partially compliant are in the "
+            "Critical, Warning and Recommendation groups: questions marked Recommendation in the Excel list are "
+            "Recommendation; the model split those marked Error into Critical and Warning from the findings on "
+            "this board. Compliant and Not evaluated groups are at the end. Evidence excerpts are only given for "
+            "findings that affect board function (link).") + "</p>")
+        for k, (title, items) in enumerate(c_groups):
+            parts.append(group_head(f"{title} ({len(items)})", f"gc{k}", group_color.get(title, ACCENT)))
+            parts += [check_html(it) for it in items]
     if data.notes:
         parts.append(section(T("Notlar", "Notes"), "sec_n", "#5d6d7e"))
         parts.append("<ul>" + "".join(f"<li style='margin-bottom:3px'>{esc(n)}</li>" for n in data.notes) + "</ul>")

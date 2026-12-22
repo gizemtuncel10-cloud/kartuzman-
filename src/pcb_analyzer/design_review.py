@@ -185,10 +185,14 @@ class Answer:
     criticality: str = ""                                    # Excel listesinden ("Hata/Yüksek"…)
     how_to_check: str = ""
     brs: bool = False                                        # BRS'ye bağımlı soru
+    # Modelin etiketi (kullanıcı kararı, 2026-12-22): uygun değil / kısmen cevapta "kritik" | "warning" | "tavsiye".
+    # Gruplama ``answer_label`` ile: Excel türü Tavsiye ise her zaman tavsiye, Hata ise model kritik/warning seçer.
+    label: str = ""
 
     def to_dict(self) -> dict:
         d = asdict(self)
         d["status_label"] = STATUS_LABELS.get(self.status, self.status)
+        d["result_label"] = answer_label(self)
         d["evidence_count"] = len(self.evidence)
         d.pop("evidence")
         return d
@@ -248,6 +252,51 @@ UNCLASSIFIED = "Sınıfsız"
 CLASS_ORDER = [f"{k}/{lv}" for k in ("Hata", "Tavsiye") for lv in ("Yüksek", "Orta", "Düşük")]
 
 
+# Checklist sonuçlarının grupları (kullanıcı kararı, 2026-12-22): Kritik, Warning, Tavsiye.
+CRITICAL, WARNING, ADVICE = "kritik", "warning", "tavsiye"
+LABELS = (CRITICAL, WARNING, ADVICE)
+LABEL_TITLES = {CRITICAL: ("Kritik", "Critical"), WARNING: ("Warning", "Warning"),
+                ADVICE: ("Tavsiye", "Recommendation")}
+_LABEL_WORDS = {"kritik": CRITICAL, "critical": CRITICAL, "warning": WARNING, "uyari": WARNING, "warn": WARNING,
+                "tavsiye": ADVICE, "recommendation": ADVICE, "advice": ADVICE, "oneri": ADVICE}
+_LABEL_RANK = {CRITICAL: 3, WARNING: 2, ADVICE: 1, "": 0}
+
+
+def parse_label(v) -> str:
+    """Modelin yazdığı etiket ("Kritik", "critical", "uyarı"…) → kritik | warning | tavsiye; tanınmazsa ""."""
+    return _LABEL_WORDS.get(fold(str(v or "")).strip(), "")
+
+
+def worst_label(labels) -> str:
+    return max(labels, key=lambda x: _LABEL_RANK.get(x, 0), default="")
+
+
+def label_title(key: str) -> str:
+    tr, en = LABEL_TITLES.get(key, (key, key))
+    return en if is_en() else tr
+
+
+def answer_label(a) -> str:
+    """Uygun değil / kısmen cevabın grubu (kullanıcı kararı, 2026-12-22, seçenek B): Excel türü "Tavsiye" ise
+    tavsiye; "Hata" ise modelin seçtiği kritik/warning (model tavsiye dediyse warning; etiket yoksa — eski
+    dosya — Excel düzeyi Yüksek ise kritik, değilse warning); türü boşsa modelin etiketi (yoksa warning).
+    Diğer sonuçlarda ""."""
+    if a.status not in (BAD, PARTIAL):
+        return ""
+    from .question_sheet import parse_criticality
+    kind, level, _ok = parse_criticality(a.criticality)
+    label = parse_label(a.label)
+    if kind == "Tavsiye":
+        return ADVICE
+    if kind == "Hata":
+        if label in (CRITICAL, WARNING):
+            return label
+        if label == ADVICE:
+            return WARNING
+        return CRITICAL if level == "Yüksek" else WARNING
+    return label or WARNING
+
+
 def answer_class(a) -> str:
     """Sorunun sınıfı ("Hata/Yüksek"…); tür ya da düzey eksikse "Sınıfsız"."""
     from .question_sheet import format_criticality, parse_criticality
@@ -272,6 +321,18 @@ class ReviewResult:
         for a in self.answers:
             c[a.status] += 1
         return dict(c)
+
+    def labelled(self) -> list[tuple[str, list[Answer]]]:
+        """Checklist sonuçları (kullanıcı kararı, 2026-12-22): uygun değil / kısmen sorular Kritik, Warning,
+        Tavsiye gruplarında (grup içinde önce uygun değil, sonra kısmen; soru sırası korunur)."""
+        groups: dict[str, list[Answer]] = {k: [] for k in LABELS}
+        for a in self.answers:
+            k = answer_label(a)
+            if k:
+                groups[k].append(a)
+        for items in groups.values():
+            items.sort(key=lambda a: a.status != BAD)
+        return [(k, items) for k, items in groups.items() if items]
 
     def classified(self) -> list[tuple[str, list[Answer]]]:
         """Uygun değil / kısmen çıkan sorular kritikliğe göre (kullanıcı isteği, 2026-12-09; düzeyler
@@ -305,7 +366,8 @@ class ReviewResult:
         return {"board": self.board_name, "netlist_hash": self.netlist_hash, "source": self.source,
                 "model": self.model, "model_calls": self.calls,
                 "counts": self.counts(), "notes": self.notes,
-                "classified": {label: [a.qid for a in items] for label, items in self.classified()}, "answers": [a.to_dict() for a in self.answers],
+                "classified": {label: [a.qid for a in items] for label, items in self.classified()},
+                "labelled": {k: [a.qid for a in items] for k, items in self.labelled()}, "answers": [a.to_dict() for a in self.answers],
                 "other_issues": [i.to_dict() for i in self.issues],
                 "functional_impacts": self.functional_impacts()}
 
@@ -2350,7 +2412,8 @@ def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, di
                 "yerine 'kısmen'.]",
                 "[code: all findings are warnings about connector-fed signals (the bias may be on the mating board); "
                 "'partially' instead of 'not compliant'.]")
-        got[qid] = {"status": status, "reasoning": reasoning, "findings": findings}
+        label = parse_label(it.get("label")) if status in (BAD, PARTIAL) else ""
+        got[qid] = {"status": status, "reasoning": reasoning, "findings": findings, "label": label}
     missing = sorted(asked - set(got))
     if missing:
         errors.append(f"answers missing for: {', '.join(missing)}")
@@ -2743,6 +2806,7 @@ OTHER_ISSUES_TEMPLATE = [{"kind": "pin_function_mismatch | pin_count_mismatch | 
 
 RESPONSE_TEMPLATE_ALL = {"answers": [{"id": "Q33", "status": "uygun | uygun_degil | kismen | degerlendirilemedi | uygulanmaz",
                                       "reasoning": "Ayrıntılı Türkçe gerekçe: kontrol edilen parça/pin/net/değer, datasheet'in istediği, kartta olan, sonuç, risk ve öneri",
+                                      "label": "kritik | warning | tavsiye (yalnız uygun_degil / kismen)",
                                       "findings": [{"text": "Türkçe bulgu", "refs": ["U3.3"], "affects_function": True,
                                                     "impact": "Türkçe: kartın hangi işlevi nasıl etkilenir",
                                                     "warning": False}]}]}
@@ -3161,6 +3225,20 @@ DECOUPLING_RULE = ("For a supply pin, \"rail_capacitors\" summarizes ALL capacit
                    "requirement. Schematic proximity is an indication, not proof of PCB placement: say so, and say "
                    "the value comes from the netlist. Without schematic_decoupling, state that the capacitor's "
                    "ownership cannot be established from the schematic and use the rail total only as such.")
+# Checklist sonucu etiketi (kullanıcı kararı, 2026-12-22, seçenek B): Excel'de Tavsiye olan soru her zaman tavsiye,
+# Hata olanı model kritik/warning ayırır, türü boş olana model üçünden birini verir (kod ``answer_label`` ile uygular).
+LABEL_RULE = ("For every question whose status is \"uygun_degil\" or \"kismen\" also give \"label\": \"kritik\" or "
+              "\"warning\" or \"tavsiye\" (empty for other statuses). If the question's criticality says Tavsiye "
+              "(recommendation), the label is \"tavsiye\". If it says Hata (design error), choose between "
+              "\"kritik\" (on THIS board the problem can stop or degrade a board function, damage a part, make a "
+              "rail or reset/boot unreliable, or must be fixed before production) and \"warning\" (the board can "
+              "work but the margin, robustness, documentation or test access is poor, or the problem depends on a "
+              "condition that is not on this board, e.g. a connector-fed input whose bias may be on the mating "
+              "board); decide from the concrete findings, not from the question text, and say why in the reasoning. "
+              "If the question has no criticality, choose any of the three.")
+for _name in ("SYSTEM_REVIEW_ALL", "SYSTEM_REVIEW_BOARD"):
+    globals()[_name] = globals()[_name].replace("All text values in Turkish", LABEL_RULE + " All text values in Turkish",
+                                                1)
 for _name in ("SYSTEM_REVIEW_ALL", "SYSTEM_REVIEW_ISSUES", "SYSTEM_REVIEW_BOARD"):
     globals()[_name] = globals()[_name].replace(
         "All text values in Turkish", IMPACT_RULE + " " + CONNECTOR_BIAS_RULE + " " + DECOUPLING_RULE
@@ -3485,6 +3563,7 @@ def run_board_stage(view: BoardView, answers: list[Answer], by_q: dict, question
                 downgraded += [name for name in x["not_sent"] if set(name.split(", ")) & used]
             if downgraded:
                 new = PARTIAL
+        a.label = worst_label([x.get("label", "") for x in res if x["status"] in (BAD, PARTIAL)]) or a.label
         if new == NA:
             a.status = UNKNOWN
             a.summary = T("Kart geneli (2. aşama): kartta bu soruyla ilgili devre yok (\"uygulanmaz\").",
@@ -3627,6 +3706,7 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
         if not parts:
             continue                       # durdurulduysa/cevap yoksa aşağıda işaretlenir
         a.status, all_na = _merge_all(parts)
+        a.label = worst_label([p["label"] for _g, p in parts if p.get("label") and p["status"] in (BAD, PARTIAL)])
         scopes = [g for g, p in parts if p["status"] != NA]
         if is_en():
             a.summary = ("Model: the board has no circuit for this question (\"not applicable\" in every scope)."
@@ -3795,12 +3875,12 @@ def assess_impacts(result: ReviewResult, client, max_rounds: int = 3, cancelled=
 # --------------------------------------------------------------------------------------------------------------
 
 COLUMNS = [("qid", "No"), ("group", "Grup"), ("question", "Soru"), ("criticality", "Kritiklik"), ("brs", "BRS"),
-           ("finding_class", "Bulgu sınıfı"),
+           ("finding_class", "Bulgu sınıfı"), ("result_label", "Etiket"),
            ("status", "Sonuç"),
            ("source", "Kaynak"), ("summary", "Özet"), ("findings", "Bulgular"), ("refs", "İlgili parçalar"),
            ("impact", "Kartın işlevini etkiler"),
            ("model_notes", "Model gerekçesi"), ("how_to_check", "Nasıl doğrulanır")]
-WIDTHS = [6, 18, 60, 14, 7, 14, 16, 12, 50, 80, 30, 50, 60, 60]
+WIDTHS = [6, 18, 60, 14, 7, 14, 12, 16, 12, 50, 80, 30, 50, 60, 60]
 
 
 def impact_label(aff: bool | None, impact: str = "") -> str:
@@ -3818,6 +3898,7 @@ def rows(result: ReviewResult) -> list[dict]:
         out.append({"qid": a.qid, "group": a.group, "question": a.question, "criticality": a.criticality,
                     "brs": "Evet" if a.brs else "Hayır",
                     "finding_class": answer_class(a) if a.status in (BAD, PARTIAL) else "",
+                    "result_label": LABEL_TITLES[answer_label(a)][0] if answer_label(a) else "",
                     "how_to_check": a.how_to_check, "status": STATUS_LABELS.get(a.status, a.status), "source": SOURCE_LABELS.get(a.source, a.source),
                     "summary": a.summary,
                     "findings": "\n".join(("[model] " if f.source == "model" else "") + (f"{f.block_id}: " if f.block_id else "") + f.text
@@ -3841,6 +3922,10 @@ def markdown(result: ReviewResult) -> str:
     lines = [f"# Tasarım kontrolü: {result.board_name or 'kart'}", "",
              f"Kaynak: {result.source or '-'} · Model: {result.model or 'yok'} · Model çağrısı: {result.calls}", "",
              "| Sonuç | Sayı |", "|---|---|"]
+    labelled = dict(result.labelled())
+    for k in LABELS:
+        lines.append(f"| {LABEL_TITLES[k][0]} | {len(labelled.get(k, []))} |")
+    lines.append(f"| Fonksiyonu etkileyen | {len(result.functional_impacts())} |")
     for s in (BAD, PARTIAL, UNKNOWN, OK):
         lines.append(f"| {STATUS_LABELS[s]} | {c.get(s, 0)} |")
     if not result.answers:                 # yalnız uyumsuzluk kontrolü
@@ -3856,12 +3941,17 @@ def markdown(result: ReviewResult) -> str:
             where = f" ({x['block_id']})" if x.get("block_id") else ""
             num = f" bulgu {x['finding']}" if x.get("finding") else ""
             lines.append(f"- **{x['id']}{num}**{where}: {x['impact'] or '-'} — {x['text']}")
-    classes = result.classified()
-    if classes:
-        lines += ["", "## Kritikliğe göre uygunsuzluklar", "",
-                  "Uygun değil ve kısmen çıkan sorular, Excel'deki kritikliğe göre.", ""]
-        for label, items in classes:
-            lines += [f"### {label} ({len(items)})", ""]
+    if result.answers:
+        lines += ["", "## Checklist sonuçları", "",
+                  "Uygun değil ve kısmen çıkan sorular modelin etiketine göre (Excel'de Tavsiye olan sorular "
+                  "Tavsiye; Hata olanları model Kritik ya da Warning diye ayırır), sonra uygun ve "
+                  "değerlendirilemeyen sorular.", ""]
+        groups = [(LABEL_TITLES[k][0], items) for k, items in result.labelled()]
+        groups += [(STATUS_LABELS[st], [a for a in result.answers if a.status == st]) for st in (OK, UNKNOWN)]
+        for title, items in groups:
+            if not items:
+                continue
+            lines += [f"### {title} ({len(items)})", ""]
             lines += [f"- {a.qid} [{STATUS_LABELS.get(a.status, a.status)}] {a.question}" for a in items]
             lines.append("")
     group = None
@@ -3870,6 +3960,8 @@ def markdown(result: ReviewResult) -> str:
             group = a.group
             lines += ["", f"## {group}"]
         crit = (f" · Kritiklik: {a.criticality}" if a.criticality else "") + (" · BRS'ye bağımlı" if a.brs else "")
+        if answer_label(a):
+            crit = f" · Etiket: {LABEL_TITLES[answer_label(a)][0]}" + crit
         lines += ["", f"### {a.qid}. {a.question}", "",
                   f"**Sonuç: {STATUS_LABELS.get(a.status, a.status)}** ({SOURCE_LABELS.get(a.source, a.source)}){crit}", ""]
         if a.how_to_check:

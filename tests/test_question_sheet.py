@@ -141,7 +141,16 @@ def test_criticality_kind_and_level_and_classified_output():
     rows = {r["qid"]: r for r in dr.rows(res)}
     assert rows["Q2"]["finding_class"] == "Hata/Yüksek" and rows["Q3"]["finding_class"] == ""
     md = dr.markdown(res)
-    assert "## Kritikliğe göre uygunsuzluklar" in md and md.index("### Hata/Yüksek (2)") < md.index("### Tavsiye/Yüksek (1)")
+    # Checklist sonuçları (kullanıcı kararı, 2026-12-22): Tavsiye → tavsiye, Hata → kritik/warning (etiketsizse
+    # Excel düzeyinden), türsüz → warning
+    assert "## Checklist sonuçları" in md and md.index("### Kritik (2)") < md.index("### Warning (2)") \
+        < md.index("### Tavsiye (1)") < md.index("### Uygun (1)")
+    assert [(k, [a.qid for a in items]) for k, items in res.labelled()] == [
+        ("kritik", ["Q6", "Q2"]), ("warning", ["Q4", "Q5"]), ("tavsiye", ["Q1"])]
+    # Model etiketi: Hata sorusunda kritik/warning geçerli, tavsiye → warning; Tavsiye sorusu her zaman tavsiye
+    res.answers[1].label, res.answers[0].label, res.answers[3].label = "warning", "Kritik", "tavsiye"
+    assert [dr.answer_label(a) for a in res.answers] == ["tavsiye", "warning", "", "warning", "warning", "kritik"]
+    assert dr.parse_label("Critical") == "kritik" and dr.parse_label("uyarı") == "warning" and dr.parse_label("x") == ""
 
 
 def test_saved_kritik_criticality_upgraded(tmp_path):
