@@ -2774,14 +2774,19 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         kullanıcı isteği, 2026-12-22)."""
         if not data.feedback_url or not it.ref_id:
             return ""
-        links = []
-        for verdict, label, color in (("true", T("✓ Doğru", "✓ True"), "#27ae60"),
-                                      ("false_alarm", T("✗ Yanlış alarm", "✗ False alarm"), "#c0392b")):
+        # Düğme görünümü (kullanıcı bildirimi, 2026-12-22: düz yazı tıklanabilir anlaşılmıyordu): açık zeminli,
+        # renkli çerçeveli kutular, altı çizili yazı.
+        cells = []
+        for verdict, label, color, tint in (("true", T("✓ Doğru", "✓ True"), "#1e8449", "#e9f7ef"),
+                                            ("false_alarm", T("✗ Yanlış alarm", "✗ False alarm"), "#b03a2e",
+                                             "#fdedec")):
             url = feedback_link(data.feedback_url, data.feedback_params, id=it.ref_id, section=section,
                                 verdict=verdict)
-            links.append(f"<a href='{esc(url, quote=True)}' style='color:{color};font-weight:bold;"
-                         f"text-decoration:none'>{esc(label)}</a>")
-        return "<br><span style='font-size:7pt'>" + " &nbsp; ".join(links) + "</span>"
+            cells.append(f"<td bgcolor='{tint}' style='border:1px solid {color};border-color:{color}' "
+                         f"align='center'><a href='{esc(url, quote=True)}' style='color:{color};font-weight:bold;"
+                         f"font-size:7.5pt;text-decoration:underline'>{esc(label)}</a></td>")
+        return ("<table cellspacing='3' cellpadding='3' border='0' align='right' "
+                "style='margin-top:3px'><tr>" + "".join(cells) + "</tr></table>")
 
     def impact_line(text: str) -> str:
         return (f"<p style='margin-top:2px;margin-left:14px'>"
