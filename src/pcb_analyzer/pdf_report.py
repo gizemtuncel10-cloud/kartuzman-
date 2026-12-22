@@ -2646,6 +2646,12 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
                 f"<tr><td bgcolor='{color}'><a name='{anchor}'></a><span style='color:#ffffff;font-size:13pt;"
                 f"font-weight:bold'>{esc(title)}</span></td></tr></table>")
 
+    def subsection(title: str, anchor: str, color: str) -> str:
+        return (f"<table width='100%' cellpadding='6' cellspacing='0' style='margin-top:16px;margin-bottom:4px'><tr>"
+                f"<td bgcolor='{color}' width='8'></td><td style='border-bottom:2px solid {color}'>"
+                f"<a name='{anchor}'></a><span style='color:{color};font-size:12pt;font-weight:bold'>{esc(title)}"
+                f"</span></td></tr></table>")
+
     def group_head(title: str, anchor: str, color: str) -> str:
         return (f"<table width='100%' cellpadding='5' cellspacing='0' style='margin-top:10px;margin-bottom:4px'><tr>"
                 f"<td width='6' bgcolor='{color}'></td><td bgcolor='{LIGHT}'><a name='{anchor}'></a>"
@@ -2744,8 +2750,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
             out.append(box(T("ŞEMATİK", "SCHEMATIC"), body, "#5d6d7e"))
         return "".join(out)
 
-    back = (f"<p style='font-size:7pt;text-align:right;margin-top:2px'><a href='#toc' style='color:{ACCENT}'>"
-            + T("↑ İçindekiler", "↑ Contents") + "</a></p>")
+    back = ""
 
     def impact_line(text: str) -> str:
         return (f"<p style='margin-top:2px;margin-left:14px'>"
@@ -2912,46 +2917,14 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         parts.append("<p>" + T("Model kartın işlevini etkileyen bulgu bildirmedi.",
                                "The model reported no finding that affects the board's function.") + "</p>")
 
-    # İçindekiler (kullanıcı isteği, 2026-12-16): grup başlıkları ve altında tek satırlık, tıklanınca giden maddeler.
+    # İçindekiler kaldırıldı (kullanıcı isteği, 2026-12-22): iki ana başlık, "Fonksiyonu etkileyen bulgular" (özet ve
+    # kanıtlı ayrıntılar alt başlık olarak) ve "Checklist sonuçları".
     q_title = T("Fonksiyonu etkileyen sorular (kanıtlı)", "Questions affecting board function (with evidence)")
-    c_title = T("Checklist sonuçları", "Checklist results")
     i_title = T("Fonksiyonu etkileyen sorular dışı uyumsuzluklar (kanıtlı)",
                 "Discrepancies outside the questions affecting board function (with evidence)")
-    parts.append(section(T("İçindekiler", "Contents"), "toc"))
-    toc = [f"<p style='margin-bottom:2px'><b><a href='#sec_f' style='color:{IMPACT}'>{f_title} "
-           f"({n_label})</a></b></p>",
-           f"<p style='margin-bottom:2px'><b><a href='#sec_q'>{q_title} ({len(data.questions)})"
-           "</a></b></p>"]
+    c_title = T("Checklist sonuçları", "Checklist results")
 
-    def toc_rows(groups, prefix: str) -> None:
-        for k, (title, items) in enumerate(groups):
-            col = group_color.get(title, ACCENT) if prefix in ("gq", "gc") else ACCENT
-            toc.append(f"<p style='margin-left:12px;margin-top:6px;margin-bottom:1px'><span style='color:{col}'>■</span> "
-                       f"<b><a href='#{prefix}{k}'>{esc(title)} ({len(items)})</a></b></p>")
-            for it in items:
-                color = _STATUS_COLOR.get(it.status_key, "#333")
-                ident = it.title.split(".")[0]
-                mark = f" <span style='color:{IMPACT}'>●</span>" if it.impacts else ""
-                toc.append(f"<p style='margin-left:28px;margin-top:0;margin-bottom:0;font-size:8pt'>"
-                           f"<a href='#{it.anchor}'>{esc(ident)}</a> · <span style='color:{color};font-weight:bold'>"
-                           f"{esc(it.status)}</span>{mark} · {esc(first_line(it.short))}</p>")
-
-    toc_rows(q_groups, "gq")
-    toc.append(f"<p style='margin-bottom:2px;margin-top:8px'><b><a href='#sec_i'>{i_title} "
-               f"({len(data.issues)})</a></b></p>")
-    toc_rows(i_groups, "gi")
-    if data.checklist:
-        toc.append(f"<p style='margin-bottom:2px;margin-top:8px'><b><a href='#sec_c'>{c_title} "
-                   f"({len(data.checklist)})</a></b></p>")
-        toc_rows(c_groups, "gc")
-    if data.notes:
-        toc.append(f"<p style='margin-top:8px'><b><a href='#sec_n'>{T('Notlar', 'Notes')}</a></b></p>")
-    toc.append(f"<p style='font-size:7.5pt;color:#7f8c8d;margin-top:8px'><span style='color:{IMPACT}'>●</span> "
-               + T("kartın işlevini etkileyen bulgusu olan madde", "item with a finding that affects the board's "
-                   "function") + "</p>")
-    parts += toc
-
-    parts.append(section(f"{q_title} ({len(data.questions)})", "sec_q"))
+    parts.append(subsection(f"{q_title} ({len(data.questions)})", "sec_q", IMPACT))
     parts.append("<p style='font-size:8pt;color:#555'>" + T(
         "Kanıtlar: datasheet PDF'inde sarı ile vurgulanan yer bulgunun dayandığı metin, şematik kesitinde "
         "vurgulanan refdes'tir. Bağlantı bulgularında datasheet'in bağlantı/uygulama şeması, değer/hesap "
@@ -2969,7 +2942,8 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         parts.append(group_head(f"{title} ({len(items)})", f"gq{k}", group_color.get(title, ACCENT)))
         parts += [item_html(it) for it in items]
 
-    parts.append(section(f"{i_title} ({len(data.issues)}, {len(i_groups)} {T('grup', 'groups')})", "sec_i"))
+    parts.append(subsection(f"{i_title} ({len(data.issues)}, {len(i_groups)} {T('grup', 'groups')})", "sec_i",
+                            IMPACT))
     if data.issues:
         parts.append("<p style='font-size:8pt;color:#555'>" + T(
             "Türlerine göre gruplu; grup içinde önce önemi yüksek olanlar. Her maddenin altında netlist, datasheet "
@@ -2998,7 +2972,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
             parts.append(group_head(f"{title} ({len(items)})", f"gc{k}", group_color.get(title, ACCENT)))
             parts += [check_html(it) for it in items]
     if data.notes:
-        parts.append(section(T("Notlar", "Notes"), "sec_n", "#5d6d7e"))
+        parts.append(group_head(T("Notlar", "Notes"), "sec_n", "#5d6d7e"))
         parts.append("<ul>" + "".join(f"<li style='margin-bottom:3px'>{esc(n)}</li>" for n in data.notes) + "</ul>")
     return f"<html><body style='font-family:{FONT};font-size:9pt;color:#1c2833'>" + "".join(parts) + "</body></html>"
 

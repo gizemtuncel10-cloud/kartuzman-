@@ -211,7 +211,7 @@ def test_build_report_finds_datasheet_and_schematic(pdfs, tmp_path):
     assert "Datasheet tablo satırı" in page and "model seçti, PDF'te doğrulandı" in page and "Neden:" in page
     assert "M002" not in page and [i.title[:4] for i in data.issues] == ["M001"]   # işlevi etkilemeyen yazılmaz
     assert "1 uyumsuzluk (tavsiye" in page and len(images) >= 4
-    assert "Checklist sonuçları" in page and "href='#c_Q02'>Q02</a>" in page
+    assert "Checklist sonuçları" in page and "name='c_Q02'" in page
 
 
 def test_missing_pdfs_are_reported_not_invented(pdfs, tmp_path):
@@ -500,7 +500,7 @@ def test_english_report_keeps_original_quotes_and_english_labels(pdfs, tmp_path)
     images: dict = {}
     page = pr.report_html(data, images)
     for text in ("DESIGN REVIEW REPORT", "Questions affecting board function (with evidence) (1)", "Checklist results",
-                 "CRITICAL", "RECOMMENDATION", "FUNCTIONAL IMPACT", "Contents", "“The output is open drain",
+                 "CRITICAL", "RECOMMENDATION", "FUNCTIONAL IMPACT", "“The output is open drain",
                  "page 2", "selected by the model, verified in the PDF", "Why:", "NETLIST", "SCHEMATIC",
                  "Datasheet table row", "Finding 1", "Error/High"):
         assert text in page, text
@@ -512,7 +512,7 @@ def test_english_report_keeps_original_quotes_and_english_labels(pdfs, tmp_path)
     tr = pr.build_report(review_result(), board_doc(), settings=DesignReviewSettings(report_language="tr"),
                          datasheet_pdf_dir=ds, client=Evid({"R7": [OPEN_DRAIN]}, translate=True))
     assert tr.lang == "tr" and tr.questions[0].findings[0][1].datasheets[0].snippets[0].quote_tr.startswith("TR: ")
-    assert "İçindekiler" in pr.report_html(tr, {})
+    assert "Checklist sonuçları" in pr.report_html(tr, {})
 
 
 def test_model_drops_irrelevant_json_fields_not_selected_snippets(pdfs):
@@ -591,23 +591,21 @@ def test_issues_grouped_by_kind_in_report():
     body = page[page.index("name='sec_i'"):]
     assert body.index("Pin sayısı uyumsuzlukları") < body.index("M002") < body.index("D001") \
         < body.index("Boşta kalan pinler (2)")
-    # İçindekiler (kullanıcı isteği, 2026-12-16): grup başlığı, altında tek satırlık bağlantılı maddeler
-    toc = page[page.index("name='toc'"):page.index("name='sec_q'")]
-    assert "href='#gi0'>Pin sayısı uyumsuzlukları (2)" in toc and toc.index("M002") < toc.index("D001")
-    assert f"href='#{data.issues[0].anchor}'>M002</a>" in toc and f"name='{data.issues[0].anchor}'" in body
+    assert f"name='{data.issues[0].anchor}'" in body and "name='toc'" not in page   # içindekiler yok (2026-12-22)
 
 
-def test_report_toc_links_work_in_pdf(pdfs, tmp_path):
-    """İçindekiler bağlantıları PDF'te sayfaya gider (Qt iç bağlantı)."""
+def test_report_links_work_in_pdf(pdfs, tmp_path):
+    """Fonksiyonu etkileyen bulgular tablosundaki kimlik bağlantıları PDF'te sayfaya gider (Qt iç bağlantı); içindekiler
+    yok, iki ana başlık var (kullanıcı isteği, 2026-12-22)."""
     import ctypes
     import pypdfium2 as pdfium
     import pypdfium2.raw as raw
     ds, sch = pdfs
     data = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
     page = pr.report_html(data, {})
-    toc = page[page.index("name='toc'"):page.index("name='sec_q'")]
-    assert "href='#gq0'>Kritik (1)" in toc and "href='#q_Q01'>Q01</a>" in toc
-    assert "href='#gc0'>Kritik (1)" in toc and "href='#c_Q01'>Q01</a>" in toc
+    assert "name='toc'" not in page and "İçindekiler" not in page and "name='c_Q01'" in page
+    assert page.index("name='sec_f'") < page.index("name='sec_q'") < page.index("name='sec_c'")
+    assert "name='gc0'" in page and "Kritik (1)" in page
     assert 'font-family:"Segoe UI",Arial,sans-serif' in page          # Windows'ta Segoe UI, yoksa Arial
     out = pr.write_report(data, tmp_path / pr.PDF_NAME)
     pdf = pdfium.PdfDocument(str(out))
@@ -618,7 +616,7 @@ def test_report_toc_links_work_in_pdf(pdfs, tmp_path):
         dest = raw.FPDFLink_GetDest(pdf.raw, link)
         if dest:
             dests.append(raw.FPDFDest_GetDestPageIndex(pdf.raw, dest))
-    assert len(dests) >= 5 and max(dests) >= 1                  # içindekiler satırları ileri sayfalara gider
+    assert len(dests) >= 1 and max(dests) >= 1                  # özet tablosundaki kimlikler ileri sayfalara gider
 
 
 def test_schematic_hit_needs_netlist_neighbors(app, tmp_path):
@@ -652,7 +650,7 @@ def test_functional_impact_section_and_page_numbers(pdfs, tmp_path):
     data = pr.build_report(res, board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
     assert [(x["id"], x["block_label"]) for x in data.impacts][:1] == [("Q01", "B01 · Sensör")]
     page = pr.report_html(data, {})
-    assert page.index("name='sec_f'") < page.index("name='toc'") < page.index("name='sec_q'")
+    assert page.index("name='sec_f'") < page.index("name='sec_q'")
     assert "U1 çıkışı okunamaz" in page and "İŞLEVİ ETKİLER" in page and f"href='#{data.questions[0].anchor}'" in page
     out = pr.write_report(data, tmp_path / "r.pdf")
     import pypdfium2 as pdfium
