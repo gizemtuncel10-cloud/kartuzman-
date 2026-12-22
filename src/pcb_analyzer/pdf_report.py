@@ -2708,8 +2708,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     def evidence_html(ev: Evidence) -> str:
         out = []
-        if ev.netlist:
-            out.append(box(T("NETLİST", "NETLIST"), netlist_html(ev.netlist)))
+        # Netlist kanıt bölümü PDF'te gösterilmez (kullanıcı isteği, 2026-12-22); ev.netlist veride kalır.
         for d in ev.datasheets:
             body = []
             if d.json_lines:

@@ -501,10 +501,10 @@ def test_english_report_keeps_original_quotes_and_english_labels(pdfs, tmp_path)
     page = pr.report_html(data, images)
     for text in ("DESIGN REVIEW REPORT", "Questions affecting board function (with evidence) (1)", "Checklist results",
                  "CRITICAL", "RECOMMENDATION", "FUNCTIONAL IMPACT", "“The output is open drain",
-                 "page 2", "selected by the model, verified in the PDF", "Why:", "NETLIST", "SCHEMATIC",
+                 "page 2", "selected by the model, verified in the PDF", "Why:", "SCHEMATIC",
                  "Datasheet table row", "Finding 1", "Error/High"):
         assert text in page, text
-    for text in ("İçindekiler", "sayfa 2", "Bulgu 1", "NETLİST", "Neden:", "Hata/Yüksek", "Checklist sonuçları"):
+    for text in ("İçindekiler", "sayfa 2", "Bulgu 1", "Neden:", "Hata/Yüksek", "Checklist sonuçları", ">NETLIST<"):
         assert text not in page, text
     assert any("model calls were made for datasheet evidence" in n for n in data.notes)
     out = pr.write_report(data, tmp_path / pr.PDF_NAME)
