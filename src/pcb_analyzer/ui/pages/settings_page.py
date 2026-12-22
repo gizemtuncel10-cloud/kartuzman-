@@ -454,6 +454,12 @@ class SettingsPage(QWidget):
                                         "alıntıları özgün metniyle yazılır (çeviri yok). Türkçe: alıntılar modelle "
                                         "Türkçeye çevrilir. Excel soruları olduğu gibi kalır.")
         form.addRow("Rapor dili", self.review_language)
+        self.review_feedback = QLineEdit()
+        self.review_feedback.setPlaceholderText("ör. http://sunucu.sirket/kartai/geri-bildirim (boş: bağlantı yok)")
+        self.review_feedback.setToolTip("PDF raporunda her bulgunun altına 'Doğru / Yanlış alarm' bağlantıları "
+                                        "eklenir; tıklanınca bu şirket içi adrese kart, soru/uyumsuzluk kimliği, "
+                                        "bulgu numarası, karar ve kullanıcı adı sorgu parametresi olarak gider.")
+        form.addRow("Geri bildirim adresi", self.review_feedback)
         qbox = QGroupBox("Soru listesi (Excel; işareti kaldırılan soru sorulmaz)")
         qlay = QVBoxLayout(qbox)
         buttons = QHBoxLayout()
@@ -619,6 +625,7 @@ class SettingsPage(QWidget):
         self.review_critical.setPlainText("\n".join(r.critical_signals))
         k = self.review_language.findData("tr" if r.report_language == "tr" else "en")
         self.review_language.setCurrentIndex(max(0, k))
+        self.review_feedback.setText(r.feedback_url)
         self._review_questions = [dict(q) for q in r.question_list]
         self._review_file = r.question_list_file
         self._review_loaded_at = r.question_list_loaded_at
@@ -634,6 +641,7 @@ class SettingsPage(QWidget):
         r.tp_series_ohm = self.review_tp_ohm.value()
         r.critical_signals = [ln.strip() for ln in self.review_critical.toPlainText().splitlines() if ln.strip()]
         r.report_language = self.review_language.currentData() or "en"
+        r.feedback_url = self.review_feedback.text().strip()
         r.question_list = [dict(q) for q in self._review_questions]
         r.question_list_file = self._review_file
         r.question_list_loaded_at = self._review_loaded_at

@@ -831,3 +831,39 @@ def test_pin_rows_in_two_columns_are_highlighted_in_their_own_column(app, tmp_pa
     assert region[0] < mid < region[2]                       # kesit iki sütunu da gösterir
     boxes = sorted(m.bbox() for m in marks)
     assert len(boxes) == 2 and boxes[0][2] <= mid + 1 and boxes[1][0] >= mid - 1
+
+
+def test_feedback_links(pdfs, tmp_path):
+    """Geri bildirim (kullanıcı isteği, 2026-12-22): adres ayarlıysa fonksiyonu etkileyen bulgularda ve checklist'te
+    her bulgunun altında "Doğru / Yanlış alarm" bağlantıları (kimlikler sorgu parametresi); PDF'te URI bağlantısı."""
+    import ctypes
+    from urllib.parse import parse_qs, urlparse
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+    from pcb_analyzer.config import DesignReviewSettings
+    ds, sch = pdfs
+    plain = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
+    assert "verdict=" not in pr.report_html(plain, {})                    # adres yoksa bağlantı yok
+    settings = DesignReviewSettings(report_language="tr", feedback_url="http://sunucu.local/fb?k=1")
+    data = pr.build_report(review_result(), board_doc(), settings=settings, datasheet_pdf_dir=ds,
+                           schematic_pdf=sch, user_name="ad.soyad")
+    page = pr.report_html(data, {})
+    assert "Yanlış alarm" in page and "section=function" in page and "section=checklist" in page
+    url = pr.feedback_link(data.feedback_url, data.feedback_params, id="Q01", finding=1, verdict="false_alarm")
+    q = parse_qs(urlparse(url).query)
+    assert url.startswith("http://sunucu.local/fb?k=1&")
+    assert q["id"] == ["Q01"] and q["verdict"] == ["false_alarm"] and q["user"] == ["ad.soyad"]
+    out = pr.write_report(data, tmp_path / pr.PDF_NAME)
+    pdf = pdfium.PdfDocument(str(out))
+    uris = []
+    for i in range(len(pdf)):
+        p = pdf[i]
+        start, link = ctypes.c_int(0), raw.FPDF_LINK()
+        while raw.FPDFLink_Enumerate(p.raw, ctypes.byref(start), ctypes.byref(link)):
+            action = raw.FPDFLink_GetAction(link)
+            if action and raw.FPDFAction_GetType(action) == raw.PDFACTION_URI:
+                n = raw.FPDFAction_GetURIPath(pdf.raw, action, None, 0)
+                buf = ctypes.create_string_buffer(n)
+                raw.FPDFAction_GetURIPath(pdf.raw, action, buf, n)
+                uris.append(buf.value.decode())
+    assert any("verdict=true" in u for u in uris) and any("verdict=false_alarm" in u for u in uris)

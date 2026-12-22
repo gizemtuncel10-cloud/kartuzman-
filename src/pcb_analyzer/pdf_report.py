@@ -1549,6 +1549,7 @@ class ReportItem:
     short: str = ""               # içindekiler satırı (tek satır açıklama)
     impacts: dict[int, str] = field(default_factory=dict)     # bulgu sırası (0'dan) → kartın işlevine etkisi
     ref_anchor: str = ""          # checklist maddesinde: kanıtlı ayrıntının (fonksiyonu etkileyen bölüm) bağlantısı
+    ref_id: str = ""              # soru/uyumsuzluk kimliği (Q05, M012, D003); geri bildirim bağlantısında
 
 
 @dataclass
@@ -1564,6 +1565,10 @@ class ReportData:
     impacts: list[dict] = field(default_factory=list)  # kartın işlevini etkileyen bulgular (blok adıyla, bağlantıyla)
     lang: str = "tr"                                   # rapor dili (kullanıcı isteği, 2026-12-22; ``lang``)
     checklist: list[ReportItem] = field(default_factory=list)   # bütün soruların cevapları, gruplu (2026-12-22)
+    # Geri bildirim (kullanıcı isteği, 2026-12-22): her bulguda "Doğru / Yanlış alarm" bağlantısı; tıklanınca
+    # şirket içi sunucuya (ayardaki adres) kimliklerle bir istek gider. Adres boşsa bağlantı yok.
+    feedback_url: str = ""
+    feedback_params: dict = field(default_factory=dict)    # her bağlantıda: kart, netlist özeti, rapor, kullanıcı…
 
 
 class _Locator:
@@ -2432,7 +2437,7 @@ def first_text(text: str, n: int) -> str:
 
 
 def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, datasheet_pdf_dir=None,
-                 schematic_pdf=None, client=None, report=None, cancelled=None) -> ReportData:
+                 schematic_pdf=None, client=None, report=None, cancelled=None, user_name: str = "") -> ReportData:
     """Rapor verisi (görüntüler dahil); arka plan iş parçacığında çalışabilir. Dil ayardan (``report_language``);
     İngilizcede etiketler İngilizce, datasheet alıntıları çevrilmez (özgün metin)."""
     lang = settings_lang(settings)
@@ -2440,7 +2445,18 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
         data = _build_report(result, doc, board, settings, datasheet_pdf_dir, schematic_pdf, wrap(client), report,
                              cancelled)
     data.lang = lang
+    data.feedback_url = (getattr(settings, "feedback_url", "") or "").strip()
+    data.feedback_params = {"board": data.board_name, "netlist_hash": result.netlist_hash or "",
+                            "report": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "user": user_name or "",
+                            "model": result.model or "", "lang": lang}
     return data
+
+
+def feedback_link(base: str, params: dict, **extra) -> str:
+    """Geri bildirim adresi: ``base`` + sorgu parametreleri (``base`` zaten ``?`` içeriyorsa ``&`` ile)."""
+    from urllib.parse import urlencode
+    query = urlencode({k: v for k, v in {**params, **extra}.items() if v not in (None, "")})
+    return base + ("&" if "?" in base else "?") + query
 
 
 def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet_pdf_dir, schematic_pdf, client,
@@ -2464,7 +2480,8 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
     try:
         for a in qs:
             item = ReportItem("question", f"{a.qid}. {a.question}", dr.status_label(a.status), a.status,
-                              group=dr.label_title(dr.answer_label(a)), anchor=f"q_{_anchor(a.qid)}", short=a.question)
+                              group=dr.label_title(dr.answer_label(a)), anchor=f"q_{_anchor(a.qid)}", short=a.question,
+                              ref_id=a.qid)
             item.lines.append((T("Kritiklik", "Criticality"), dr.class_label(a.criticality) or "-"))
             if a.summary:
                 item.lines.append((T("Cevap ve gerekçe", "Answer and reasoning"), a.summary))
@@ -2487,7 +2504,7 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
         for i in issues:
             item = ReportItem("issue", f"{i.iid}. {i.text}", dr.severity_label(i.severity, i.severity or "-"),
                               i.severity or "", group=issue_group_title(i.kind),
-                              anchor=f"i{len(i_items)}_{_anchor(i.iid)}", short=i.text)
+                              anchor=f"i{len(i_items)}_{_anchor(i.iid)}", short=i.text, ref_id=i.iid)
             if i.affects_function:
                 item.impacts[0] = i.impact
             item.lines.append((T("Tür", "Kind"), i.kind + (T(" · blok ", " · block ") + i.block_id if i.block_id else "")
@@ -2597,7 +2614,8 @@ def checklist_items(result: dr.ReviewResult, detail_anchors: dict[str, str] | No
     for title, key, items in groups:
         for a in items:
             it = ReportItem("check", f"{a.qid}. {a.question}", dr.status_label(a.status), a.status, group=title,
-                            anchor=f"c_{_anchor(a.qid)}", short=a.question, ref_anchor=detail_anchors.get(a.qid, ""))
+                            anchor=f"c_{_anchor(a.qid)}", short=a.question, ref_anchor=detail_anchors.get(a.qid, ""),
+                            ref_id=a.qid)
             if a.criticality:
                 it.lines.append((T("Kritiklik (Excel)", "Criticality (Excel)"), dr.class_label(a.criticality)))
             if a.summary:
@@ -2751,6 +2769,20 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     back = ""
 
+    def feedback_html(it: ReportItem, finding: int | None, section: str) -> str:
+        """Bulgu altında "Doğru / Yanlış alarm" bağlantıları (adres ayarlıysa)."""
+        if not data.feedback_url or not it.ref_id:
+            return ""
+        links = []
+        for verdict, label, color in (("true", T("✓ Doğru", "✓ True"), "#27ae60"),
+                                      ("false_alarm", T("✗ Yanlış alarm", "✗ False alarm"), "#c0392b")):
+            url = feedback_link(data.feedback_url, data.feedback_params, id=it.ref_id,
+                                finding=finding if finding is not None else "", section=section, verdict=verdict)
+            links.append(f"<a href='{esc(url, quote=True)}' style='color:{color};font-weight:bold;"
+                         f"text-decoration:none'>{esc(label)}</a>")
+        return (f"<p style='margin-top:2px;margin-left:14px;font-size:7.5pt'><span style='color:#7f8c8d'>"
+                f"{esc(T('Geri bildirim:', 'Feedback:'))}</span> &nbsp;" + " &nbsp;&nbsp; ".join(links) + "</p>")
+
     def impact_line(text: str) -> str:
         return (f"<p style='margin-top:2px;margin-left:14px'>"
                 f"{badge(T('İşlevi etkiler', 'Affects function'), IMPACT, '7pt')} <span style='color:{IMPACT}'><i>"
@@ -2780,6 +2812,8 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
                            f"{T('Bulgu', 'Finding')} {k + 1}</span> &nbsp;{esc(text)}</p>")
             if k in it.impacts:
                 out.append(impact_line(it.impacts[k]))
+            if text:
+                out.append(feedback_html(it, k + 1, "function"))
             if ev is not None:
                 out.append(evidence_html(ev))
         out.append(back)
@@ -2790,6 +2824,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         out = [item_head(it, color)]
         if 0 in it.impacts:
             out.append(impact_line(it.impacts[0]))
+        out.append(feedback_html(it, None, "function"))
         for label, text in it.lines:
             out.append(label_line(label, text, 10))
         for _text, ev in it.findings:
@@ -2821,6 +2856,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
                        f"{T('Bulgu', 'Finding')} {k + 1}</span> &nbsp;{esc(text)}</p>")
             if k in it.impacts:
                 out.append(impact_line(it.impacts[k]))
+            out.append(feedback_html(it, k + 1, "checklist"))
         out.append(back)
         return "".join(out)
 

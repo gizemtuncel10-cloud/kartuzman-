@@ -536,6 +536,9 @@ class ReviewPage(QWidget):
             model_id = self.model_combo.currentData()
             model = self.config.model(model_id) if model_id is not None else None
             client = make_client(model, self.config) if model is not None else None
+        model_id = self.model_combo.currentData()
+        sel = self.config.model(model_id) if model_id is not None else None
+        user_name = getattr(sel, "user_name", "") or next((m.user_name for m in self.config.models if m.user_name), "")
         s = self.config.design_review
         result, doc, board, settings = self.result, self.review_doc, self.review_board, s
         ds_dir = s.datasheet_pdf_dir if s.datasheet_pdf_dir and Path(s.datasheet_pdf_dir).is_dir() else None
@@ -544,7 +547,8 @@ class ReviewPage(QWidget):
 
         def work(report, token):
             cancelled = lambda: token.cancelled or stop.is_set()      # noqa: E731
-            return out, pr.build_report(result, doc, board, settings, ds_dir, sch, client, report, cancelled)
+            return out, pr.build_report(result, doc, board, settings, ds_dir, sch, client, report, cancelled,
+                                        user_name=user_name)
 
         task = BackgroundTask(work)
         self._pdf_prefix = (prefix + " ") if prefix else ""

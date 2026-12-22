@@ -169,6 +169,9 @@ class DesignReviewSettings:
     # Tasarım kontrolü ve PDF raporunun dili (kullanıcı isteği, 2026-12-22: "pdf İngilizce olsun artık tamamen"):
     # "en" modelin cevapları, PDF etiketleri İngilizce ve datasheet alıntıları özgün; "tr" önceki gibi Türkçe.
     report_language: str = "en"
+    # Geri bildirim adresi (kullanıcı isteği, 2026-12-22): PDF'teki her bulgunun "Doğru / Yanlış alarm"
+    # bağlantısı bu şirket içi adrese gider (kimlikler sorgu parametresi olarak). Boşsa bağlantı eklenmez.
+    feedback_url: str = ""
 
 
 @dataclass
