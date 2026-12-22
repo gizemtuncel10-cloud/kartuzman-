@@ -51,7 +51,7 @@ def _disable(exc: Exception) -> None:
     """Depo hata verdi: bu oturumda bir daha denenmez, anahtarlar ortam değişkeni / oturum belleğinden okunur."""
     global _unavailable
     _unavailable = f"{exc.__class__.__name__}: {exc}"
-    log.warning("İşletim sistemi anahtar deposu kullanılamıyor (%s); anahtar yalnız bu oturumda tutulacak.",
+    log.warning("İşletim sistemi anahtar deposu kullanılamıyor (%s); anahtar şifreli dosyada ya da yalnız bu oturumda tutulacak.",
                 _unavailable)
 
 

@@ -20,3 +20,12 @@ def pytest_sessionfinish(session, exitstatus):
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(int(session.exitstatus))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_dpapi(monkeypatch):
+    """Testler gerçek Windows DPAPI ile kullanıcının ayar klasörüne şifreli anahtar dosyası yazmasın
+    (2026-12-22); şifreli dosya yolu kendi testinde sahte şifrelemeyle denenir."""
+    from pcb_analyzer import keystore
+    monkeypatch.setattr(keystore, "_protect", lambda data: None)
+    monkeypatch.setattr(keystore, "_unprotect", lambda data: None)
