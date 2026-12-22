@@ -57,7 +57,7 @@ class ChatPage(QWidget):
         self.review_label.setWordWrap(True)
         review_row.addWidget(self.review_label, 1)
         self.review_button = QPushButton("Tasarım kontrolü aç…")
-        self.review_button.setToolTip("tasarim_kontrolu.json")
+        self.review_button.setToolTip("design_control.json")
         self.review_button.clicked.connect(lambda _checked=False: self.open_review_file())
         review_row.addWidget(self.review_button)
         layout.addLayout(review_row)
@@ -186,7 +186,7 @@ class ChatPage(QWidget):
             self.status.setText(f"Açılamadı: {exc}")
             return False
         if not isinstance(review, dict) or "answers" not in review or "other_issues" not in review:
-            self.status.setText("Bu dosya tasarım kontrolü sonucu değil (tasarim_kontrolu.json seçin).")
+            self.status.setText("Bu dosya tasarım kontrolü sonucu değil (design_control.json seçin).")
             return False
         self.set_review(review, Path(path).name)
         return True

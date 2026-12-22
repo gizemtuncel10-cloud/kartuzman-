@@ -3,7 +3,7 @@
 Tasarım gözden geçirme listesindeki bütün sorular seçilen modelle, blok blok cevaplanır (kullanıcı kararı,
 2026-12-07: "Kod + model" yöntemi kaldırıldı). Kaynak analiz dosyasıdır (kart bilgi JSON'u; 2026-12-17'den beri netlist
 seçilmez, isteğe bağlı datasheet klasörü MPN'lerle eşleşir); kod yalnız modele gidecek veriyi hazırlar. Sonuç
-``tasarim_kontrolu.json/.md/.xlsx`` olarak analiz dosyasının klasörüne yazılır (dışa aktarmaya dahildir).
+``design_control.json/.md/.xlsx`` olarak analiz dosyasının klasörüne yazılır (dışa aktarmaya dahildir).
 PDF raporu (kullanıcı kararları, 2026-12-13, 2026-12-14): Hata/Yüksek, Hata/Orta, Tavsiye/Yüksek sorular ve türe göre gruplu bütün uyumsuzluklar; bulgu başına netlist,
 datasheet JSON'u, datasheet PDF'inden ve şematik PDF'inden vurgulu kesitler (``pdf_report.py``).
 """
@@ -145,7 +145,7 @@ class ReviewPage(QWidget):
         self.filter_combo.currentIndexChanged.connect(lambda _i: self._fill_table())
         row.addWidget(self.filter_combo)
         self.save_button = QPushButton("Kaydet…")
-        self.save_button.setToolTip("tasarim_kontrolu.json, .md ve .xlsx dosyalarını seçilen klasöre yazar.")
+        self.save_button.setToolTip("design_control.json, .md ve .xlsx dosyalarını seçilen klasöre yazar.")
         self.save_button.clicked.connect(lambda: self.save())
         row.addWidget(self.save_button)
         layout.addLayout(row)

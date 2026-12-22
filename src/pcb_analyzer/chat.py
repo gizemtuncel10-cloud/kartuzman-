@@ -133,7 +133,7 @@ class BoardKnowledge:
     # --- tasarım kontrolü (kullanıcı isteği, 2026-12-17) ---------------------------------------
 
     def attach_review(self, review: dict | None) -> str | None:
-        """Tasarım kontrolü sonucunu (``tasarim_kontrolu.json`` / ``ReviewResult.to_dict()``) bağlar.
+        """Tasarım kontrolü sonucunu (``design_control.json`` / ``ReviewResult.to_dict()``) bağlar.
         Kart farklıysa ya da doğrulanamıyorsa uyarı metni döndürür (sonuç yine kullanılır)."""
         self.review, self.review_index = None, {}
         if not review:

@@ -2215,11 +2215,11 @@ def _left_out(result: dr.ReviewResult) -> str | None:
     if not (q_out or i_out):
         return None
     text = T(f"Raporda yalnız kartın işlevini etkileyen bulgular var; {q_out} soru bulgusu ve {i_out} sorular dışı "
-             "uyumsuzluk (tavsiye, marj, belge…) yazılmadı. Hepsi tasarim_kontrolu.md / .xlsx dosyalarında ve "
+             "uyumsuzluk (tavsiye, marj, belge…) yazılmadı. Hepsi design_control.md / .xlsx dosyalarında ve "
              "ekrandadır.",
              f"The report contains only findings that affect the board's function; {q_out} question findings and "
              f"{i_out} other discrepancies (recommendations, margins, documentation…) are not included. All of them "
-             "are in tasarim_kontrolu.md / .xlsx and on screen.")
+             "are in design_control.md / .xlsx and on screen.")
     if q_unknown or i_unknown:
         text += T(f" Bunların {q_unknown + i_unknown} tanesinde model işleve etkisi için karar vermedi; onları "
                   "ekranda kontrol edin.",
@@ -3031,6 +3031,6 @@ def simple_pdf(path: Path, pages: list[list[tuple[float, float, str]]],
 
 
 def make_pdf_report(result: dr.ReviewResult, doc: dict, out_dir: Path, **kw) -> Path:
-    """Arayüzsüz kullanım ve testler: verileri hazırlar ve ``tasarim_kontrolu.pdf`` yazar."""
+    """Arayüzsüz kullanım ve testler: verileri hazırlar ve ``design_control.pdf`` yazar."""
     data = build_report(result, doc, **kw)
     return write_report(data, Path(out_dir) / PDF_NAME)

@@ -455,7 +455,7 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert "Tamamlandı" in review.status.text(), review.status.text()
     assert review.result.calls > 0 and not any(a.status == "model_bekliyor" for a in review.result.answers)
     assert review.table.rowCount() == len(review.result.answers) + len(review.result.issues)
-    for name in ("tasarim_kontrolu.json", "tasarim_kontrolu.md", "tasarim_kontrolu.xlsx", "tasarim_kontrolu.pdf"):
+    for name in ("design_control.json", "design_control.md", "design_control.xlsx", "design_control.pdf"):
         assert (tmp_path / name).exists()                     # PDF raporu kontrol bitince kendiliğinden
     assert "PDF raporu yazıldı" in review.status.text()
     assert all(a.source == "model" for a in review.result.answers) and review.result.issues
@@ -465,10 +465,10 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert all(a.status == "kismen" for a in review._shown) and review.table.rowCount() == len(review._shown)
     review.table.setCurrentCell(0, 0)
     assert review._shown[0].qid in review.detail.toPlainText()
-    assert review.save(str(tmp_path / "kontrol")) and (tmp_path / "kontrol" / "tasarim_kontrolu.xlsx").exists()
+    assert review.save(str(tmp_path / "kontrol")) and (tmp_path / "kontrol" / "design_control.xlsx").exists()
     copied = results.export(target=str(tmp_path / "paylas2"), split=False)
-    assert tmp_path / "paylas2" / "tasarim_kontrolu.md" in copied
-    assert tmp_path / "paylas2" / "tasarim_kontrolu.pdf" in copied
+    assert tmp_path / "paylas2" / "design_control.md" in copied
+    assert tmp_path / "paylas2" / "design_control.pdf" in copied
     review.model_combo.clear()                                     # model yok: başlatılamaz
     assert not review.start_button.isEnabled()
     assert not review.start() and "Model yok" in review.status.text()
@@ -933,9 +933,9 @@ def test_review_page_analysis_doc_all_questions_by_model(window, app, tmp_path):
     assert window.config.design_review.schematic_pdf == str(sch)
     assert review.pdf_button.isEnabled() and review.make_pdf(str(tmp_path / "rapor"), client=rev)
     _wait_for_tasks(app)
-    assert review.pdf_path == tmp_path / "rapor" / "tasarim_kontrolu.pdf" and review.pdf_path.exists()
+    assert review.pdf_path == tmp_path / "rapor" / "design_control.pdf" and review.pdf_path.exists()
     assert "PDF raporu yazıldı" in review.status.text(), review.status.text()
-    assert review.save(str(tmp_path / "kayit")) and (tmp_path / "kayit" / "tasarim_kontrolu.pdf").exists()
+    assert review.save(str(tmp_path / "kayit")) and (tmp_path / "kayit" / "design_control.pdf").exists()
 
 
 def test_settings_question_list_from_excel(window, app, tmp_path, monkeypatch):

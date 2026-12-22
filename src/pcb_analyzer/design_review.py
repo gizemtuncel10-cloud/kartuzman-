@@ -3899,7 +3899,7 @@ def markdown(result: ReviewResult) -> str:
     return "\n".join(lines) + "\n"
 
 
-FILE_STEM = "tasarim_kontrolu"
+FILE_STEM = "design_control"   # kullanıcı isteği, 2026-12-22 (önce tasarim_kontrolu)
 
 
 def write_outputs(result: ReviewResult, out_dir: Path) -> list[Path]:
