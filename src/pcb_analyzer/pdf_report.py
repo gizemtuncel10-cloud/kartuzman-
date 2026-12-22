@@ -2957,7 +2957,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         parts.append(group_head(f"{title} ({len(items)})", f"gi{k}", ACCENT))
         parts += [issue_html(it) for it in items]
     if data.checklist:
-        parts.append(section(f"{c_title} ({len(data.checklist)})", "sec_c"))
+        parts.append(section(f"{c_title} ({len(data.checklist)})", "sec_c", IMPACT))   # mor (2026-12-22)
         parts.append("<p style='font-size:8pt;color:#555'>" + T(
             "Sorulan bütün soruların cevapları. Uygun değil / kısmen çıkan sorular Kritik, Warning ve Tavsiye "
             "gruplarındadır: Excel'de Tavsiye olan sorular Tavsiye; Hata olanları model bu karttaki bulgulara göre "
