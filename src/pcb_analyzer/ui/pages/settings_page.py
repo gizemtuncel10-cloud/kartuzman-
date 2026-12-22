@@ -19,6 +19,7 @@ from ..widgets import PageHeader
 SSL_LABELS = {"on": "Açık", "off": "Kapalı", "custom_ca": "Özel CA dosyası"}
 KEY_SOURCE_LABELS = {
     "keyring": "Anahtar deposunda kayıtlı",
+    "file": "Kayıtlı (Windows kullanıcısına şifreli dosyada)",
     "env": "Ortam değişkeninden okunuyor",
     "session": "Yalnızca bu oturumda (bellekte)",
     "none": "Anahtar girilmedi",
@@ -258,9 +259,13 @@ class ModelForm(QWidget):
     def refresh_key_status(self) -> None:
         _, source = keystore.get_api_key(self.model_id)
         text = KEY_SOURCE_LABELS[source]
-        if keystore.keyring_unavailable():
-            text += (" — Windows anahtar deposu bu oturumda kullanılamıyor; girilen anahtar yalnız uygulama "
-                     "açıkken tutulur (kalıcı için PCB_ANALYZER_API_KEY_" + self.model_id.upper() + " ortam değişkeni)")
+        if keystore.keyring_unavailable() and source == "session":
+            text += (" — Windows anahtar deposu ve şifreli dosya bu oturumda kullanılamıyor; girilen anahtar yalnız "
+                     "uygulama açıkken tutulur (kalıcı için PCB_ANALYZER_API_KEY_" + self.model_id.upper()
+                     + " ortam değişkeni)")
+            self.key_status.setToolTip(keystore.keyring_unavailable())
+        elif keystore.keyring_unavailable():
+            text += " — Windows anahtar deposu kullanılamıyor; anahtar şifreli dosyaya kaydedilir"
             self.key_status.setToolTip(keystore.keyring_unavailable())
         self.key_status.setText(text)
         self.api_key.setPlaceholderText(

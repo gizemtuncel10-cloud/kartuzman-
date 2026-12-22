@@ -46,6 +46,7 @@ def self_test() -> int:
         "sema": len(validate_board_info({})) > 0,
         "ssl": not isinstance(ssl_verify(AppConfig().models[0]), bool),
         "keyring": _keyring() is not None,
+        "dpapi": _dpapi_check(),
         "analiz": _pipeline_check(),
         "pdf": _pdf_check(),
     }
@@ -53,6 +54,15 @@ def self_test() -> int:
     for name, ok in checks.items():
         print(f"{name}: {'tamam' if ok else 'HATA'}")
     return 0 if all(checks.values()) else 1
+
+
+def _dpapi_check() -> bool:
+    """Şifreli anahtar dosyası yolu: DPAPI ile şifreleyip çözme (Windows'ta; başka sistemde atlanır)."""
+    if not sys.platform.startswith("win"):
+        return True
+    from pcb_analyzer.keystore import _protect, _unprotect
+    enc = _protect(b"deneme-anahtar")
+    return bool(enc) and enc != b"deneme-anahtar" and _unprotect(enc) == b"deneme-anahtar"
 
 
 def _pdf_check() -> bool:

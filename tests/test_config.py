@@ -185,3 +185,23 @@ def test_k_and_kn_prefixes_are_connectors():
                              "RV"]
     _upgrade_default_patterns(old)
     assert {"K", "KN"} <= set(old.connector_prefixes) and "K" not in old.discrete_prefixes
+
+
+def test_keystore_encrypted_file_when_keyring_missing(monkeypatch, tmp_path):
+    """Anahtar deposu yoksa anahtar DPAPI ile şifreli dosyaya yazılır ve sonraki açılışta okunur (2026-12-22);
+    dosyada düz metin yoktur."""
+    monkeypatch.setenv("PCB_ANALYZER_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(keystore, "_keyring", lambda: None)
+    monkeypatch.delenv(keystore.env_var_name("model1"), raising=False)
+    monkeypatch.setattr(keystore, "_protect", lambda b: b"ENC" + b[::-1])
+    monkeypatch.setattr(keystore, "_unprotect", lambda b: b[3:][::-1] if b.startswith(b"ENC") else None)
+    assert keystore.set_api_key("model1", "gizli-anahtar") == "file"
+    keystore._session_keys.clear()                                   # uygulama yeniden açıldı
+    assert keystore.get_api_key("model1") == ("gizli-anahtar", "file")
+    assert "gizli-anahtar" not in (tmp_path / keystore.KEY_FILE_NAME).read_text()
+    keystore.delete_api_key("model1")
+    assert keystore.get_api_key("model1") == (None, "none")
+    assert not (tmp_path / keystore.KEY_FILE_NAME).exists()
+    monkeypatch.setattr(keystore, "_protect", lambda b: None)        # DPAPI yoksa oturum belleği
+    assert keystore.set_api_key("model1", "x") == "session"
+    keystore.delete_api_key("model1")
