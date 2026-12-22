@@ -849,7 +849,7 @@ def test_feedback_links(pdfs, tmp_path):
                            schematic_pdf=sch, user_name="ad.soyad")
     page = pr.report_html(data, {})
     assert "Yanlış alarm" in page and "section=function" in page and "section=checklist" in page
-    url = pr.feedback_link(data.feedback_url, data.feedback_params, id="Q01", finding=1, verdict="false_alarm")
+    url = pr.feedback_link(data.feedback_url, data.feedback_params, id="Q01", verdict="false_alarm")
     q = parse_qs(urlparse(url).query)
     assert url.startswith("http://sunucu.local/fb?k=1&")
     assert q["id"] == ["Q01"] and q["verdict"] == ["false_alarm"] and q["user"] == ["ad.soyad"]

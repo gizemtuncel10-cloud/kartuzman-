@@ -2769,33 +2769,34 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     back = ""
 
-    def feedback_html(it: ReportItem, finding: int | None, section: str) -> str:
-        """Bulgu altında "Doğru / Yanlış alarm" bağlantıları (adres ayarlıysa)."""
+    def feedback_html(it: ReportItem, section: str) -> str:
+        """Madde başlığında sonuç etiketinin altında "Doğru / Yanlış alarm" bağlantıları (adres ayarlıysa;
+        kullanıcı isteği, 2026-12-22)."""
         if not data.feedback_url or not it.ref_id:
             return ""
         links = []
         for verdict, label, color in (("true", T("✓ Doğru", "✓ True"), "#27ae60"),
                                       ("false_alarm", T("✗ Yanlış alarm", "✗ False alarm"), "#c0392b")):
-            url = feedback_link(data.feedback_url, data.feedback_params, id=it.ref_id,
-                                finding=finding if finding is not None else "", section=section, verdict=verdict)
+            url = feedback_link(data.feedback_url, data.feedback_params, id=it.ref_id, section=section,
+                                verdict=verdict)
             links.append(f"<a href='{esc(url, quote=True)}' style='color:{color};font-weight:bold;"
                          f"text-decoration:none'>{esc(label)}</a>")
-        return (f"<p style='margin-top:2px;margin-left:14px;font-size:7.5pt'><span style='color:#7f8c8d'>"
-                f"{esc(T('Geri bildirim:', 'Feedback:'))}</span> &nbsp;" + " &nbsp;&nbsp; ".join(links) + "</p>")
+        return "<br><span style='font-size:7pt'>" + " &nbsp; ".join(links) + "</span>"
 
     def impact_line(text: str) -> str:
         return (f"<p style='margin-top:2px;margin-left:14px'>"
                 f"{badge(T('İşlevi etkiler', 'Affects function'), IMPACT, '7pt')} <span style='color:{IMPACT}'><i>"
                 f"{esc(text or T('model etkiyi açıklamadı', 'the model did not explain the impact'))}</i></span></p>")
 
-    def item_head(it: ReportItem, color: str) -> str:
+    def item_head(it: ReportItem, color: str, section: str = "") -> str:
         num, _, rest = it.title.partition(". ")
         return (f"<table width='100%' cellpadding='6' cellspacing='0' style='margin-top:12px'><tr>"
                 f"<td width='4' bgcolor='{color}'></td>"
                 f"<td bgcolor='{LIGHT}'><a name='{it.anchor}'></a><span style='color:{NAVY};font-size:10.5pt;"
                 f"font-weight:bold'>{esc(num)}</span>&nbsp;&nbsp;<span style='font-size:9.5pt;font-weight:bold'>"
                 f"{esc(rest)}</span></td>"
-                f"<td bgcolor='{LIGHT}' align='right' width='120'>{badge(it.status, color)}</td></tr></table>")
+                f"<td bgcolor='{LIGHT}' align='right' width='150'>{badge(it.status, color)}"
+                f"{feedback_html(it, section) if section else ''}</td></tr></table>")
 
     def label_line(label: str, text: str, indent: int = 0) -> str:
         return (f"<p style='margin-top:4px;margin-left:{indent}px'><span style='color:#7f8c8d;font-size:7.5pt;"
@@ -2803,7 +2804,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     def item_html(it: ReportItem) -> str:
         color = _STATUS_COLOR.get(it.status_key, "#333")
-        out = [item_head(it, color)]
+        out = [item_head(it, color, "function")]
         for label, text in it.lines:
             out.append(label_line(label, text, 10))
         for k, (text, ev) in enumerate(it.findings):
@@ -2812,8 +2813,6 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
                            f"{T('Bulgu', 'Finding')} {k + 1}</span> &nbsp;{esc(text)}</p>")
             if k in it.impacts:
                 out.append(impact_line(it.impacts[k]))
-            if text:
-                out.append(feedback_html(it, k + 1, "function"))
             if ev is not None:
                 out.append(evidence_html(ev))
         out.append(back)
@@ -2821,10 +2820,9 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     def issue_html(it: ReportItem) -> str:
         color = _STATUS_COLOR.get(it.status_key, "#7f8c8d")
-        out = [item_head(it, color)]
+        out = [item_head(it, color, "function")]
         if 0 in it.impacts:
             out.append(impact_line(it.impacts[0]))
-        out.append(feedback_html(it, None, "function"))
         for label, text in it.lines:
             out.append(label_line(label, text, 10))
         for _text, ev in it.findings:
@@ -2843,7 +2841,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     def check_html(it: ReportItem) -> str:
         color = _STATUS_COLOR.get(it.status_key, "#333")
-        out = [item_head(it, color)]
+        out = [item_head(it, color, "checklist")]
         if it.ref_anchor:
             out.append(f"<p style='margin-top:2px;margin-left:10px;font-size:8pt'><a href='#{it.ref_anchor}' "
                        f"style='color:{IMPACT}'>" + T("→ Kanıtlı ayrıntı: Fonksiyonu etkileyen bulgular",
@@ -2856,7 +2854,6 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
                        f"{T('Bulgu', 'Finding')} {k + 1}</span> &nbsp;{esc(text)}</p>")
             if k in it.impacts:
                 out.append(impact_line(it.impacts[k]))
-            out.append(feedback_html(it, k + 1, "checklist"))
         out.append(back)
         return "".join(out)
 
