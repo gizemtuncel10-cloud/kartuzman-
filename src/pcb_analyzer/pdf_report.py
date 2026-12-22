@@ -2579,7 +2579,7 @@ _CLASS_COLOR = {"Hata/Yüksek": "#c0392b", "Hata/Orta": "#e67e22", "Hata/Düşü
                 "Tavsiye/Yüksek": "#2e86ab", "Tavsiye/Orta": "#5499c7", "Tavsiye/Düşük": "#85929e"}
 _CLASS_COLOR.update({dr._CLASS_WORDS_EN[fold(k.split("/")[0])] + "/" + dr._CLASS_WORDS_EN[fold(k.split("/")[1])]: v
                      for k, v in list(_CLASS_COLOR.items())})
-NAVY, ACCENT, LIGHT, LINE, IMPACT = "#1f3a5f", "#2e86ab", "#f4f6f8", "#d5dbe1", "#8e44ad"
+NAVY, ACCENT, LIGHT, LINE, IMPACT = "#1f3a5f", "#2e86ab", "#f4f6f8", "#d5dbe1", "#2c3e50"   # koyu antrasit (2026-12-22: mor yerine, daha resmi)
 FONT = "\"Segoe UI\",Arial,sans-serif"
 
 
@@ -2847,7 +2847,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         cards += [(dr.label_title(k), lab.get(k, 0), _LABEL_COLOR[k], tint)
                   for k, tint in zip(dr.LABELS, ("#fdedec", "#fef5e7", "#ebf5fb"))]
     cards.append((T("Fonksiyonu etkileyen", "Functional impact"), sm.get("impacts", len(data.impacts)),
-                  IMPACT, "#f5eef8"))
+                  IMPACT, "#eaeef2"))
     cells = "".join(f"<td bgcolor='{tint}' align='center' width='{100 // len(cards)}%'>"
                     f"<span style='color:{col};font-size:20pt;font-weight:bold'>{n}</span><br>"
                     f"<span style='color:#34495e;font-size:7.5pt;font-weight:bold'>{esc(tr_upper(label))}</span></td>"
