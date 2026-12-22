@@ -166,6 +166,9 @@ class DesignReviewSettings:
     # PDF raporu (kullanıcı kararı, 2026-12-13): datasheet PDF klasörü (dosya adları JSON'larla aynı) ve şematik PDF.
     datasheet_pdf_dir: str = ""
     schematic_pdf: str = ""
+    # Tasarım kontrolü ve PDF raporunun dili (kullanıcı isteği, 2026-12-22: "pdf İngilizce olsun artık tamamen"):
+    # "en" modelin cevapları, PDF etiketleri İngilizce ve datasheet alıntıları özgün; "tr" önceki gibi Türkçe.
+    report_language: str = "en"
 
 
 @dataclass

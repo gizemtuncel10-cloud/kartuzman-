@@ -24,6 +24,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from .text import fold
+from .lang import T
 
 OUTLINE_MAX_CHARS = 14_000      # modele giden haritanın en fazla boyu
 OUTLINE_PER_PAGE = 18           # sayfa başına en fazla madde
@@ -672,9 +673,9 @@ def _realize(idx, item: dict, view, refdes: str) -> tuple[list[Found], str]:
     try:
         page = int(item.get("page")) - 1
     except (TypeError, ValueError):
-        return [], "sayfa numarası yok"
+        return [], T("sayfa numarası yok", "no page number")
     if not 0 <= page < len(idx):
-        return [], f"sayfa {page + 1} PDF'te yok"
+        return [], T(f"sayfa {page + 1} PDF'te yok", f"page {page + 1} is not in the PDF")
     quote = " ".join(str(item.get("quote") or "").split())
     why = " ".join(str(item.get("why") or "").split())
     if kind == "table_row":
@@ -685,10 +686,11 @@ def _realize(idx, item: dict, view, refdes: str) -> tuple[list[Found], str]:
             except ValueError:
                 continue
         if not quote or not vals:
-            return [], "tablo satırında parametre adı ya da değer yok"
+            return [], T("tablo satırında parametre adı ya da değer yok", "table row without parameter name or values")
         rows = find_rows(idx, quote, vals, {page})
         if not rows:
-            return [], f"s.{page + 1}'de «{quote}» satırı {vals} değerleriyle bulunamadı"
+            return [], T(f"s.{page + 1}'de «{quote}» satırı {vals} değerleriyle bulunamadı",
+                         f"row «{quote}» with values {vals} not found on p.{page + 1}")
         imgs = row_images(idx, rows[0])
         out = [Found("table_row", imgs[0][0], imgs[0][1], rows[0].text, why, imgs[0][2])]
         out += [Found("note", p, png, text, "", wd) for p, png, wd, text in imgs[1:]]
@@ -696,21 +698,23 @@ def _realize(idx, item: dict, view, refdes: str) -> tuple[list[Found], str]:
     if kind == "pin_row":
         pairs = _pin_pairs(view, refdes, item.get("pins"))
         if not pairs:
-            return [], "pin satırında parçanın pini yok"
+            return [], T("pin satırında parçanın pini yok", "pin row without a pin of the part")
         rows = pr.pin_desc_rows(idx, pairs, {page})
         if not rows:
-            return [], f"s.{page + 1}'de pin {', '.join(n for n, _ in pairs)} satırı bulunamadı"
+            return [], T(f"s.{page + 1}'de pin {', '.join(n for n, _ in pairs)} satırı bulunamadı",
+                         f"row of pin {', '.join(n for n, _ in pairs)} not found on p.{page + 1}")
         _sc, p, region, marks, text = rows[0]
         png = idx.crop_png(p, region, marks, SCALE)
         return [Found("pin_row", p, png, text, why, idx.last_width)], ""
     if len(quote) < 3:
-        return [], "alıntı boş"
+        return [], T("alıntı boş", "empty quote")
     fn = {"sentence": sentence_crop, "figure": figure_crop, "equation": equation_crop}.get(kind)
     if fn is None:
-        return [], f"bilinmeyen tür: {kind or '(boş)'}"
+        return [], T(f"bilinmeyen tür: {kind or '(boş)'}", f"unknown kind: {kind or '(empty)'}")
     got = fn(idx, quote, page)
     if got is None:
-        return [], f"s.{page + 1}'de «{quote[:60]}» birebir bulunamadı"
+        return [], T(f"s.{page + 1}'de «{quote[:60]}» birebir bulunamadı",
+                     f"«{quote[:60]}» not found verbatim on p.{page + 1}")
     region, hl = got
     png = idx.crop_png(page, region, hl, pr.FIG_SCALE if kind == "figure" else SCALE)
     return [Found(kind, page, png, quote, why, idx.last_width)], ""
@@ -722,7 +726,7 @@ def find_evidence(idx, client, finding: str, view, refdes: str, mpn: str, outlin
     cancelled = cancelled or (lambda: False)
     res = EvidenceResult()
     if client is None:
-        res.error = "model yok"
+        res.error = T("model yok", "no model")
         return res
     outline = outline if outline is not None else pdf_outline(idx)
     rows, cut = outline_payload(outline)
@@ -751,7 +755,7 @@ def find_evidence(idx, client, finding: str, view, refdes: str, mpn: str, outlin
             pages.append(n)
     pages = pages[:MAX_PAGES]
     if not pages:
-        res.none_reason = " ".join(str(obj.get("none_reason") or "").split()) or "model bakılacak sayfa seçmedi"
+        res.none_reason = " ".join(str(obj.get("none_reason") or "").split()) or T("model bakılacak sayfa seçmedi", "the model chose no page")
         return res
     if cancelled():
         return res
@@ -769,7 +773,7 @@ def find_evidence(idx, client, finding: str, view, refdes: str, mpn: str, outlin
         obj = obj if isinstance(obj, dict) else {}
         items = [it for it in (obj.get("items") or []) if isinstance(it, dict)][:MAX_ITEMS]
         if not items:
-            res.none_reason = " ".join(str(obj.get("none_reason") or "").split()) or "model kanıt seçmedi"
+            res.none_reason = " ".join(str(obj.get("none_reason") or "").split()) or T("model kanıt seçmedi", "the model chose no evidence")
             return res
         failed = []
         for it in items:
@@ -782,7 +786,7 @@ def find_evidence(idx, client, finding: str, view, refdes: str, mpn: str, outlin
                 failed.append((it, err))
         if not failed or attempt == 1 or cancelled():
             for it, err in failed:
-                res.notes.append(f"{refdes}: {err}; kesit eklenmedi.")
+                res.notes.append(f"{refdes}: {err}" + T("; kesit eklenmedi.", "; no excerpt added."))
             return res
         extra = [{"role": "assistant", "content": raw},
                  {"role": "user", "content": "These items could not be found in the PDF exactly as given: "

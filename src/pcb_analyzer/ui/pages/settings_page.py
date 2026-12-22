@@ -440,6 +440,15 @@ class SettingsPage(QWidget):
         form.addRow("En yüksek ortam sıcaklığı", self.review_ambient)
         form.addRow("Test noktası seri direnci", self.review_tp_ohm)
         form.addRow("Kritik sinyal desenleri", self.review_critical)
+        # Rapor dili (kullanıcı isteği, 2026-12-22): İngilizcede model cevapları ve PDF İngilizce, datasheet
+        # alıntıları özgün metniyle; Türkçede önceki gibi (alıntılar Türkçeye çevrilir).
+        self.review_language = QComboBox()
+        self.review_language.addItem("English", "en")
+        self.review_language.addItem("Türkçe", "tr")
+        self.review_language.setToolTip("Tasarım kontrolü cevaplarının ve PDF raporunun dili. English: datasheet "
+                                        "alıntıları özgün metniyle yazılır (çeviri yok). Türkçe: alıntılar modelle "
+                                        "Türkçeye çevrilir. Excel soruları olduğu gibi kalır.")
+        form.addRow("Rapor dili", self.review_language)
         qbox = QGroupBox("Soru listesi (Excel; işareti kaldırılan soru sorulmaz)")
         qlay = QVBoxLayout(qbox)
         buttons = QHBoxLayout()
@@ -603,6 +612,8 @@ class SettingsPage(QWidget):
         self.review_ambient.setValue(r.max_ambient_c)
         self.review_tp_ohm.setValue(r.tp_series_ohm)
         self.review_critical.setPlainText("\n".join(r.critical_signals))
+        k = self.review_language.findData("tr" if r.report_language == "tr" else "en")
+        self.review_language.setCurrentIndex(max(0, k))
         self._review_questions = [dict(q) for q in r.question_list]
         self._review_file = r.question_list_file
         self._review_loaded_at = r.question_list_loaded_at
@@ -617,6 +628,7 @@ class SettingsPage(QWidget):
         r.max_ambient_c = self.review_ambient.value()
         r.tp_series_ohm = self.review_tp_ohm.value()
         r.critical_signals = [ln.strip() for ln in self.review_critical.toPlainText().splitlines() if ln.strip()]
+        r.report_language = self.review_language.currentData() or "en"
         r.question_list = [dict(q) for q in self._review_questions]
         r.question_list_file = self._review_file
         r.question_list_loaded_at = self._review_loaded_at

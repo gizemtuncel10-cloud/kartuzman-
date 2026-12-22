@@ -39,7 +39,7 @@ RAILS = {"GND": ("ground", 0.0), "+3V3": ("positive_supply", 3.3), "+5V": ("posi
 
 
 def answers_of(doc, settings=None, only=None):
-    settings = settings or DesignReviewSettings()
+    settings = settings or DesignReviewSettings(report_language="tr")
     out = dr.run_code_checks(doc, settings)
     return {a.qid: a for a in out if only is None or a.qid in only}
 
@@ -145,7 +145,7 @@ def analysed(tmp_path_factory):
 
 def test_code_checks_on_synthetic_board(analysed):
     doc, board, _ = analysed
-    res = dr.run_review(doc, DesignReviewSettings(), board)
+    res = dr.run_review(doc, DesignReviewSettings(report_language="tr"), board)
     a = {x.qid: x for x in res.answers}
     assert len(a) == len(dr.QUESTIONS) and not any("Kod kontrolü yapılamadı" in x.summary for x in res.answers)
     assert not res.notes                                       # aynı kartın netlist'i yüklü
@@ -179,9 +179,9 @@ class Reviewer:
 def test_model_checks_blockwise_budget_split_and_validation(analysed):
     doc, board, _ = analysed
     big = Reviewer()
-    res = dr.run_review(doc, DesignReviewSettings(), board, client=big, budget_tokens=60_000)
+    res = dr.run_review(doc, DesignReviewSettings(report_language="tr"), board, client=big, budget_tokens=60_000)
     small = Reviewer()
-    res2 = dr.run_review(doc, DesignReviewSettings(), board, client=small, budget_tokens=1_200)
+    res2 = dr.run_review(doc, DesignReviewSettings(report_language="tr"), board, client=small, budget_tokens=1_200)
     assert len(small.calls) > len(big.calls)
     scopes = {t["scope"].get("block_id", "KART") for t, _n in big.calls}
     assert "KART" in scopes and any(s.startswith("B") for s in scopes)
@@ -193,10 +193,10 @@ def test_model_checks_blockwise_budget_split_and_validation(analysed):
     assert not any(a.status == dr.PENDING for a in res.answers)
     # Eksik cevap ve geçersiz durum düzeltme turunda istenir.
     fixer = Reviewer(drop="Q20")
-    dr.run_review(doc, DesignReviewSettings(), board, client=fixer, budget_tokens=60_000)
+    dr.run_review(doc, DesignReviewSettings(report_language="tr"), board, client=fixer, budget_tokens=60_000)
     assert any(n == 4 for _t, n in fixer.calls)
     bad = Reviewer(bad_status=True)
-    out = dr.run_review(doc, DesignReviewSettings(), board, client=bad, budget_tokens=60_000)
+    out = dr.run_review(doc, DesignReviewSettings(report_language="tr"), board, client=bad, budget_tokens=60_000)
     assert not any(a.status == dr.PENDING for a in out.answers) and any(n == 4 for _t, n in bad.calls)
 
 
@@ -207,16 +207,16 @@ def test_model_failure_and_cancel_leave_no_pending(analysed):
         def chat(self, *_a, **_k):
             raise RuntimeError("bağlantı yok")
 
-    res = dr.run_review(doc, DesignReviewSettings(), board, client=Broken())
+    res = dr.run_review(doc, DesignReviewSettings(report_language="tr"), board, client=Broken())
     assert res.notes and "bağlantı yok" in " ".join(res.notes)
     assert all(a.status != dr.PENDING for a in res.answers)
-    res = dr.run_review(doc, DesignReviewSettings(), board, client=Reviewer(), cancelled=lambda: True)
+    res = dr.run_review(doc, DesignReviewSettings(report_language="tr"), board, client=Reviewer(), cancelled=lambda: True)
     assert res.calls == 0 and any("durdurdu" in n for n in res.notes)
 
 
 def test_write_outputs(analysed, tmp_path):
     doc, board, _ = analysed
-    res = dr.run_review(doc, DesignReviewSettings(), board, client=Reviewer(), source="merged_best.json", model_name="m1")
+    res = dr.run_review(doc, DesignReviewSettings(report_language="tr"), board, client=Reviewer(), source="merged_best.json", model_name="m1")
     paths = dr.write_outputs(res, tmp_path / "k")
     data = json.loads(paths[0].read_text(encoding="utf-8"))
     assert data["model"] == "m1" and len(data["answers"]) == len(dr.QUESTIONS)
@@ -231,14 +231,14 @@ def test_write_outputs(analysed, tmp_path):
 def test_tr_prefix_and_rs232_defaults():
     """Kullanıcı, 2026-12-07: TR transistör; kritik sinyallere RS-232 ve UART TX/RX. Eski kayıtlı varsayılan yükseltilir."""
     from pcb_analyzer.config import Patterns, _LEGACY_CRITICAL_SIGNALS, _LEGACY_REVIEW_PREFIXES
-    assert "TR" in Patterns().discrete_prefixes and "TR" in DesignReviewSettings().refdes_prefixes
+    assert "TR" in Patterns().discrete_prefixes and "TR" in DesignReviewSettings(report_language="tr").refdes_prefixes
     cfg = AppConfig.from_dict({"design_review": {"refdes_prefixes": list(_LEGACY_REVIEW_PREFIXES),
                                                  "critical_signals": list(_LEGACY_CRITICAL_SIGNALS)}})
     assert cfg.design_review == DesignReviewSettings()
     kept = AppConfig.from_dict({"design_review": {"refdes_prefixes": ["R", "C"]}})
     assert kept.design_review.refdes_prefixes == ["R", "C"]
     v = dr.BoardView.__new__(dr.BoardView)
-    v.settings = DesignReviewSettings()
+    v.settings = DesignReviewSettings(report_language="tr")
     assert all(v.is_critical(n) for n in ("RS232_TX", "/UART1_RXD", "RS-485_A", "TXD0"))
     assert not v.is_critical("CONTEXT")
 
@@ -260,12 +260,12 @@ def test_board_datasheets_fill_missing_and_need_same_netlist(analysed):
     assert oc["datasheet_status"] == "found" and oc["datasheet_source"] == "review_datasheet_dir"
     assert [p["datasheet_name"] for p in oc["pins"]] == [p["datasheet_name"] for p in ic["pins"]]
     assert sc["datasheet_status"] == "missing"
-    res = dr.code_result(stripped, DesignReviewSettings(), board)
+    res = dr.code_result(stripped, DesignReviewSettings(report_language="tr"), board)
     assert any(ic["refdes"] in n and "datasheet klasöründen" in n for n in res.notes)
     other = copy.deepcopy(stripped)
     other["meta"]["netlist_hash"] = "sha256:baska"
     assert dr.with_board_datasheets(other, board) == (other, [])
-    assert any("netlist'i yüklü değil" in n for n in dr.code_result(other, DesignReviewSettings(), board).notes)
+    assert any("netlist'i yüklü değil" in n for n in dr.code_result(other, DesignReviewSettings(report_language="tr"), board).notes)
 
 
 class AllReviewer:
@@ -276,7 +276,7 @@ class AllReviewer:
 
     def chat(self, messages, json_mode=True, max_tokens=None):
         task = json.loads(messages[1]["content"])
-        if messages[0]["content"] == dr.SYSTEM_IMPACT:   # uyumsuzlukların işlev etkisi
+        if "impacts" in (task.get("response_template") or {}):   # uyumsuzlukların işlev etkisi
             self.impact_calls = getattr(self, "impact_calls", []) + [task]
             return FakeResult(json.dumps({"impacts": [
                 {"id": x["id"], "affects_function": x["severity"] == "high",
@@ -324,7 +324,7 @@ def test_all_questions_by_model_from_netlist_only(analysed):
     assert doc["meta"]["netlist_hash"] == board.netlist.sha256 and doc["blocks"]
     assert any("varsayılan işaretli" in n for n in notes)
     rev = AllReviewer()
-    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000,
+    res = dr.run_all_model_review(doc, DesignReviewSettings(report_language="tr"), board, client=rev, budget_tokens=60_000,
                                   max_output_tokens=4096, notes=notes)
     a = {x.qid: x for x in res.answers}
     assert len(a) == len(dr.QUESTIONS) and all(x.source == "model" and x.method == "model" for x in res.answers)
@@ -352,13 +352,13 @@ def test_all_questions_by_model_from_netlist_only(analysed):
     assert a["Q33"].status == dr.BAD and a["Q33"].findings
     # Küçük bütçe: blok parça gruplarına bölünür, sonuçlar aynı.
     small = AllReviewer()
-    res2 = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=small, budget_tokens=2_500,
+    res2 = dr.run_all_model_review(doc, DesignReviewSettings(report_language="tr"), board, client=small, budget_tokens=2_500,
                                    max_output_tokens=4096)
     assert len(small.calls) > len(rev.calls)
     assert any("part" in t["scope"] for _s, t in small.calls)
     assert {x.qid: x.status for x in res2.answers} == {x.qid: x.status for x in res.answers}
     # Durdurma: çağrı yok, bekleyen soru kalmaz.
-    stopped = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=AllReviewer(), cancelled=lambda: True)
+    stopped = dr.run_all_model_review(doc, DesignReviewSettings(report_language="tr"), board, client=AllReviewer(), cancelled=lambda: True)
     assert stopped.calls == 0 and all(x.status == dr.UNKNOWN for x in stopped.answers)
 
 
@@ -370,14 +370,14 @@ def test_datasheet_pins_missing_from_netlist_go_to_model(analysed):
     cut = copy.deepcopy(doc)
     cc = next(c for c in cut["components"] if c["refdes"] == ic["refdes"])
     gone = cc["pins"].pop(0)["pin"]
-    view = dr.BoardView(cut, board, DesignReviewSettings())
+    view = dr.BoardView(cut, board, DesignReviewSettings(report_language="tr"))
     ds = dr._datasheet_entry(view, ic["refdes"], board)
     assert gone in [p["pin"] for p in ds["pins_not_in_netlist"]]
 
 
 def test_hybrid_lists_analysis_discrepancies_as_other_issues(analysed):
     doc, board, _ = analysed
-    res = dr.run_review(doc, DesignReviewSettings(), board)
+    res = dr.run_review(doc, DesignReviewSettings(report_language="tr"), board)
     assert len(res.issues) == len(doc["discrepancies"]) and all(i.source == "analiz" for i in res.issues)
     i = res.issues[0]
     assert i.iid == doc["discrepancies"][0]["id"] and i.netlist_evidence and i.refs
@@ -387,14 +387,14 @@ def test_hybrid_lists_analysis_discrepancies_as_other_issues(analysed):
 def test_all_model_review_lists_analysis_discrepancies(analysed):
     """Kullanıcı isteği (2026-12-07): analiz dosyasındaki uyumsuzluklar da sorular dışı listesinde."""
     doc, board, _ = analysed
-    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=AllReviewer(), budget_tokens=60_000)
+    res = dr.run_all_model_review(doc, DesignReviewSettings(report_language="tr"), board, client=AllReviewer(), budget_tokens=60_000)
     analiz = [i for i in res.issues if i.source == "analiz"]
     model = [i for i in res.issues if i.source == "model"]
     assert len(analiz) == len(doc["discrepancies"]) and model
     assert [i.iid for i in analiz] == [d["id"] for d in doc["discrepancies"]]
     assert res.issues[:len(analiz)] == analiz and "Karar:" in analiz[0].reasoning
     built, _ = dr.board_document(board, AppConfig())
-    res2 = dr.run_all_model_review(built, DesignReviewSettings(), board, client=AllReviewer(), budget_tokens=60_000)
+    res2 = dr.run_all_model_review(built, DesignReviewSettings(report_language="tr"), board, client=AllReviewer(), budget_tokens=60_000)
     assert all(i.source == "model" for i in res2.issues)      # netlist'ten kurulan belgede analiz yok
 
 
@@ -433,7 +433,7 @@ def test_thinking_model_out_of_tokens_splits_questions(analysed):
             return super().chat(messages, json_mode, max_tokens)
 
     rev = Thinker()
-    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000,
+    res = dr.run_all_model_review(doc, DesignReviewSettings(report_language="tr"), board, client=rev, budget_tokens=60_000,
                                   max_output_tokens=32_256)
     sizes = [len(t["questions"]) for _s, t in rev.calls]
     assert max(sizes) <= dr.MAX_QUESTIONS_PER_CALL
@@ -455,7 +455,7 @@ def test_passive_value_from_description_and_card_scope_note(analysed):
     c = next(c for c in cut["components"] if c.get("type") == "Capacitor" and len(c["pins"]) == 2)
     r["value"], r["description"] = None, "RES,10K,1%,0.1W,0603"
     c["value"], c["description"] = None, "CAP,330PF,50V,C0G,0603"
-    view = dr.BoardView(cut, None, DesignReviewSettings())
+    view = dr.BoardView(cut, None, DesignReviewSettings(report_language="tr"))
     e = dr._component_entry(view, r["refdes"])
     assert e["value"] == "10kΩ" and e["value_source"] == "description"
     assert dr._component_entry(view, c["refdes"])["value"] == "330 pF"
@@ -494,7 +494,7 @@ def test_dnp_parts_shown_to_model_but_marked(analysed):
     dnp = {c["refdes"] for c in doc["components"] if c.get("populated") is False}
     assert dnp
     rev = AllReviewer()
-    dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    dr.run_all_model_review(doc, DesignReviewSettings(report_language="tr"), board, client=rev, budget_tokens=60_000)
     system = rev.calls[0][0]
     assert "DNP" in system and "parallel capacitance" in system
     blocks = [t["scope"] for _s, t in rev.calls if t["scope"]["scope"] == "blok"]
@@ -519,7 +519,7 @@ def test_pin_paths_cross_blocks_and_dnp_parts():
         comp("U9", "ic", {1: "OSC_B", 2: "+3V3", 3: "GND"}, "B06"),
     ]
     doc = doc_of(parts, RAILS)
-    view = dr.BoardView(doc, None, DesignReviewSettings())
+    view = dr.BoardView(doc, None, DesignReviewSettings(report_language="tr"))
     paths = dr.board_paths(view, "U1", "CLK_IN")
     text = " | ".join(paths)
     assert "R1" in text and "[DNP, dizili değil]" in text and "Y1.1" in text and "[B05]" in text
@@ -543,7 +543,7 @@ def test_pin_paths_continue_past_resistor_to_bare_net():
         comp("C3", "passive", {1: "/N$9", 2: "GND"}, "B01", typ="Capacitor", value="100nF"),
         comp("R4", "passive", {1: "RST", 2: "/N$8"}, "B01", typ="Resistor", value="1k"),
     ]
-    view = dr.BoardView(doc_of(parts, RAILS), None, DesignReviewSettings())
+    view = dr.BoardView(doc_of(parts, RAILS), None, DesignReviewSettings(report_language="tr"))
     paths = dr.board_paths(view, "U1", "RST")
     assert any("R1" in p and "/N$77075" in p and "R2" in p and "U5.1" in p for p in paths), paths
     assert any("/N$9 (net'te: C3.1" in p for p in paths), paths
@@ -551,7 +551,7 @@ def test_pin_paths_continue_past_resistor_to_bare_net():
     chain = [comp("U1", "ic", {1: "A0", 2: "+3V3", 3: "GND"}, "B01")]
     chain += [comp(f"R{i}", "passive", {1: f"A{i - 1}", 2: f"A{i}"}, "B01", typ="Resistor", value="1k")
               for i in range(1, 7)]
-    long = dr.board_paths(dr.BoardView(doc_of(chain, RAILS), None, DesignReviewSettings()), "U1", "A0")
+    long = dr.board_paths(dr.BoardView(doc_of(chain, RAILS), None, DesignReviewSettings(report_language="tr")), "U1", "A0")
     assert len(long) == 1 and "kesildi" in long[0] and "R4 (1k)" in long[0] and "R5 (1k)" not in long[0]
 
 
@@ -598,7 +598,7 @@ def test_board_stage_reasks_uncertain_questions_with_whole_board(analysed):
     refs = _ds_refs(doc)
     rev = StageReviewer()
     rev.ref = refs[0]
-    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    res = dr.run_all_model_review(doc, DesignReviewSettings(report_language="tr"), board, client=rev, budget_tokens=60_000)
     asked = {q["id"] for _s, t in rev.board_calls for q in t["questions"]}
     assert asked == {"Q01", "Q02"}                       # uygun ve kesin olanlar yeniden sorulmaz
     task = rev.board_calls[0][1]
@@ -623,7 +623,7 @@ def test_board_stage_reasks_uncertain_questions_with_whole_board(analysed):
     # Kapatılabilir (kütüphane): 2. aşama yok.
     off = StageReviewer()
     off.ref = refs[0]
-    res2 = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=off, budget_tokens=60_000,
+    res2 = dr.run_all_model_review(doc, DesignReviewSettings(report_language="tr"), board, client=off, budget_tokens=60_000,
                                    whole_board=False)
     assert not off.board_calls and {x.qid: x for x in res2.answers}["Q02"].status == dr.PARTIAL
 
@@ -636,7 +636,7 @@ def test_board_stage_model_requests_datasheet(analysed):
     need = next(r for r in refs if mpn[r] != mpn[refs[0]])
     rev = StageReviewer(need=need)
     rev.ref = refs[0]
-    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    res = dr.run_all_model_review(doc, DesignReviewSettings(report_language="tr"), board, client=rev, budget_tokens=60_000)
     first = {r for d in rev.board_calls[0][1]["datasheets"] for r in d["refdes"]}
     later = {r for _s, t in rev.board_calls[1:] for d in t["datasheets"] for r in d["refdes"]}
     assert need not in first and need in later and any("datasheet istedi, eklenip" in n for n in res.notes)
@@ -647,8 +647,8 @@ def test_board_stage_model_requests_datasheet(analysed):
 def test_board_stage_splits_datasheets_and_skips_when_board_too_big(analysed, monkeypatch):
     doc, board, _ = analysed
     refs = _ds_refs(doc)
-    view = dr.BoardView(doc, board, DesignReviewSettings())
-    st = dr._BoardStage(view, DesignReviewSettings(), board, 60_000, 3.0, 8192, {}, [])
+    view = dr.BoardView(doc, board, DesignReviewSettings(report_language="tr"))
+    st = dr._BoardStage(view, DesignReviewSettings(report_language="tr"), board, 60_000, 3.0, 8192, {}, [])
     keys = {st.ds_key[r] for r in refs}
     sizes = sorted(st.est(st.ds(k)) for k in keys)
     assert len(sizes) >= 2
@@ -670,7 +670,7 @@ def test_board_stage_splits_datasheets_and_skips_when_board_too_big(analysed, mo
     monkeypatch.setattr(dr, "BOARD_NETLIST_SHARE", 0.001)
     rev = StageReviewer()
     rev.ref = refs[0]
-    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    res = dr.run_all_model_review(doc, DesignReviewSettings(report_language="tr"), board, client=rev, budget_tokens=60_000)
     assert not rev.board_calls and any("2. aşama) yapılmadı" in n for n in res.notes)
 
 
@@ -696,7 +696,7 @@ def test_board_stage_downgrades_ok_based_on_unsent_datasheet(analysed, monkeypat
             return FakeResult(json.dumps(body, ensure_ascii=False))
         return res
     rev.chat = chat
-    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    res = dr.run_all_model_review(doc, DesignReviewSettings(report_language="tr"), board, client=rev, budget_tokens=60_000)
     q = {x.qid: x for x in res.answers}["Q02"]
     assert q.status == dr.PARTIAL and "Gönderilemeyen datasheet" in q.summary
 
@@ -705,7 +705,7 @@ def test_issues_only_review_asks_no_questions(analysed, tmp_path):
     """Kullanıcı isteği (2026-12-16): yüklenen sorular olmadan yalnız sorular dışı uyumsuzluklar."""
     doc, board, _ = analysed
     rev = AllReviewer()
-    res = dr.run_issues_review(doc, DesignReviewSettings(), board, client=rev, budget_tokens=60_000)
+    res = dr.run_issues_review(doc, DesignReviewSettings(report_language="tr"), board, client=rev, budget_tokens=60_000)
     assert res.answers == [] and rev.calls and not rev.board_calls
     assert all(task["questions"] == [] and task["report_other_issues"] for _, task in rev.calls)
     assert all(task["scope"]["scope"] == "blok" for _, task in rev.calls)     # KART kapsamı yok
@@ -772,7 +772,7 @@ def test_datasheet_folder_without_netlist(analysed):
         c["datasheet_status"] = "missing"
     out, notes = dr.with_board_datasheets(stripped, folder)
     assert notes and any(c.get("datasheet_source") == "review_datasheet_dir" for c in out["components"])
-    res = dr.run_all_model_review(out, DesignReviewSettings(), folder, client=AllReviewer(), budget_tokens=60_000,
+    res = dr.run_all_model_review(out, DesignReviewSettings(report_language="tr"), folder, client=AllReviewer(), budget_tokens=60_000,
                                   max_output_tokens=4096)
     assert res.answers and not any("netlist'i yüklü değil" in n for n in res.notes)
 
@@ -802,3 +802,37 @@ def test_connector_fed_bias_findings_are_warnings_not_errors():
     assert got["Q02"]["status"] == dr.BAD                     # uyarı dışında gerçek bulgu var
     assert got["Q03"]["status"] == dr.PARTIAL and got["Q03"]["findings"][0]["text"].count("UYARI") == 1
     assert "WARNING, not an error" in dr.CONNECTOR_BIAS_RULE and "UYARI:" in dr.CONNECTOR_BIAS_RULE
+
+
+def test_english_review_localizes_prompts_and_code_texts(analysed):
+    """Kullanıcı isteği (2026-12-22): "kontrol baştan İngilizce". İstemler İngilizce cevap ister (Türkçe örnek ve
+    şablonlar çevrilir), kodun yazdığı metinler İngilizce; Excel soruları değişmez."""
+    from pcb_analyzer.lang import T, localize_prompt, use_lang
+
+    doc, board, _ = analysed
+    seen = []
+
+    class Rev(AllReviewer):
+        def chat(self, messages, json_mode=True, max_tokens=None):
+            seen.append(messages)
+            for const in (dr.SYSTEM_REVIEW_ALL, dr.SYSTEM_REVIEW_ISSUES, dr.SYSTEM_REVIEW_BOARD, dr.SYSTEM_IMPACT):
+                if messages[0]["content"] == localize_prompt(const, "en"):
+                    messages = [dict(messages[0], content=const)] + messages[1:]
+            return super().chat(messages, json_mode, max_tokens)
+
+    res = dr.run_all_model_review(doc, DesignReviewSettings(), board, client=Rev(), budget_tokens=60_000,
+                                  max_output_tokens=4096)
+    assert seen and all("in Turkish" not in m[0]["content"] and "in English" in m[0]["content"] for m in seen)
+    assert all("Türkçe" not in m[1]["content"] for m in seen)            # cevap şablonları da İngilizce
+    assert "WARNING:" in localize_prompt(dr.SYSTEM_REVIEW_ALL, "en") and "UYARI:" not in localize_prompt(
+        dr.SYSTEM_REVIEW_ALL, "en")
+    a = {x.qid: x for x in res.answers}
+    assert a["Q05"].summary.startswith("Model evaluated") and a["Q01"].question == dr.QUESTIONS[0].text
+    assert any(i.reasoning.startswith("Decision: ") for i in res.issues if i.source == "analiz")
+    with use_lang("en"):
+        got, _ = dr._parse_answers({"answers": [{"id": "Q1", "status": "not_ok", "findings": [
+            {"text": "J5.3 floating", "refs": ["U1"], "warning": True}]}]}, {"Q1"}, {"U1"})
+        assert got["Q1"]["findings"][0]["text"].startswith("WARNING: ") and got["Q1"]["status"] == dr.PARTIAL
+        assert "[code:" in got["Q1"]["reasoning"] and T("a", "b") == "b"
+    assert dr._is_warning({}, "WARNING: x") and dr._is_warning({}, "UYARI: x")
+    assert localize_prompt("All text values in Turkish", "tr") == "All text values in Turkish"

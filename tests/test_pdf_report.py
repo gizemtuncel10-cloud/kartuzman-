@@ -146,7 +146,12 @@ class Evid:
 
     def chat(self, messages, json_mode=True, max_tokens=None, **_kw):
         from pcb_analyzer import datasheet_evidence as de
+        from pcb_analyzer.lang import localize_prompt
         system = messages[0]["content"]
+        for const in (de.SYSTEM_PAGES, de.SYSTEM_PICK, pr.SYSTEM_RELEVANCE, pr.SYSTEM_TRANSLATE):
+            if system == localize_prompt(const, "en"):      # İngilizce rapor: istem çevrilmiş gelir
+                self.english = True
+                system = const
         task = json.loads(messages[1]["content"])
         if system == de.SYSTEM_PAGES:
             self.pages.append(task)
@@ -477,6 +482,35 @@ def test_datasheet_quotes_translated_to_turkish(pdfs):
     assert "“The output is open drain" not in page                         # kesit alıntısının İngilizcesi yazılmaz
     data2 = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, client=Evid({"R7": [OPEN_DRAIN]}))
     assert "“The output is open drain" in pr.report_html(data2, {})       # çeviri alınamadı: İngilizcesi kalır
+
+
+def test_english_report_keeps_original_quotes_and_english_labels(pdfs, tmp_path):
+    """Kullanıcı isteği (2026-12-22): "pdf İngilizce olsun artık tamamen"; dil ayarla seçilir, İngilizcede datasheet
+    alıntıları çevrilmez (özgün metin), etiketler ve model istemleri İngilizce."""
+    from pcb_analyzer.config import DesignReviewSettings
+    ds, sch = pdfs
+    cl = Evid({"R7": [OPEN_DRAIN], "mutlak": [ABS_ROW]}, translate=True)
+    data = pr.build_report(review_result(), board_doc(), settings=DesignReviewSettings(report_language="en"),
+                           datasheet_pdf_dir=ds, schematic_pdf=sch, client=cl)
+    assert data.lang == "en" and getattr(cl, "english", False)
+    sn = data.questions[0].findings[0][1].datasheets[0].snippets[0]
+    assert not sn.quote_tr                                               # çeviri çağrısı yapılmadı
+    assert data.questions[0].status == "Not compliant" and data.questions[0].lines[0][0] == "Criticality"
+    images: dict = {}
+    page = pr.report_html(data, images)
+    for text in ("DESIGN REVIEW REPORT", "Function-affecting questions (1)", "Contents", "“The output is open drain",
+                 "page 2", "selected by the model, verified in the PDF", "Why:", "NETLIST", "SCHEMATIC",
+                 "Datasheet table row", "Finding 1", "Error/High"):
+        assert text in page, text
+    for text in ("İçindekiler", "sayfa 2", "Bulgu 1", "NETLİST", "Neden:", "Hata/Yüksek"):
+        assert text not in page, text
+    assert any("model calls were made for datasheet evidence" in n for n in data.notes)
+    out = pr.write_report(data, tmp_path / pr.PDF_NAME)
+    assert out.is_file()
+    tr = pr.build_report(review_result(), board_doc(), settings=DesignReviewSettings(report_language="tr"),
+                         datasheet_pdf_dir=ds, client=Evid({"R7": [OPEN_DRAIN]}, translate=True))
+    assert tr.lang == "tr" and tr.questions[0].findings[0][1].datasheets[0].snippets[0].quote_tr.startswith("TR: ")
+    assert "İçindekiler" in pr.report_html(tr, {})
 
 
 def test_model_drops_irrelevant_json_fields_not_selected_snippets(pdfs):

@@ -30,6 +30,7 @@ from pathlib import Path
 from . import design_review as dr
 from .datasheets.matching import base_mpn, normalize_mpn
 from .payload import _keep as _keep_value
+from .lang import T, is_en, settings_lang, use_lang, wrap
 from .text import fold, natural_key
 
 PDF_NAME = dr.FILE_STEM + ".pdf"
@@ -1560,6 +1561,7 @@ class ReportData:
     board_name: str = ""
     summary: dict = field(default_factory=dict)       # bütün sonucun sayımları (özet kutuları)
     impacts: list[dict] = field(default_factory=list)  # kartın işlevini etkileyen bulgular (blok adıyla, bağlantıyla)
+    lang: str = "tr"                                   # rapor dili (kullanıcı isteği, 2026-12-22; ``lang``)
 
 
 class _Locator:
@@ -1587,7 +1589,7 @@ class _Locator:
             try:
                 self._pdfs[path] = PdfIndex(path)
             except Exception as exc:  # noqa: BLE001
-                self.notes.append(f"{path.name} açılamadı: {exc}")
+                self.notes.append(T(f"{path.name} açılamadı: {exc}", f"{path.name} could not be opened: {exc}"))
                 self._pdfs[path] = None
         return self._pdfs[path]
 
@@ -1624,7 +1626,7 @@ class _Locator:
                              if x)
             head = f"{r}" + (f" ({what})" if what else "") + (f" [{c.get('block_id')}]" if c.get("block_id") else "")
             if r not in v.pop:
-                head += " [DNP, dizili değil]"
+                head += T(" [DNP, dizili değil]", " [DNP, not populated]")
             pins = v.pins_of(r)
             if named.get(r):
                 show = set(named[r]) | {p for (x, p) in seen if x == r}
@@ -1676,19 +1678,21 @@ class _Locator:
         if self.client is None:
             # Model yoksa datasheet PDF'inden kesit eklenmez (kullanıcı kararı, 2026-12-18): kesiti bulguyu okuyan
             # model seçer, kod yalnız doğrular.
-            out.note = "Model seçilmedi: datasheet PDF'inden kesit eklenmedi."
+            out.note = T("Model seçilmedi: datasheet PDF'inden kesit eklenmedi.",
+                         "No model selected: no excerpts from the datasheet PDF were added.")
             return out
         path = self.ds_folder.for_part(ds.file_stem if ds is not None else None, mpn)
         if self.ds_folder.folder is None:
-            out.note = "Datasheet PDF klasörü seçilmedi."
+            out.note = T("Datasheet PDF klasörü seçilmedi.", "No datasheet PDF folder selected.")
             return out
         if path is None:
             stem = ds.file_stem if ds is not None else mpn
-            out.note = f"Datasheet PDF'i bulunamadı ({stem}.pdf klasörde yok)."
+            out.note = T(f"Datasheet PDF'i bulunamadı ({stem}.pdf klasörde yok).",
+                         f"Datasheet PDF not found ({stem}.pdf is not in the folder).")
             return out
         idx = self._open(path)
         if idx is None:
-            out.note = f"{path.name} açılamadı."
+            out.note = T(f"{path.name} açılamadı.", f"{path.name} could not be opened.")
             return out
         if self.cancelled():
             return out
@@ -1708,8 +1712,10 @@ class _Locator:
             lst.append(Snippet(idx.path.name, f.page + 1, f.png, f.quote, method, width_pt=f.width_pt,
                                why=f.why, selected=True))
         if not res.items:
-            why = res.error and f"model cevabı alınamadı ({res.error})" or res.none_reason or "kanıt seçilmedi"
-            out.note = f"Datasheet PDF'inde ({path.name}) bulguyu destekleyen yer bulunamadı: {why}."
+            why = (res.error and T(f"model cevabı alınamadı ({res.error})", f"no model answer ({res.error})")
+                   or res.none_reason or T("kanıt seçilmedi", "no evidence selected"))
+            out.note = T(f"Datasheet PDF'inde ({path.name}) bulguyu destekleyen yer bulunamadı: {why}.",
+                         f"No place supporting the finding was found in the datasheet PDF ({path.name}): {why}.")
         return out
 
     def schematic_hits(self, r: str) -> list[Hit]:
@@ -1773,9 +1779,9 @@ class _Locator:
     def schematic_snippets(self, refs: list[str]) -> tuple[list[Snippet], str]:
         idx = self.schematic()
         if self.schematic_path is None:
-            return [], "Şematik PDF seçilmedi."
+            return [], T("Şematik PDF seçilmedi.", "No schematic PDF selected.")
         if idx is None:
-            return [], "Şematik PDF açılamadı."
+            return [], T("Şematik PDF açılamadı.", "The schematic PDF could not be opened.")
         order = sorted(refs, key=lambda r: (self.view.cat(r) == "passive", refs.index(r)))
         out: list[Snippet] = []
         missing, rejected = [], []
@@ -1811,10 +1817,13 @@ class _Locator:
             out.append(Snippet(idx.path.name, hit.page + 1, png, r, "code", pages))
         notes = []
         if missing:
-            notes.append(f"Şematikte bulunamadı: {', '.join(missing)}.")
+            notes.append(T(f"Şematikte bulunamadı: {', '.join(missing)}.",
+                           f"Not found on the schematic: {', '.join(missing)}."))
         if rejected:
-            notes.append(f"Şematikte {', '.join(rejected)} yazıyor ama yanında netlist'teki bağlı parçaları ya da "
-                         "net'leri yok (sembol değil, metin olabilir); gösterilmedi.")
+            notes.append(T(f"Şematikte {', '.join(rejected)} yazıyor ama yanında netlist'teki bağlı parçaları ya da "
+                           "net'leri yok (sembol değil, metin olabilir); gösterilmedi.",
+                           f"{', '.join(rejected)} appears on the schematic but without its connected parts or nets "
+                           "from the netlist nearby (may be text, not a symbol); not shown."))
         return out, " ".join(notes)
 
     @staticmethod
@@ -1946,6 +1955,9 @@ _KIND_TR = {"json": "datasheet JSON alanı", "code": "PDF metin alıntısı", "m
 _PART_LISTS = (("pin_rows", "note", "pin açıklaması"), ("snippets", "note", "yeri"), ("figures", "figure_note", "bağlantı/uygulama şeması"),
                ("equations", "equation_note", "hesap denklemi"), ("tables", "table_note", "değer tablosu"),
                ("limits", "limit_note", "sınır tablosu satırı"), ("app_notes", "app_note", "uygulama notu"))
+_PART_LABELS_EN = {"pin açıklaması": "pin description", "yeri": "place", "bağlantı/uygulama şeması":
+                   "connection/application diagram", "hesap denklemi": "calculation equation", "değer tablosu":
+                   "value table", "sınır tablosu satırı": "limit table row", "uygulama notu": "application note"}
 
 
 def _finding_contexts(items: list) -> list[tuple[str, PartDatasheet]]:
@@ -2029,8 +2041,10 @@ def check_relevance(items: list, client, pdfs: list, cancelled=None) -> tuple[in
     while groups:
         batch = groups.pop(0)
         if (cancelled and cancelled()) or calls >= MAX_RELEVANCE_CALLS:
-            notes.append(f"{left} bulgunun datasheet kesitleri modelle ilgi açısından kontrol edilmedi "
-                         "(durduruldu ya da çağrı sınırı).")
+            notes.append(T(f"{left} bulgunun datasheet kesitleri modelle ilgi açısından kontrol edilmedi "
+                           "(durduruldu ya da çağrı sınırı).",
+                           f"The datasheet excerpts of {left} findings were not checked for relevance by the model "
+                           "(stopped or call limit)."))
             break
         payload = {"findings": [entry(f, job) for f, job in enumerate(batch)]}
         calls += 1
@@ -2045,8 +2059,8 @@ def check_relevance(items: list, client, pdfs: list, cancelled=None) -> tuple[in
                 half = len(batch) // 2
                 groups[:0] = [batch[:half], batch[half:]]
                 continue
-            notes.append(f"Datasheet kesitlerinin ilgi kontrolü alınamadı ({batch[0][1].refdes}): "
-                         f"{type(exc).__name__}: {exc}")
+            notes.append(T("Datasheet kesitlerinin ilgi kontrolü alınamadı", "Relevance check of the datasheet "
+                           "excerpts failed") + f" ({batch[0][1].refdes}): {type(exc).__name__}: {exc}")
             left -= len(batch)
             continue
         left -= len(batch)
@@ -2073,11 +2087,15 @@ def check_relevance(items: list, client, pdfs: list, cancelled=None) -> tuple[in
                 setattr(part, attr, kept)
                 dropped += len(before) - len(kept)
                 if before and not kept and not getattr(part, note_attr):
-                    setattr(part, note_attr, f"Datasheet PDF'inde bulguyla ilgili {label} bulunamadı.")
+                    setattr(part, note_attr, T(f"Datasheet PDF'inde bulguyla ilgili {label} bulunamadı.",
+                                               f"No {_PART_LABELS_EN.get(label, label)} related to the finding was "
+                                               "found in the datasheet PDF."))
             dropped += len(drop.get("json", ()))
     if checked:
-        notes.append(f"Datasheet kesitleri bulguyla ilgisi açısından modelle kontrol edildi ({checked} kesit, "
-                     f"{calls} çağrı); model ilgisiz dediği {dropped} kesiti rapora eklemedi.")
+        notes.append(T(f"Datasheet kesitleri bulguyla ilgisi açısından modelle kontrol edildi ({checked} kesit, "
+                       f"{calls} çağrı); model ilgisiz dediği {dropped} kesiti rapora eklemedi.",
+                       f"The model checked the datasheet excerpts for relevance to the finding ({checked} excerpts, "
+                       f"{calls} calls); {dropped} excerpts it judged irrelevant were left out."))
     return calls, notes
 
 
@@ -2119,6 +2137,30 @@ ISSUE_GROUP_TITLES = {
 }
 
 
+ISSUE_GROUP_TITLES_EN = {
+    "pin_count_mismatch": "Pin count mismatches",
+    "floating_pin": "Floating pins",
+    "nc_pin_connected": "Connected NC pins",
+    "unknown_pin": "Pins not in the datasheet",
+    "pin_function_mismatch": "Pin function mismatches",
+    "type_mismatch": "Part type mismatches",
+    "supply_polarity": "Supply polarity mismatches",
+    "supply_pin_not_on_rail": "Supply pins not on a rail",
+    "ic_without_supply": "ICs without supply",
+    "supply_out_of_range": "Supplies out of range",
+    "output_voltage_mismatch": "Output voltage mismatches",
+    "regulator_output_mismatch": "Regulator outputs not matching the rail",
+    "logic_level": "Logic level mismatches",
+    "missing_connection": "Missing connections",
+    "wrong_connection": "Wrong connections",
+    "wrong_value": "Wrong values",
+}
+
+
+def _other_title() -> str:
+    return T("Diğer uyumsuzluklar", "Other discrepancies")
+
+
 def issue_group_key(kind: str | None) -> str:
     k = re.sub(r"[\s\-]+", "_", str(kind or "").strip().lower())
     return k or "diğer"
@@ -2126,10 +2168,11 @@ def issue_group_key(kind: str | None) -> str:
 
 def issue_group_title(kind: str | None) -> str:
     k = issue_group_key(kind)
-    if k in ISSUE_GROUP_TITLES:
-        return ISSUE_GROUP_TITLES[k]
+    titles = ISSUE_GROUP_TITLES_EN if is_en() else ISSUE_GROUP_TITLES
+    if k in titles:
+        return titles[k]
     if k in ("diğer", "diger", "other"):
-        return "Diğer uyumsuzluklar"
+        return _other_title()
     text = str(kind).strip().replace("_", " ")
     return text[:1].upper() + text[1:]
 
@@ -2142,7 +2185,7 @@ def group_issues(issues: list[dr.Issue]) -> list[tuple[str, list[dr.Issue]]]:
         groups.setdefault(issue_group_title(i.kind), []).append(i)
     for items in groups.values():
         items.sort(key=lambda i: (_SEVERITY_ORDER.get(i.severity, 3), natural_key(i.iid)))
-    return sorted(groups.items(), key=lambda kv: (kv[0] == "Diğer uyumsuzluklar",
+    return sorted(groups.items(), key=lambda kv: (kv[0] == _other_title(),
                                                   min(_SEVERITY_ORDER.get(i.severity, 3) for i in kv[1]),
                                                   -len(kv[1]), kv[0]))
 
@@ -2171,12 +2214,17 @@ def _left_out(result: dr.ReviewResult) -> str | None:
     i_unknown = sum(1 for i in result.issues if i.affects_function is None)
     if not (q_out or i_out):
         return None
-    text = (f"Raporda yalnız kartın işlevini etkileyen bulgular var; {q_out} soru bulgusu ve {i_out} sorular dışı "
-            "uyumsuzluk (tavsiye, marj, belge…) yazılmadı. Hepsi tasarim_kontrolu.md / .xlsx dosyalarında ve "
-            "ekrandadır.")
+    text = T(f"Raporda yalnız kartın işlevini etkileyen bulgular var; {q_out} soru bulgusu ve {i_out} sorular dışı "
+             "uyumsuzluk (tavsiye, marj, belge…) yazılmadı. Hepsi tasarim_kontrolu.md / .xlsx dosyalarında ve "
+             "ekrandadır.",
+             f"The report contains only findings that affect the board's function; {q_out} question findings and "
+             f"{i_out} other discrepancies (recommendations, margins, documentation…) are not included. All of them "
+             "are in tasarim_kontrolu.md / .xlsx and on screen.")
     if q_unknown or i_unknown:
-        text += (f" Bunların {q_unknown + i_unknown} tanesinde model işleve etkisi için karar vermedi; onları "
-                 "ekranda kontrol edin.")
+        text += T(f" Bunların {q_unknown + i_unknown} tanesinde model işleve etkisi için karar vermedi; onları "
+                  "ekranda kontrol edin.",
+                  f" For {q_unknown + i_unknown} of them the model did not decide on the functional impact; check "
+                  "them on screen.")
     return text
 
 
@@ -2222,15 +2270,18 @@ def merge_duplicate_impacts(impacts: list[dict], result, client=None, cancelled=
         out.append(head)
     notes = []
     if multi:
-        notes.append(f"Birden çok soruda aynı etkiyle yazılan {sum(len(xs) for _h, xs in multi)} bulgu "
-                     f"{len(multi)} satırda birleştirildi.")
+        notes.append(T(f"Birden çok soruda aynı etkiyle yazılan {sum(len(xs) for _h, xs in multi)} bulgu "
+                       f"{len(multi)} satırda birleştirildi.",
+                       f"{sum(len(xs) for _h, xs in multi)} findings written with the same impact in several "
+                       f"questions were merged into {len(multi)} rows."))
     if client is None or not multi:
         return out, notes
     from .llm.client import JSONParseError, parse_json_response
     calls = 0
     for i in range(0, len(multi), MERGE_BATCH):
         if (cancelled and cancelled()) or calls >= MAX_MERGE_CALLS:
-            notes.append("Bazı birleşik bulguların metni modelle yazılmadı; en uzun metin kullanıldı.")
+            notes.append(T("Bazı birleşik bulguların metni modelle yazılmadı; en uzun metin kullanıldı.",
+                           "Some merged findings were not rewritten by the model; the longest text was used."))
             break
         batch = multi[i:i + MERGE_BATCH]
         payload = {"groups": [{"id": n + 1, "impact": h.get("impact"),
@@ -2242,7 +2293,8 @@ def merge_duplicate_impacts(impacts: list[dict], result, client=None, cancelled=
                                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}], json_mode=True)
             obj = parse_json_response(res.content or "")
         except (JSONParseError, Exception) as exc:      # noqa: BLE001 - birleştirme raporu durdurmasın
-            notes.append(f"Birleşik bulgu metni alınamadı: {type(exc).__name__}: {exc}")
+            notes.append(T("Birleşik bulgu metni alınamadı", "Merged finding text failed")
+                         + f": {type(exc).__name__}: {exc}")
             continue
         items = obj.get("merged") if isinstance(obj, dict) else obj
         for it in items if isinstance(items, list) else []:
@@ -2361,10 +2413,13 @@ def group_similar_impacts(impacts: list[dict], client=None, cancelled=None) -> t
             out += [x for _n, x in sorted(made, key=lambda t: t[0])]
     notes = []
     if grouped:
-        notes.append(f"Kartın işlevini etkileyen bulgulardan aynı soruna değinen {rows_in} satır modelle "
-                     f"{grouped} maddede toplandı (sorular maddede bağlantılı kısa açıklamalarla).")
+        notes.append(T(f"Kartın işlevini etkileyen bulgulardan aynı soruna değinen {rows_in} satır modelle "
+                       f"{grouped} maddede toplandı (sorular maddede bağlantılı kısa açıklamalarla).",
+                       f"{rows_in} function-affecting rows about the same problem were grouped by the model into "
+                       f"{grouped} items (questions linked in the item with short explanations)."))
     if failed:
-        notes.append(f"{failed} blokta bulgu gruplaması alınamadı; satırlar ayrı yazıldı.")
+        notes.append(T(f"{failed} blokta bulgu gruplaması alınamadı; satırlar ayrı yazıldı.",
+                       f"Grouping of findings failed in {failed} blocks; rows were written separately."))
     return out, notes
 
 
@@ -2375,7 +2430,18 @@ def first_text(text: str, n: int) -> str:
 
 def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, datasheet_pdf_dir=None,
                  schematic_pdf=None, client=None, report=None, cancelled=None) -> ReportData:
-    """Rapor verisi (görüntüler dahil); arka plan iş parçacığında çalışabilir."""
+    """Rapor verisi (görüntüler dahil); arka plan iş parçacığında çalışabilir. Dil ayardan (``report_language``);
+    İngilizcede etiketler İngilizce, datasheet alıntıları çevrilmez (özgün metin)."""
+    lang = settings_lang(settings)
+    with use_lang(lang):
+        data = _build_report(result, doc, board, settings, datasheet_pdf_dir, schematic_pdf, wrap(client), report,
+                             cancelled)
+    data.lang = lang
+    return data
+
+
+def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet_pdf_dir, schematic_pdf, client,
+                  report, cancelled) -> ReportData:
     view = dr.BoardView(doc, board, settings)
     folder = PdfFolder(datasheet_pdf_dir)
     sch = Path(schematic_pdf) if schematic_pdf else None
@@ -2394,15 +2460,15 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
     q_items: list[ReportItem] = []
     try:
         for a in qs:
-            item = ReportItem("question", f"{a.qid}. {a.question}", dr.STATUS_LABELS.get(a.status, a.status), a.status,
-                              group=dr.answer_class(a), anchor=f"q_{_anchor(a.qid)}", short=a.question)
-            item.lines.append(("Kritiklik", a.criticality or "-"))
+            item = ReportItem("question", f"{a.qid}. {a.question}", dr.status_label(a.status), a.status,
+                              group=dr.class_label(dr.answer_class(a)), anchor=f"q_{_anchor(a.qid)}", short=a.question)
+            item.lines.append((T("Kritiklik", "Criticality"), dr.class_label(a.criticality) or "-"))
             if a.summary:
-                item.lines.append(("Cevap ve gerekçe", a.summary))
+                item.lines.append((T("Cevap ve gerekçe", "Answer and reasoning"), a.summary))
             for n in a.model_notes:
-                item.lines.append(("Model notu", n))
+                item.lines.append((T("Model notu", "Model note"), n))
             if a.how_to_check:
-                item.lines.append(("Nasıl doğrulanır", a.how_to_check))
+                item.lines.append((T("Nasıl doğrulanır", "How to verify"), a.how_to_check))
             for f in a.findings:
                 if not f.affects_function:          # yalnız işlevi etkileyen bulgular (2026-12-17)
                     continue
@@ -2411,20 +2477,22 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
                 ev = None
                 if a.status != dr.OK and not cancelled():
                     ev = loc.evidence(f.text, list(f.refs))
-                    step(f"{a.qid} bulgusu")
+                    step(T(f"{a.qid} bulgusu", f"{a.qid} finding"))
                 item.findings.append((where + f.text, ev))
             q_items.append(item)
         i_items: list[ReportItem] = []
         for i in issues:
-            item = ReportItem("issue", f"{i.iid}. {i.text}", dr.SEVERITY_LABELS.get(i.severity, i.severity or "-"),
+            item = ReportItem("issue", f"{i.iid}. {i.text}", dr.severity_label(i.severity, i.severity or "-"),
                               i.severity or "", group=issue_group_title(i.kind),
                               anchor=f"i{len(i_items)}_{_anchor(i.iid)}", short=i.text)
             if i.affects_function:
                 item.impacts[0] = i.impact
-            item.lines.append(("Tür", i.kind + (f" · blok {i.block_id}" if i.block_id else "")
-                               + (" · kaynak: model" if i.source == "model" else " · kaynak: analiz dosyası")))
-            for label, text in (("Datasheet diyor", i.datasheet_claim), ("Netlist'te", i.netlist_evidence),
-                                ("Gerekçe", i.reasoning)):
+            item.lines.append((T("Tür", "Kind"), i.kind + (T(" · blok ", " · block ") + i.block_id if i.block_id else "")
+                               + (T(" · kaynak: model", " · source: model") if i.source == "model"
+                                  else T(" · kaynak: analiz dosyası", " · source: analysis file"))))
+            for label, text in ((T("Datasheet diyor", "Datasheet says"), i.datasheet_claim),
+                                (T("Netlist'te", "In the netlist"), i.netlist_evidence),
+                                (T("Gerekçe", "Reasoning"), i.reasoning)):
                 if text:
                     item.lines.append((label, text))
             ev = None
@@ -2440,36 +2508,46 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
             i_items.append(item)
     finally:
         loc.close()
-    meta = [f"Kaynak: {result.source or '-'}", f"Tasarım kontrolü modeli: {result.model or '-'}",
-            f"Oluşturma: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
-            f"Datasheet PDF klasörü: {folder.folder or 'seçilmedi'}"
+    none = T("seçilmedi", "not selected")
+    meta = [T("Kaynak: ", "Source: ") + (result.source or "-"),
+            T("Tasarım kontrolü modeli: ", "Design review model: ") + (result.model or "-"),
+            T("Oluşturma: ", "Created: ") + datetime.now().strftime('%Y-%m-%d %H:%M'),
+            T("Datasheet PDF klasörü: ", "Datasheet PDF folder: ") + str(folder.folder or none)
             + (f" ({len(folder.by_stem)} PDF)" if folder.folder else ""),
-            f"Şematik PDF: {sch.name if sch else 'seçilmedi'}"]
+            T("Şematik PDF: ", "Schematic PDF: ") + (sch.name if sch else none)]
     notes = list(loc.notes)
     left = _left_out(result)
     if left:
         notes.insert(0, left)
     if cancelled():
-        notes.append("Rapor durduruldu: kalan bulguların kanıtları eklenmedi.")
+        notes.append(T("Rapor durduruldu: kalan bulguların kanıtları eklenmedi.",
+                       "Report stopped: evidence for the remaining findings was not added."))
     else:
         _calls, rel_notes = check_relevance(q_items + i_items, client, list(loc._pdfs.values()), cancelled)
         notes += rel_notes
-        _calls, tr_notes = translate_quotes(_all_snippets(q_items + i_items), client, cancelled)
-        notes += tr_notes
+        if not is_en():     # İngilizce raporda alıntılar özgün metniyle kalır (kullanıcı kararı, 2026-12-22)
+            _calls, tr_notes = translate_quotes(_all_snippets(q_items + i_items), client, cancelled)
+            notes += tr_notes
     if loc.evidence_calls:
-        notes.append(f"Datasheet kanıtı için {loc.evidence_calls} model çağrısı yapıldı: model bulguyu okuyup "
-                     "datasheet'in içindekilerinden sayfaları, sayfa metninden kanıtı (tablo satırı, cümle, şekil, "
-                     "denklem, pin satırı) seçti; kod her seçimin PDF'te birebir geçtiğini doğruladı, geçmeyen "
-                     "kesit eklenmedi. Tablo satırının andığı dipnotlar kodla eklendi.")
+        notes.append(T(f"Datasheet kanıtı için {loc.evidence_calls} model çağrısı yapıldı: model bulguyu okuyup "
+                       "datasheet'in içindekilerinden sayfaları, sayfa metninden kanıtı (tablo satırı, cümle, şekil, "
+                       "denklem, pin satırı) seçti; kod her seçimin PDF'te birebir geçtiğini doğruladı, geçmeyen "
+                       "kesit eklenmedi. Tablo satırının andığı dipnotlar kodla eklendi.",
+                       f"{loc.evidence_calls} model calls were made for datasheet evidence: the model read each "
+                       "finding, chose pages from the datasheet outline and the evidence (table row, sentence, "
+                       "figure, equation, pin row) from the page text; code verified that every selection appears "
+                       "verbatim in the PDF and dropped any that did not. Footnotes referenced by table rows were "
+                       "added by code."))
     elif client is None:
-        notes.append("Model seçilmediği için datasheet PDF'lerinden kesit eklenmedi.")
+        notes.append(T("Model seçilmediği için datasheet PDF'lerinden kesit eklenmedi.",
+                       "No excerpts from datasheet PDFs were added because no model was selected."))
     anchors = {it.title.split(".")[0]: it.anchor for it in q_items + i_items}
     impacts = []
     for x in result.functional_impacts():
         b = view.blocks.get(x.get("block_id")) or {}
         impacts.append(dict(x, anchor=anchors.get(x["id"], ""),
                             block_label=(f"{x['block_id']} · {b.get('name')}" if b.get("name") else x["block_id"])
-                            if x.get("block_id") else "Kart geneli"))
+                            if x.get("block_id") else T("Kart geneli", "Whole board")))
     impacts, merge_notes = merge_duplicate_impacts(impacts, result, None if cancelled() else client, cancelled)
     notes += merge_notes
     impacts, group_notes = group_similar_impacts(impacts, None if cancelled() else client, cancelled)
@@ -2477,8 +2555,9 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
     counts = result.counts()
     summary = {"answers": len(result.answers), "counts": counts, "issues": len(result.issues),
                "issues_high": sum(1 for i in result.issues if i.severity == "high"), "impacts": len(impacts)}
-    return ReportData(f"Tasarım kontrolü raporu: {result.board_name or 'kart'}", meta, q_items, i_items, notes,
-                      loc.model_calls, result.board_name or "kart", summary, impacts)
+    board_name = result.board_name or T("kart", "board")
+    return ReportData(T("Tasarım kontrolü raporu: ", "Design review report: ") + board_name, meta, q_items, i_items,
+                      notes, loc.model_calls, board_name, summary, impacts)
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -2492,16 +2571,25 @@ _STATUS_TINT = {dr.BAD: "#fdedec", dr.PARTIAL: "#fef5e7", dr.UNKNOWN: "#f2f3f4",
                 "high": "#fdedec", "medium": "#fef5e7", "low": "#f2f3f4"}
 _CLASS_COLOR = {"Hata/Yüksek": "#c0392b", "Hata/Orta": "#e67e22", "Hata/Düşük": "#b7950b",
                 "Tavsiye/Yüksek": "#2e86ab", "Tavsiye/Orta": "#5499c7", "Tavsiye/Düşük": "#85929e"}
+_CLASS_COLOR.update({dr._CLASS_WORDS_EN[fold(k.split("/")[0])] + "/" + dr._CLASS_WORDS_EN[fold(k.split("/")[1])]: v
+                     for k, v in list(_CLASS_COLOR.items())})
 NAVY, ACCENT, LIGHT, LINE, IMPACT = "#1f3a5f", "#2e86ab", "#f4f6f8", "#d5dbe1", "#8e44ad"
 FONT = "\"Segoe UI\",Arial,sans-serif"
 
 
 def tr_upper(text: str) -> str:
-    """Türkçe büyük harf: i → İ, ı → I (str.upper "i"yi "I" yapar)."""
+    """Türkçe büyük harf: i → İ, ı → I (str.upper "i"yi "I" yapar). İngilizce raporda düz büyük harf."""
+    if is_en():
+        return text.upper()
     return text.replace("i", "İ").replace("ı", "I").upper()
 
 
 def report_html(data: ReportData, images: dict[str, bytes]) -> str:
+    with use_lang(data.lang):
+        return _report_html(data, images)
+
+
+def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
     """Rapor HTML'i (Qt zengin metni). Görsel düzen (kullanıcı isteği, 2026-12-16: "PDF çok renksiz"): kapak bandı,
     özet kutuları, renkli bölüm/grup başlıkları, sonuç ve önem etiketleri, çerçeveli kanıt kutuları; kartın işlevini
     etkileyen bulgular içindekilerden önce."""
@@ -2535,25 +2623,31 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
         return f"<p style='font-size:8pt;color:#a04000;margin-top:2px'>⚠ {esc(text)}</p>"
 
     def snippet_html(s: Snippet, width: int, label: str) -> str:
-        other = f" (ayrıca s. {', '.join(map(str, s.other_pages[:8]))})" if s.other_pages else ""
-        how = {"code": "kod", "model": "model (doğrulandı)", "figure": "şekil başlığından",
-               "equation": "denklem araması", "limit": "sınır tablosu araması",
-               "table": "tablo başlığından", "section": "bölüm başlığından",
-               "row": "tablo satırı", "note": "satırın andığı dipnot", "pin_table": "pin tablosu"}.get(s.method, s.method)
+        other = (T(" (ayrıca s. ", " (also p. ") + ", ".join(map(str, s.other_pages[:8])) + ")"
+                 if s.other_pages else "")
+        how = ({"code": "code", "model": "model (verified)", "figure": "from figure caption",
+                "equation": "equation search", "limit": "limit table search",
+                "table": "from table caption", "section": "from section heading",
+                "row": "table row", "note": "footnote cited by the row", "pin_table": "pin table"} if is_en() else
+               {"code": "kod", "model": "model (doğrulandı)", "figure": "şekil başlığından",
+                "equation": "denklem araması", "limit": "sınır tablosu araması",
+                "table": "tablo başlığından", "section": "bölüm başlığından",
+                "row": "tablo satırı", "note": "satırın andığı dipnot", "pin_table": "pin tablosu"}).get(s.method,
+                                                                                                         s.method)
         if s.selected:
-            how += " · model seçti, PDF'te doğrulandı"
+            how += T(" · model seçti, PDF'te doğrulandı", " · selected by the model, verified in the PDF")
         cap = (f"<span style='color:{NAVY};font-weight:bold'>{esc(label)}</span> · {esc(s.file)}, "
-               f"<b>sayfa {s.page}</b>{other} · <span style='color:#7f8c8d'>{how}</span>")
+               f"<b>{T('sayfa', 'page')} {s.page}</b>{other} · <span style='color:#7f8c8d'>{how}</span>")
         if s.width_pt:
             width = min(width, max(260, int(s.width_pt * 1.9)))
         # Çeviri varsa yalnız Türkçesi (kullanıcı isteği, 2026-12-16: "İngilizce kısmı hiç olmasın"); yoksa İngilizcesi.
-        quote = s.quote_tr if s.quote_tr and label.startswith("Datasheet") else s.quote
+        quote = s.quote_tr if s.quote_tr and label.startswith("Datasheet") and not is_en() else s.quote
         if quote and s.method in ("figure", "table", "section", "limit", "row"):
             cap += f"<br><b>{esc(_short(quote, 200))}</b>"
         elif quote and label.startswith("Datasheet"):
-            cap += f"<br><i>“{esc(_short(quote, 400 if s.quote_tr else 200))}”</i>"
+            cap += f"<br><i>“{esc(_short(quote, 400 if quote == s.quote_tr else 200))}”</i>"
         if s.why:
-            cap += f"<br><span style='color:#555'>Neden: {esc(_short(s.why, 300))}</span>"
+            cap += f"<br><span style='color:#555'>{T('Neden', 'Why')}: {esc(_short(s.why, 300))}</span>"
         # başlık görüntünün altında: görüntü sonraki sayfaya geçerse başlık da onunla gider
         return (f"<p style='margin-top:6px;margin-bottom:0'>{img(s.png, width)}</p>"
                 f"<p style='font-size:7.5pt;color:#333;margin-top:2px;margin-bottom:6px'>{cap}</p>")
@@ -2574,52 +2668,54 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
     def evidence_html(ev: Evidence) -> str:
         out = []
         if ev.netlist:
-            out.append(box("NETLİST", netlist_html(ev.netlist)))
+            out.append(box(T("NETLİST", "NETLIST"), netlist_html(ev.netlist)))
         for d in ev.datasheets:
             body = []
             if d.json_lines:
                 body.append("<p style='font-size:8pt;margin-top:0'><span style='color:#7f8c8d'>Datasheet JSON:</span> "
                             + "<br>".join(esc(x) for x in d.json_lines) + "</p>")
             for s in d.pin_rows:
-                body.append(snippet_html(s, 580, "Datasheet pin açıklaması"))
+                body.append(snippet_html(s, 580, T("Datasheet pin açıklaması", "Datasheet pin description")))
             for s in d.snippets:
                 body.append(snippet_html(s, 600, "Datasheet PDF"))
             if d.note:
                 body.append(note(d.note))
             for s in d.figures:
-                body.append(snippet_html(s, 540, "Datasheet bağlantı şeması"))
+                body.append(snippet_html(s, 540, T("Datasheet bağlantı şeması", "Datasheet connection diagram")))
             if d.figure_note:
                 body.append(note(d.figure_note))
             for s in d.equations:
-                body.append(snippet_html(s, 540, "Datasheet hesap denklemi"))
+                body.append(snippet_html(s, 540, T("Datasheet hesap denklemi", "Datasheet equation")))
             if d.equation_note:
                 body.append(note(d.equation_note))
             for s in d.tables:
-                body.append(snippet_html(s, 540, "Datasheet değer tablosu"))
+                body.append(snippet_html(s, 540, T("Datasheet değer tablosu", "Datasheet value table")))
             # değer tablosu her datasheet'te yoktur: bulunamaması ayrıca yazılmaz (denklem notu yeterli)
             for s in d.limits:
-                body.append(snippet_html(s, 580, {"row": "Datasheet tablo satırı", "note": "Datasheet dipnotu"}
-                                         .get(s.method, "Datasheet sınır tablosu")))
+                body.append(snippet_html(s, 580, {"row": T("Datasheet tablo satırı", "Datasheet table row"),
+                                                  "note": T("Datasheet dipnotu", "Datasheet footnote")}
+                                         .get(s.method, T("Datasheet sınır tablosu", "Datasheet limit table"))))
             if d.limit_note:
                 body.append(note(d.limit_note))
             for s in d.app_notes:
-                body.append(snippet_html(s, 540, "Datasheet uygulama notu"))
+                body.append(snippet_html(s, 540, T("Datasheet uygulama notu", "Datasheet application note")))
             if d.app_note:
                 body.append(note(d.app_note))
             out.append(box(f"DATASHEET · {esc(', '.join([d.refdes] + d.also))} ({esc(d.mpn or '-')})", "".join(body) or "-", ACCENT))
         if ev.schematic or ev.schematic_note:
-            body = "".join(snippet_html(s, 470, f"Şematik ({s.quote})") for s in ev.schematic)
+            body = "".join(snippet_html(s, 470, T("Şematik", "Schematic") + f" ({s.quote})") for s in ev.schematic)
             if ev.schematic_note:
                 body += note(ev.schematic_note)
-            out.append(box("ŞEMATİK", body, "#5d6d7e"))
+            out.append(box(T("ŞEMATİK", "SCHEMATIC"), body, "#5d6d7e"))
         return "".join(out)
 
     back = (f"<p style='font-size:7pt;text-align:right;margin-top:2px'><a href='#toc' style='color:{ACCENT}'>"
-            "↑ İçindekiler</a></p>")
+            + T("↑ İçindekiler", "↑ Contents") + "</a></p>")
 
     def impact_line(text: str) -> str:
-        return (f"<p style='margin-top:2px;margin-left:14px'>{badge('İşlevi etkiler', IMPACT, '7pt')} "
-                f"<span style='color:{IMPACT}'><i>{esc(text or 'model etkiyi açıklamadı')}</i></span></p>")
+        return (f"<p style='margin-top:2px;margin-left:14px'>"
+                f"{badge(T('İşlevi etkiler', 'Affects function'), IMPACT, '7pt')} <span style='color:{IMPACT}'><i>"
+                f"{esc(text or T('model etkiyi açıklamadı', 'the model did not explain the impact'))}</i></span></p>")
 
     def item_head(it: ReportItem, color: str) -> str:
         num, _, rest = it.title.partition(". ")
@@ -2642,7 +2738,7 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
         for k, (text, ev) in enumerate(it.findings):
             if text:
                 out.append(f"<p style='margin-top:8px;margin-left:10px'><span style='color:{color};font-weight:bold'>"
-                           f"Bulgu {k + 1}</span> &nbsp;{esc(text)}</p>")
+                           f"{T('Bulgu', 'Finding')} {k + 1}</span> &nbsp;{esc(text)}</p>")
             if k in it.impacts:
                 out.append(impact_line(it.impacts[k]))
             if ev is not None:
@@ -2676,7 +2772,7 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
 
     # Kapak bandı
     parts.append(f"<table width='100%' cellpadding='14' cellspacing='0'><tr><td bgcolor='{NAVY}'>"
-                 f"<span style='color:#9fb7cf;font-size:8pt;font-weight:bold'>KARTAI · TASARIM KONTROLÜ RAPORU</span><br>"
+                 f"<span style='color:#9fb7cf;font-size:8pt;font-weight:bold'>KARTAI · {T('TASARIM KONTROLÜ RAPORU', 'DESIGN REVIEW REPORT')}</span><br>"
                  f"<span style='color:#ffffff;font-size:20pt;font-weight:bold'>{esc(data.board_name or data.title)}</span>"
                  f"<br><span style='color:#c9d6e3;font-size:8pt'>" + "<br>".join(esc(m) for m in data.meta)
                  + "</span></td></tr></table>")
@@ -2686,37 +2782,50 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
     c = sm.get("counts") or {}
     cards = []
     if sm.get("answers"):
-        cards += [(dr.STATUS_LABELS[k], c.get(k, 0), _STATUS_COLOR[k], _STATUS_TINT[k])
+        cards += [(dr.status_label(k), c.get(k, 0), _STATUS_COLOR[k], _STATUS_TINT[k])
                   for k in (dr.BAD, dr.PARTIAL, dr.UNKNOWN, dr.OK)]
-    cards.append(("Uyumsuzluk" + (f" ({sm.get('issues_high', 0)} yüksek)" if sm.get("issues_high") else ""),
+    cards.append((T("Uyumsuzluk", "Discrepancies") + (T(f" ({sm.get('issues_high', 0)} yüksek)",
+                                                          f" ({sm.get('issues_high', 0)} high)")
+                                                        if sm.get("issues_high") else ""),
                   sm.get("issues", len(data.issues)), ACCENT, "#ebf5fb"))
-    cards.append(("İşlevi etkileyen bulgu", sm.get("impacts", len(data.impacts)), IMPACT, "#f5eef8"))
+    cards.append((T("İşlevi etkileyen bulgu", "Function-affecting findings"), sm.get("impacts", len(data.impacts)),
+                  IMPACT, "#f5eef8"))
     cells = "".join(f"<td bgcolor='{tint}' align='center' width='{100 // len(cards)}%'>"
                     f"<span style='color:{col};font-size:20pt;font-weight:bold'>{n}</span><br>"
                     f"<span style='color:#34495e;font-size:7.5pt;font-weight:bold'>{esc(tr_upper(label))}</span></td>"
                     for label, n, col, tint in cards)
     parts.append(f"<table width='100%' cellpadding='8' cellspacing='6' style='margin-top:8px'><tr>{cells}</tr></table>")
     if sm.get("answers"):
-        parts.append(f"<p style='font-size:7.5pt;color:#7f8c8d'>Kutulardaki sayılar bütün soruların ({sm['answers']}) "
-                     f"sonucudur; raporda yalnız kartın işlevini etkileyen bulgusu olan {len(data.questions)} soru ve "
-                     f"{len(data.issues)} uyumsuzluk ayrıntılı yazılır.</p>")
+        parts.append("<p style='font-size:7.5pt;color:#7f8c8d'>" + T(
+            f"Kutulardaki sayılar bütün soruların ({sm['answers']}) sonucudur; raporda yalnız kartın işlevini "
+            f"etkileyen bulgusu olan {len(data.questions)} soru ve {len(data.issues)} uyumsuzluk ayrıntılı yazılır.",
+            f"The numbers in the boxes are the results of all {sm['answers']} questions; the report details only "
+            f"the {len(data.questions)} questions and {len(data.issues)} discrepancies with findings that affect "
+            "the board's function.") + "</p>")
 
     # Kartın işlevini etkileyen bulgular (kullanıcı isteği, 2026-12-16; model karar verir)
     n_rows = sum(len(x.get("members") or [1]) for x in data.impacts)
-    n_label = f"{n_rows} bulgu, {len(data.impacts)} madde" if n_rows != len(data.impacts) else str(len(data.impacts))
-    parts.append(section(f"Kartın işlevini etkileyen bulgular ({n_label})", "sec_f", IMPACT))
+    n_label = (T(f"{n_rows} bulgu, {len(data.impacts)} madde", f"{n_rows} findings, {len(data.impacts)} items")
+               if n_rows != len(data.impacts) else str(len(data.impacts)))
+    f_title = T("Kartın işlevini etkileyen bulgular", "Findings that affect the board's function")
+    parts.append(section(f"{f_title} ({n_label})", "sec_f", IMPACT))
+    whole = T("Kart geneli", "Whole board")
     if data.impacts:
-        parts.append("<p style='font-size:8pt;color:#555'>Modelin, kartın çalışmasını durdurabilir ya da bozabilir "
-                     "dediği bulgular (uygun değil / kısmen sorular ve sorular dışı uyumsuzluklar), bloklara göre. "
-                     "Bu bir model yargısıdır; ayrıntı ve kanıt için kimliğe tıklayın.</p>")
+        parts.append("<p style='font-size:8pt;color:#555'>" + T(
+            "Modelin, kartın çalışmasını durdurabilir ya da bozabilir dediği bulgular (uygun değil / kısmen sorular "
+            "ve sorular dışı uyumsuzluklar), bloklara göre. Bu bir model yargısıdır; ayrıntı ve kanıt için kimliğe "
+            "tıklayın.",
+            "Findings the model says can stop or impair the board's operation (not compliant / partially "
+            "compliant questions and other discrepancies), by block. This is a model judgement; click an ID for "
+            "details and evidence.") + "</p>")
         by_block: dict[str, list[dict]] = {}
         for x in data.impacts:
-            by_block.setdefault(x.get("block_label") or "Kart geneli", []).append(x)
-        for label in sorted(by_block, key=lambda b: (b == "Kart geneli", natural_key(b))):
+            by_block.setdefault(x.get("block_label") or whole, []).append(x)
+        for label in sorted(by_block, key=lambda b: (b == whole, natural_key(b))):
             rows = []
             for k, x in enumerate(by_block[label]):
                 key = x.get("status") or x.get("severity") or ""
-                tag = dr.STATUS_LABELS.get(key) or dr.SEVERITY_LABELS.get(key, "-")
+                tag = dr.status_label(key, "") or dr.severity_label(key, "-")
                 links = []
                 for iid, fno, anc in x.get("ids") or [(x["id"], x.get("finding"), x.get("anchor", ""))]:
                     ident = iid + (f" · {fno}" if fno else "")
@@ -2728,7 +2837,7 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                         mk = m.get("status") or m.get("severity") or ""
                         ml = ", ".join(f"<a href='#{anc}'>{esc(iid + (f' · {fno}' if fno else ''))}</a>" if anc
                                        else esc(iid + (f" · {fno}" if fno else "")) for iid, fno, anc in m["ids"])
-                        mtag = dr.STATUS_LABELS.get(mk) or dr.SEVERITY_LABELS.get(mk, "")
+                        mtag = dr.status_label(mk, "") or dr.severity_label(mk, "")
                         sub.append(f"• {ml}" + (f" <span style='color:{_STATUS_COLOR.get(mk, '#7f8c8d')}'>"
                                                 f"({esc(mtag)})</span>" if mtag else "")
                                    + f" — {esc(m.get('short') or '')}")
@@ -2743,13 +2852,16 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
             parts.append(group_head(f"{label} ({len(by_block[label])})", "", IMPACT))
             parts.append(f"<table width='100%' cellpadding='5' cellspacing='0'>{''.join(rows)}</table>")
     else:
-        parts.append("<p>Model kartın işlevini etkileyen bulgu bildirmedi.</p>")
+        parts.append("<p>" + T("Model kartın işlevini etkileyen bulgu bildirmedi.",
+                               "The model reported no finding that affects the board's function.") + "</p>")
 
     # İçindekiler (kullanıcı isteği, 2026-12-16): grup başlıkları ve altında tek satırlık, tıklanınca giden maddeler.
-    parts.append(section("İçindekiler", "toc"))
-    toc = [f"<p style='margin-bottom:2px'><b><a href='#sec_f' style='color:{IMPACT}'>Kartın işlevini etkileyen "
-           f"bulgular ({n_label})</a></b></p>",
-           f"<p style='margin-bottom:2px'><b><a href='#sec_q'>İşlevi etkileyen sorular ({len(data.questions)})"
+    q_title = T("İşlevi etkileyen sorular", "Function-affecting questions")
+    i_title = T("İşlevi etkileyen sorular dışı uyumsuzluklar", "Function-affecting discrepancies outside the questions")
+    parts.append(section(T("İçindekiler", "Contents"), "toc"))
+    toc = [f"<p style='margin-bottom:2px'><b><a href='#sec_f' style='color:{IMPACT}'>{f_title} "
+           f"({n_label})</a></b></p>",
+           f"<p style='margin-bottom:2px'><b><a href='#sec_q'>{q_title} ({len(data.questions)})"
            "</a></b></p>"]
 
     def toc_rows(groups, prefix: str) -> None:
@@ -2766,39 +2878,49 @@ def report_html(data: ReportData, images: dict[str, bytes]) -> str:
                            f"{esc(it.status)}</span>{mark} · {esc(first_line(it.short))}</p>")
 
     toc_rows(q_groups, "gq")
-    toc.append(f"<p style='margin-bottom:2px;margin-top:8px'><b><a href='#sec_i'>İşlevi etkileyen sorular dışı "
-               f"uyumsuzluklar ({len(data.issues)})</a></b></p>")
+    toc.append(f"<p style='margin-bottom:2px;margin-top:8px'><b><a href='#sec_i'>{i_title} "
+               f"({len(data.issues)})</a></b></p>")
     toc_rows(i_groups, "gi")
     if data.notes:
-        toc.append("<p style='margin-top:8px'><b><a href='#sec_n'>Notlar</a></b></p>")
+        toc.append(f"<p style='margin-top:8px'><b><a href='#sec_n'>{T('Notlar', 'Notes')}</a></b></p>")
     toc.append(f"<p style='font-size:7.5pt;color:#7f8c8d;margin-top:8px'><span style='color:{IMPACT}'>●</span> "
-               "kartın işlevini etkileyen bulgusu olan madde</p>")
+               + T("kartın işlevini etkileyen bulgusu olan madde", "item with a finding that affects the board's "
+                   "function") + "</p>")
     parts += toc
 
-    parts.append(section(f"İşlevi etkileyen sorular ({len(data.questions)})", "sec_q"))
-    parts.append("<p style='font-size:8pt;color:#555'>Kanıtlar: datasheet PDF'inde sarı ile vurgulanan yer bulgunun "
-                 "dayandığı metin, şematik kesitinde vurgulanan refdes'tir. Bağlantı bulgularında datasheet'in "
-                 "bağlantı/uygulama şeması, değer/hesap bulgularında hesap denklemi ve değer tablosu, sınır "
-                 "bulgularında sınır tablosunun satırı, kondansatör/çekme direnci/ısıl bulgularında uygulama notu "
-                 "eklenir. \"Kod\" yeri kodun birebir aramasıyla, \"model\" modelin seçip kodun PDF'te birebir "
-                 "doğruladığı alıntıyla bulunmuştur.</p>")
+    parts.append(section(f"{q_title} ({len(data.questions)})", "sec_q"))
+    parts.append("<p style='font-size:8pt;color:#555'>" + T(
+        "Kanıtlar: datasheet PDF'inde sarı ile vurgulanan yer bulgunun dayandığı metin, şematik kesitinde "
+        "vurgulanan refdes'tir. Bağlantı bulgularında datasheet'in bağlantı/uygulama şeması, değer/hesap "
+        "bulgularında hesap denklemi ve değer tablosu, sınır bulgularında sınır tablosunun satırı, "
+        "kondansatör/çekme direnci/ısıl bulgularında uygulama notu eklenir. \"Kod\" yeri kodun birebir aramasıyla, "
+        "\"model\" modelin seçip kodun PDF'te birebir doğruladığı alıntıyla bulunmuştur.",
+        "Evidence: the yellow highlight in a datasheet PDF excerpt is the text the finding relies on; in a "
+        "schematic excerpt it is the refdes. Datasheet excerpts (table row, sentence, figure, equation, pin row) "
+        "were selected by the model and verified verbatim in the PDF by code; quotes are the original datasheet "
+        "text.") + "</p>")
     if not data.questions:
-        parts.append("<p>Kartın işlevini etkileyen bulgusu olan soru yok.</p>")
+        parts.append("<p>" + T("Kartın işlevini etkileyen bulgusu olan soru yok.",
+                               "No question has a finding that affects the board's function.") + "</p>")
     for k, (title, items) in enumerate(q_groups):
         parts.append(group_head(f"{title} ({len(items)})", f"gq{k}", _CLASS_COLOR.get(title, ACCENT)))
         parts += [item_html(it) for it in items]
 
-    parts.append(section(f"İşlevi etkileyen sorular dışı uyumsuzluklar ({len(data.issues)}, {len(i_groups)} grup)", "sec_i"))
+    parts.append(section(f"{i_title} ({len(data.issues)}, {len(i_groups)} {T('grup', 'groups')})", "sec_i"))
     if data.issues:
-        parts.append("<p style='font-size:8pt;color:#555'>Türlerine göre gruplu; grup içinde önce önemi yüksek "
-                     "olanlar. Her maddenin altında netlist, datasheet ve şematik kanıtı vardır.</p>")
+        parts.append("<p style='font-size:8pt;color:#555'>" + T(
+            "Türlerine göre gruplu; grup içinde önce önemi yüksek olanlar. Her maddenin altında netlist, datasheet "
+            "ve şematik kanıtı vardır.",
+            "Grouped by kind; highest severity first within a group. Each item has netlist, datasheet and "
+            "schematic evidence.") + "</p>")
     else:
-        parts.append("<p>Kartın işlevini etkileyen sorular dışı uyumsuzluk yok.</p>")
+        parts.append("<p>" + T("Kartın işlevini etkileyen sorular dışı uyumsuzluk yok.",
+                               "No discrepancy outside the questions affects the board's function.") + "</p>")
     for k, (title, items) in enumerate(i_groups):
         parts.append(group_head(f"{title} ({len(items)})", f"gi{k}", ACCENT))
         parts += [issue_html(it) for it in items]
     if data.notes:
-        parts.append(section("Notlar", "sec_n", "#5d6d7e"))
+        parts.append(section(T("Notlar", "Notes"), "sec_n", "#5d6d7e"))
         parts.append("<ul>" + "".join(f"<li style='margin-bottom:3px'>{esc(n)}</li>" for n in data.notes) + "</ul>")
     return f"<html><body style='font-family:{FONT};font-size:9pt;color:#1c2833'>" + "".join(parts) + "</body></html>"
 
@@ -2845,7 +2967,8 @@ def write_report(data: ReportData, path: Path) -> Path:
             painter.setFont(small)
             painter.setPen(QPen(grey))
             painter.drawText(QRectF(0, 0, width, head - 8), Qt.AlignLeft | Qt.AlignVCenter,
-                             f"KARTAI · Tasarım kontrolü · {data.board_name}")
+                             f"KARTAI · {'Design review' if data.lang == 'en' else 'Tasarım kontrolü'} · "
+                             f"{data.board_name}")
             painter.drawText(QRectF(0, 0, width, head - 8), Qt.AlignRight | Qt.AlignVCenter,
                              datetime.now().strftime("%Y-%m-%d"))
             painter.setPen(QPen(line, 1))
@@ -2862,9 +2985,10 @@ def write_report(data: ReportData, path: Path) -> Path:
             painter.drawLine(QPointF(0, y), QPointF(width, y))
             painter.setPen(QPen(grey))
             painter.drawText(QRectF(0, y + 2, width, foot - 6), Qt.AlignRight | Qt.AlignVCenter,
-                             f"Sayfa {i + 1} / {pages}")
+                             f"{'Page' if data.lang == 'en' else 'Sayfa'} {i + 1} / {pages}")
             painter.drawText(QRectF(0, y + 2, width, foot - 6), Qt.AlignLeft | Qt.AlignVCenter,
-                             "Bulgular model yargısıdır; bağlantılar netlist'ten gelir.")
+                             "Findings are model judgements; connections come from the netlist."
+                             if data.lang == "en" else "Bulgular model yargısıdır; bağlantılar netlist'ten gelir.")
     finally:
         painter.end()
     if not path.exists():

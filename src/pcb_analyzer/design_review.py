@@ -26,11 +26,17 @@ from typing import Callable
 
 from .circuit import format_ohm, parse_capacitance, parse_resistance
 from .text import fold, natural_key, norm_token, refdes_prefix
+import functools
+
+from .lang import T, is_en, settings_lang, use_lang, wrap
 
 OK, BAD, PARTIAL, UNKNOWN, PENDING = "uygun", "uygun_degil", "kismen", "degerlendirilemedi", "model_bekliyor"
 STATUSES = (OK, BAD, PARTIAL, UNKNOWN)
 STATUS_LABELS = {OK: "Uygun", BAD: "Uygun değil", PARTIAL: "Kısmen", UNKNOWN: "Değerlendirilemedi",
                  PENDING: "Model bekliyor"}
+# İngilizce rapor (kullanıcı isteği, 2026-12-22)
+STATUS_LABELS_EN = {OK: "Compliant", BAD: "Not compliant", PARTIAL: "Partially", UNKNOWN: "Not evaluated",
+                    PENDING: "Waiting for model"}
 SOURCE_LABELS = {"code": "Kod", "hybrid": "Kod + model", "model": "Model", "none": "Veri yok"}
 CARD = "KART"
 MAX_FINDINGS = 80
@@ -211,6 +217,30 @@ class Issue:
 
 
 SEVERITY_LABELS = {"high": "Yüksek", "medium": "Orta", "low": "Düşük", None: "-"}
+SEVERITY_LABELS_EN = {"high": "High", "medium": "Medium", "low": "Low", None: "-"}
+
+
+def status_label(key, default=None) -> str:
+    """Sonucun seçili dildeki adı (bkz. ``lang``)."""
+    labels = STATUS_LABELS_EN if is_en() else STATUS_LABELS
+    return labels.get(key, key if default is None else default)
+
+
+def severity_label(key, default=None) -> str:
+    labels = SEVERITY_LABELS_EN if is_en() else SEVERITY_LABELS
+    return labels.get(key, key if default is None else default)
+
+
+_CLASS_WORDS_EN = {"hata": "Error", "tavsiye": "Recommendation", "yuksek": "High", "orta": "Medium",
+                   "dusuk": "Low", "kritik": "High", "sinifsiz": "Unclassified"}
+
+
+def class_label(text) -> str:
+    """Kritiklik ("Hata/Yüksek", "Sınıfsız") seçili dilde: İngilizcede "Error/High"."""
+    text = str(text or "")
+    if not is_en():
+        return text
+    return "/".join(_CLASS_WORDS_EN.get(fold(w).strip(), w.strip()) for w in text.split("/"))
 ISSUE_GROUP = "Sorular dışı uyumsuzluk"
 
 
@@ -599,12 +629,12 @@ class BoardView:
             name = self.ds_name(r, p)
             if n and self.is_rail(n):
                 v = self.rail_v(n)
-                conn = f"ray {n}" + (f" ({v:g} V)" if v is not None else "")
+                conn = T("ray ", "rail ") + n + (f" ({v:g} V)" if v is not None else "")
             elif n:
                 parts = [f"{x}.{q}" for x, q in self.others(n, r)][:8]
-                conn = f"{n}: {', '.join(parts) or 'başka parça yok'}"
+                conn = f"{n}: {', '.join(parts) or T('başka parça yok', 'no other part')}"
             else:
-                conn = "bağlantısız"
+                conn = T("bağlantısız", "unconnected")
             out.append(f"{r}.{p}" + (f" ({name})" if name and name != p else "") + f" -> {conn}")
         return out
 
@@ -2265,7 +2295,7 @@ def _is_warning(fd: dict, text: str) -> bool:
     v = fd.get("warning")
     if isinstance(v, str):
         v = fold(v).strip() in ("true", "evet", "yes")
-    return v is True or fold(text).lstrip().startswith("uyari")
+    return v is True or fold(text).lstrip().startswith(("uyari", "warning"))
 
 
 def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, dict], list[str]]:
@@ -2303,19 +2333,23 @@ def _parse_answers(obj, asked: set[str], refdes: set[str]) -> tuple[dict[str, di
             text = str(fd["text"]).strip()
             bad = [r for r in refs if r not in good]
             if bad:
-                text += f" [kod: kartta olmayan refdes atıldı: {', '.join(bad)}]"
+                text += T(f" [kod: kartta olmayan refdes atıldı: {', '.join(bad)}]",
+                          f" [code: refdes not on the board removed: {', '.join(bad)}]")
             aff, impact = _impact(fd)
             warn = _is_warning(fd, text)
-            if warn and not fold(text).startswith("uyari"):
-                text = "UYARI: " + text
+            if warn and not fold(text).startswith(("uyari", "warning")):
+                text = T("UYARI: ", "WARNING: ") + text
             findings.append({"text": text, "refs": good, "affects_function": aff, "impact": impact, "warning": warn})
         reasoning = str(it.get("reasoning") or "").strip()
         # Konnektörden gelen girişte eksik pull-up/pull-down uyarıdır (kullanıcı kararı, 2026-12-18): bulguların
         # hepsi uyarıysa "uygun değil" olmaz, "kısmen" olur.
         if status == BAD and findings and all(f["warning"] for f in findings):
             status = PARTIAL
-            reasoning += (" " if reasoning else "") + ("[kod: bulguların hepsi konnektörden gelen sinyal uyarısı "
-                                                       "(karşı kartta olabilir); 'uygun değil' yerine 'kısmen'.]")
+            reasoning += (" " if reasoning else "") + T(
+                "[kod: bulguların hepsi konnektörden gelen sinyal uyarısı (karşı kartta olabilir); 'uygun değil' "
+                "yerine 'kısmen'.]",
+                "[code: all findings are warnings about connector-fed signals (the bias may be on the mating board); "
+                "'partially' instead of 'not compliant'.]")
         got[qid] = {"status": status, "reasoning": reasoning, "findings": findings}
     missing = sorted(asked - set(got))
     if missing:
@@ -2390,12 +2424,13 @@ def _parse_issues(obj, refdes: set[str]) -> list[dict]:
         good = [r for r in refs if r.split(".")[0] in refdes]
         bad = [r for r in refs if r not in good]
         if bad:
-            text += f" [kod: kartta olmayan refdes atıldı: {', '.join(bad)}]"
+            text += T(f" [kod: kartta olmayan refdes atıldı: {', '.join(bad)}]",
+                      f" [code: refdes not on the board removed: {', '.join(bad)}]")
         sev = fold(str(it.get("severity") or "")).strip()
         sev = {"yuksek": "high", "orta": "medium", "dusuk": "low"}.get(sev, sev)
         aff, impact = _impact(it)
-        if _is_warning(it, text) and not fold(text).startswith("uyari"):
-            text = "UYARI: " + text
+        if _is_warning(it, text) and not fold(text).startswith(("uyari", "warning")):
+            text = T("UYARI: ", "WARNING: ") + text
         out.append({"kind": str(it.get("kind") or "").strip() or "diğer", "text": text, "refs": good,
                     "affects_function": aff, "impact": impact,
                     "datasheet_claim": str(it.get("datasheet_claim") or "").strip(),
@@ -2449,7 +2484,7 @@ def run_model_checks(view: BoardView, answers: list[Answer], client, settings, b
         parts = by_q.get(a.qid) or []
         if not parts:
             a.status = UNKNOWN
-            a.summary = (a.summary + " " if a.summary else "") + "Model cevabı alınamadı."
+            a.summary = (a.summary + " " if a.summary else "") + T("Model cevabı alınamadı.", "No model answer.")
             continue
         a.status = _merge_all(parts)[0]
         a.source = a.method
@@ -2564,17 +2599,22 @@ def code_result(doc: dict, settings, board=None, source: str = "") -> ReviewResu
 def analysis_issues(doc: dict) -> list[Issue]:
     """Analiz dosyasının uyumsuzluk kayıtları (kod tespiti + modelin kararı) "sorular dışı" listesine."""
     from .discrepancy import KIND_LABELS
-    decisions = {"netlist_trusted": "netlist doğru kabul edildi", "datasheet_trusted": "datasheet doğru kabul edildi",
-                 "unresolved": "çözülmedi"}
+    decisions = ({"netlist_trusted": "netlist trusted", "datasheet_trusted": "datasheet trusted",
+                  "unresolved": "unresolved"} if is_en() else
+                 {"netlist_trusted": "netlist doğru kabul edildi", "datasheet_trusted": "datasheet doğru kabul edildi",
+                  "unresolved": "çözülmedi"})
     out = []
     for d in doc.get("discrepancies") or []:
         if not isinstance(d, dict):
             continue
         dec = decisions.get(d.get("model_decision"), d.get("model_decision") or "")
-        reasoning = "; ".join(x for x in (f"Karar: {dec}" if dec else "", d.get("reasoning") or "",
-                                          "insan kontrolü gerekli" if d.get("needs_human_check") else "") if x)
+        reasoning = "; ".join(x for x in (T("Karar: ", "Decision: ") + dec if dec else "", d.get("reasoning") or "",
+                                          T("insan kontrolü gerekli", "human check needed")
+                                          if d.get("needs_human_check") else "") if x)
+        kind_label = (str(d.get("kind") or "").replace("_", " ") if is_en()
+                      else KIND_LABELS.get(d.get("kind"), d.get("kind") or ""))
         out.append(Issue(str(d.get("id") or ""), d.get("kind") or "",
-                         f"{d.get('refdes') or ''}: {KIND_LABELS.get(d.get('kind'), d.get('kind') or '')}",
+                         f"{d.get('refdes') or ''}: {kind_label}",
                          list(d.get("pins") or []) or ([d["refdes"]] if d.get("refdes") else []), d.get("block_id"),
                          d.get("datasheet_claim") or "", d.get("netlist_evidence") or "", reasoning,
                          d.get("severity"), "analiz"))
@@ -2594,7 +2634,7 @@ def run_review(doc: dict, settings, board=None, client=None, budget_tokens: int 
     result = code_result(doc, settings, board, source)
     result.model = model_name
     if client is None:
-        mark_unanswered(result.answers, "Model seçilmediği için değerlendirilmedi.")
+        mark_unanswered(result.answers, T("Model seçilmediği için değerlendirilmedi.", "Not evaluated: no model selected."))
         return result
     view = BoardView(with_board_datasheets(doc, board)[0], board, settings)
     calls, notes = run_model_checks(view, result.answers, client, settings, budget_tokens, chars_per_token, max_rounds,
@@ -3447,22 +3487,28 @@ def run_board_stage(view: BoardView, answers: list[Answer], by_q: dict, question
                 new = PARTIAL
         if new == NA:
             a.status = UNKNOWN
-            a.summary = "Kart geneli (2. aşama): kartta bu soruyla ilgili devre yok (\"uygulanmaz\")."
+            a.summary = T("Kart geneli (2. aşama): kartta bu soruyla ilgili devre yok (\"uygulanmaz\").",
+                          "Whole board (stage 2): the board has no circuit for this question (\"not applicable\").")
         else:
             a.status = new
-            label_old = STATUS_LABELS.get(old, old) if old != PENDING else "cevapsız"
-            a.summary = (f"Kart geneli (2. aşama) karar: {STATUS_LABELS.get(new, new)}"
-                         + (f" (1. aşama: {label_old})." if old != new else " (1. aşamayla aynı)."))
+            label_old = status_label(old) if old != PENDING else T("cevapsız", "no answer")
+            a.summary = (T("Kart geneli (2. aşama) karar: ", "Whole board (stage 2) decision: ") + status_label(new)
+                         + (T(f" (1. aşama: {label_old}).", f" (stage 1: {label_old}).") if old != new
+                            else T(" (1. aşamayla aynı).", " (same as stage 1).")))
         if downgraded:
-            a.summary += (f" Gönderilemeyen datasheet'e ({'; '.join(downgraded)}) dayandığı için \"uygun\" "
-                          "yerine \"kısmen\".")
-        stage1_notes = [f"1. aşama — {n}" for n in a.model_notes]
-        stage1_findings = [f"1. aşama bulgusu ({fd.block_id or CARD}): {fd.text}" for fd in a.findings]
+            a.summary += T(f" Gönderilemeyen datasheet'e ({'; '.join(downgraded)}) dayandığı için \"uygun\" "
+                           "yerine \"kısmen\".",
+                           f" \"Partially\" instead of \"compliant\": it relies on datasheets that could not be "
+                           f"sent ({'; '.join(downgraded)}).")
+        stage1_notes = [T("1. aşama — ", "Stage 1 — ") + n for n in a.model_notes]
+        stage1_findings = [T("1. aşama bulgusu", "Stage 1 finding") + f" ({fd.block_id or CARD}): {fd.text}"
+                           for fd in a.findings]
         a.model_notes, a.findings = [], []
         for x in res:
-            prefix = "Kart geneli" + (f" (datasheet grubu {x['part']})" if x.get("part") else "")
+            prefix = T("Kart geneli", "Whole board") + (T(f" (datasheet grubu {x['part']})", f" (datasheet group "
+                                                                                    f"{x['part']})") if x.get("part") else "")
             if x["reasoning"]:
-                a.model_notes.append(f"{prefix} [{STATUS_LABELS.get(x['status'], x['status'])}] {x['reasoning']}")
+                a.model_notes.append(f"{prefix} [{status_label(x['status'])}] {x['reasoning']}")
             for fd in x["findings"]:
                 a.findings.append(Finding(fd["text"], fd["refs"], None, "model", fd.get("affects_function"),
                                           fd.get("impact", "")))
@@ -3478,6 +3524,16 @@ def run_board_stage(view: BoardView, answers: list[Answer], by_q: dict, question
 BRS_MISSING = "BRS'ye bağımlı soru: BRS dosyası yüklenmediği için değerlendirilmedi."
 
 
+def _review_language(fn):
+    """Kontrol ayardaki dilde çalışır (``lang``): kod metinleri ``T`` ile, model istemleri istemci sarmalayıcısıyla."""
+    @functools.wraps(fn)
+    def inner(doc, settings, board=None, client=None, *args, **kw):
+        with use_lang(settings_lang(settings)):
+            return fn(doc, settings, board, wrap(client), *args, **kw)
+    return inner
+
+
+@_review_language
 def run_all_model_review(doc: dict, settings, board=None, client=None, budget_tokens: int = 40_000,
                          chars_per_token: float = 3.0, max_rounds: int = 3, max_output_tokens: int = 8192,
                          progress=None, cancelled=None, source: str = "", model_name: str | None = None,
@@ -3515,7 +3571,7 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
         result.notes.append(f"{sum(a.brs for a in answers)} BRS'ye bağımlı soru modele sorulmadı (BRS dosyası "
                             "yüklenmedi).")
     if client is None:
-        mark_unanswered(answers, "Model seçilmediği için değerlendirilmedi.")
+        mark_unanswered(answers, T("Model seçilmediği için değerlendirilmedi.", "Not evaluated: no model selected."))
         return result
     requests = build_all_model_requests(view, questions, settings, budget_tokens, chars_per_token,
                                         max_output_tokens, board)
@@ -3558,7 +3614,7 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
         for qid, ans in got.items():
             by_q[qid].append((group, ans))
         for it in found:
-            key = (frozenset(it["refs"]), fold(it["text"].split(" [kod:")[0]))
+            key = (frozenset(it["refs"]), fold(re.split(r" \[(?:kod|code):", it["text"])[0]))
             if key in seen_issues:
                 continue
             seen_issues.add(key)
@@ -3572,15 +3628,20 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
             continue                       # durdurulduysa/cevap yoksa aşağıda işaretlenir
         a.status, all_na = _merge_all(parts)
         scopes = [g for g, p in parts if p["status"] != NA]
-        a.summary = ("Model: kartta bu soruyla ilgili devre yok (her kapsamda \"uygulanmaz\")." if all_na else
-                     f"Model {len(parts)} kapsamda değerlendirdi" + (f" ({len(parts) - len(scopes)} kapsamda uygulanmaz)."
-                                                                       if len(scopes) < len(parts) else "."))
+        if is_en():
+            a.summary = ("Model: the board has no circuit for this question (\"not applicable\" in every scope)."
+                         if all_na else f"Model evaluated {len(parts)} scopes"
+                         + (f" (not applicable in {len(parts) - len(scopes)})." if len(scopes) < len(parts) else "."))
+        else:
+            a.summary = ("Model: kartta bu soruyla ilgili devre yok (her kapsamda \"uygulanmaz\")." if all_na else
+                         f"Model {len(parts)} kapsamda değerlendirdi" + (
+                             f" ({len(parts) - len(scopes)} kapsamda uygulanmaz)." if len(scopes) < len(parts) else "."))
         for group, ans in parts:
             if ans["status"] == NA:
                 continue
             prefix = "" if len(scopes) == 1 else f"{group}: "
             if ans["reasoning"]:
-                a.model_notes.append(prefix + f"[{STATUS_LABELS.get(ans['status'], ans['status'])}] " + ans["reasoning"])
+                a.model_notes.append(prefix + f"[{status_label(ans['status'])}] " + ans["reasoning"])
             for fd in ans["findings"]:
                 a.findings.append(Finding(fd["text"], fd["refs"], None if group == CARD else group, "model",
                                           fd.get("affects_function"), fd.get("impact", "")))
@@ -3593,10 +3654,11 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
         report(1, 1, "Uyumsuzlukların işlev etkisi")
         assess_impacts(result, client, max_rounds, cancelled)
     report(1, 1, "Tamamlandı")
-    mark_unanswered(answers, "Model cevabı alınamadı.")
+    mark_unanswered(answers, T("Model cevabı alınamadı.", "No model answer."))
     return result
 
 
+@_review_language
 def run_issues_review(doc: dict, settings, board=None, client=None, budget_tokens: int = 40_000,
                       chars_per_token: float = 3.0, max_rounds: int = 3, max_output_tokens: int = 8192,
                       progress=None, cancelled=None, source: str = "", model_name: str | None = None,
@@ -3646,7 +3708,7 @@ def run_issues_review(doc: dict, settings, board=None, client=None, budget_token
         if problem:
             result.notes.append(f"{label}: {problem}")
         for it in found:
-            key = (frozenset(it["refs"]), fold(it["text"].split(" [kod:")[0]))
+            key = (frozenset(it["refs"]), fold(re.split(r" \[(?:kod|code):", it["text"])[0]))
             if key in seen:
                 continue
             seen.add(key)
