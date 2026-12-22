@@ -79,6 +79,9 @@ class ModelForm(QWidget):
         self.api_url = QLineEdit()
         self.api_url.setPlaceholderText("https://sirket-ici-sunucu/v1")
         self.model_name = QLineEdit()
+        self.user_name = QLineEdit()
+        self.user_name.setPlaceholderText("ör. ad.soyad")
+        self.user_name.setToolTip("Yalnız ileride veri toplamak için saklanır; API'ye gönderilmez.")
 
         self.api_key = QLineEdit()
         self.api_key.setEchoMode(QLineEdit.Password)
@@ -132,6 +135,7 @@ class ModelForm(QWidget):
         form.addRow(self.enabled)
         form.addRow("API URL", self.api_url)
         form.addRow("Model adı", self.model_name)
+        form.addRow("Kullanıcı adı", self.user_name)
         form.addRow("API anahtarı", key_row)
         form.addRow("", self.key_status)
         form.addRow(self.test_button)
@@ -162,6 +166,7 @@ class ModelForm(QWidget):
         self.display_name.setText(m.display_name)
         self.api_url.setText(m.api_url)
         self.model_name.setText(m.model_name)
+        self.user_name.setText(m.user_name)
         self.timeout.setValue(m.timeout_s)
         self.context_window.setValue(m.context_window)
         self.max_output.setValue(m.max_output_tokens)
@@ -184,6 +189,7 @@ class ModelForm(QWidget):
         m.display_name = self.display_name.text().strip() or self.model_id
         m.api_url = self.api_url.text().strip()
         m.model_name = self.model_name.text().strip()
+        m.user_name = self.user_name.text().strip()
         m.timeout_s = self.timeout.value()
         m.context_window = self.context_window.value()
         m.max_output_tokens = self.max_output.value()

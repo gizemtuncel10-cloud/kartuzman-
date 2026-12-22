@@ -67,6 +67,7 @@ Her model (`model1`, `model2`, `model3`) kendi sekmesindedir:
 | Bu model kullanılsın | İşaretli olmayan model hiç çağrılmaz. |
 | API URL | `https://sunucu`, `https://sunucu/v1` veya tam `/v1/chat/completions` adresi. |
 | Model adı | Sunucudaki model kimliği. |
+| Kullanıcı adı | Sizin adınız (ör. ad.soyad). Yalnız ileride veri toplamak için ayar dosyasında saklanır; API'ye gönderilmez. |
 | API anahtarı | İşletim sisteminin anahtar deposuna (keyring) kaydedilir, ayar dosyasına yazılmaz. `Anahtarı sil` ile kaldırılır. Bazı bilgisayarlarda (ör. program ağ klasöründen açıldığında) Windows anahtar deposu kullanılamaz; o zaman anahtar durumunun yanında bu yazar ve anahtar yalnız program açıkken tutulur. Kalıcı olsun isterseniz anahtarı `PCB_ANALYZER_API_KEY_MODEL1` (MODEL2, MODEL3) ortam değişkenine yazın. |
 
 **Bağlantıyı test et** düğmesi formdaki (henüz kaydedilmemiş) değerlerle kısa bir istek gönderir. Cevap süresini, `usage` bilgisini ve JSON modunun desteklenip desteklenmediğini gösterir.

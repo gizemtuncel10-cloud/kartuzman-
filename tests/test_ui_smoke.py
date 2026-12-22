@@ -49,6 +49,7 @@ def test_settings_save_persists_and_stores_key_outside_file(window, tmp_path):
     form = page.model_forms["model2"]
     form.api_url.setText("https://ic-sunucu/v1")
     form.model_name.setText("m2")
+    form.user_name.setText("ad.soyad")
     page.model_forms["model1"].api_url.setText("https://ic-sunucu/v1")
     page.model_forms["model1"].model_name.setText("m1")
     form.api_key.setText("cok-gizli-anahtar")
@@ -63,6 +64,13 @@ def test_settings_save_persists_and_stores_key_outside_file(window, tmp_path):
 
     saved = load_config()
     assert saved.model("model2").api_url == "https://ic-sunucu/v1"
+    assert saved.model("model2").user_name == "ad.soyad"                 # yalnız saklanır (2026-12-22)
+    from PySide6.QtWidgets import QFormLayout
+    lay = form.api_url.parentWidget().layout()
+    labels = [lay.itemAt(r, QFormLayout.ItemRole.LabelRole).widget().text() for r in range(lay.rowCount())
+              if lay.itemAt(r, QFormLayout.ItemRole.LabelRole) is not None and lay.itemAt(r, QFormLayout.ItemRole.LabelRole).widget()]
+    order = [lb for lb in labels if lb in ("API URL", "Model adı", "Kullanıcı adı", "API anahtarı")]
+    assert order == ["API URL", "Model adı", "Kullanıcı adı", "API anahtarı"]
     assert saved.thresholds.rail_ic_count == 4
     # Çalıştırma ekranı devre dışı veya adresi olmayan modeli seçemez -> 2 model modu
     assert window.run_page.selected_models() == ["model1", "model2"]

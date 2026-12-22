@@ -24,6 +24,8 @@ class ModelConfig:
     display_name: str = "model1"
     api_url: str = ""
     model_name: str = ""
+    # kullanıcı adı (kullanıcı isteği, 2026-12-22): yalnız ileride veri toplamak için saklanır; API'ye gönderilmez
+    user_name: str = ""
     timeout_s: float = 300.0         # akışlı cevapta: iki parça arasında en uzun sessizlik
     context_window: int = 128_000
     max_output_tokens: int = 8_192

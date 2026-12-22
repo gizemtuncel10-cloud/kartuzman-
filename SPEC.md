@@ -377,7 +377,7 @@ Sonuç ile soru-cevap arasındaki ekran. Kullanıcının tasarım gözden geçir
 
 ## 7. Model ayarları (arayüzden girilir, 3 adet)
 
-Her model için: görünen ad (model1/2/3), API URL, model adı, API anahtarı, zaman aşımı, bağlam penceresi, maks. çıktı token'ı, sıcaklık (varsayılan düşük, örn. 0.1), SSL doğrulama (açık/kapalı/özel CA dosyası), kullanılsın/kullanılmasın seçimi, rol seçimleri (üretici, hakem, özet yazarı).
+Her model için: görünen ad (model1/2/3), API URL, model adı, kullanıcı adı (kullanıcı isteği, 2026-12-22: yalnız ileride veri toplamak için ayar dosyasında saklanır, API'ye gönderilmez; formda URL, model adı, kullanıcı adı, API anahtarı sırasıyla), API anahtarı, zaman aşımı, bağlam penceresi, maks. çıktı token'ı, sıcaklık (varsayılan düşük, örn. 0.1), SSL doğrulama (açık/kapalı/özel CA dosyası), kullanılsın/kullanılmasın seçimi, rol seçimleri (üretici, hakem, özet yazarı).
 
 - Varsayılan API formatı: OpenAI uyumlu `/v1/chat/completions`. Farklıysa `llm/client.py` içinde adapter eklenir.
 - "Bağlantıyı test et" düğmesi. Cevaptaki `usage` bilgisi okunur.
