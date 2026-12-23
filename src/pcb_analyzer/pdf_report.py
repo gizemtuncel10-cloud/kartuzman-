@@ -2452,6 +2452,14 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
     return data
 
 
+def href_url(url: str) -> str:
+    """Bağlantı adresini href içine yazar. Qt `&amp;` gibi HTML varlıklarını href'te
+    çözmeden PDF'e yazdığı için (sunucu "amp;verdict" görüyordu) `&` olduğu gibi kalır;
+    yalnız özniteliği bozabilecek karakterler yüzde kodlanır."""
+    return (url.replace("'", "%27").replace('"', "%22").replace("<", "%3C")
+            .replace(">", "%3E").replace(" ", "%20"))
+
+
 def feedback_link(base: str, params: dict, **extra) -> str:
     """Geri bildirim adresi: ``base`` + sorgu parametreleri (``base`` zaten ``?`` içeriyorsa ``&`` ile)."""
     from urllib.parse import urlencode
@@ -2783,7 +2791,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
             url = feedback_link(data.feedback_url, data.feedback_params, id=it.ref_id, section=section,
                                 finding=finding or "", verdict=verdict)
             cells.append(f"<td bgcolor='{tint}' style='border:1px solid {color};border-color:{color}' "
-                         f"align='center'><a href='{esc(url, quote=True)}' style='color:{color};font-weight:bold;"
+                         f"align='center'><a href='{href_url(url)}' style='color:{color};font-weight:bold;"
                          f"font-size:7.5pt;text-decoration:underline'>{esc(label)}</a></td>")
         if finding is None:
             return ("<table cellspacing='3' cellpadding='3' border='0' align='right' "

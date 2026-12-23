@@ -868,3 +868,9 @@ def test_feedback_links(pdfs, tmp_path):
                 raw.FPDFAction_GetURIPath(pdf.raw, action, buf, n)
                 uris.append(buf.value.decode())
     assert any("verdict=true" in u for u in uris) and any("verdict=false_alarm" in u for u in uris)
+    # Sunucu parametreleri ayrıştırabilmeli: "&amp;" yazılırsa "amp;verdict" olur (kullanıcı bildirimi).
+    fb = [u for u in uris if "verdict=" in u]
+    assert all("&amp;" not in u for u in fb)
+    for u in fb:
+        q = parse_qs(urlparse(u).query)
+        assert q["k"] == ["1"] and q["verdict"][0] in ("true", "false_alarm") and q["id"] and q["section"]
