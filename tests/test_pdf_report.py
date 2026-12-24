@@ -930,6 +930,10 @@ def test_english_report_translates_questions():
                 return FakeRes(json.dumps({"translations": [
                     dict({"id": it["id"], "q": "EN: " + it["q"]}, **({"how": "EN how"} if it.get("how") else {}))
                     for it in items]}))
+            if "names of functional blocks" in sys_msg:
+                names = json.loads(messages[1]["content"])["names"]
+                return FakeRes(json.dumps({"translations": [{"id": n["id"], "en": "EN block " + n["tr"]}
+                                                            for n in names]}))
             return FakeRes("{}")
 
     result = review_result()
@@ -943,6 +947,10 @@ def test_english_report_translates_questions():
     assert "EN how" in page and "R7 değerini kontrol et" not in page
     assert [a.question for a in result.answers] == original            # sonuç verisi değişmedi
     assert any("translated from Turkish into English" in n for n in data.notes)
+    doc = board_doc()
+    names = [b["name"] for b in doc.get("blocks", []) if b.get("name")]
+    assert names and all(f"EN block {n}" in page for n in names)
+    assert all(not b["name"].startswith("EN block") for b in doc["blocks"] if b.get("name"))
     tr = pr.build_report(result, board_doc(), settings=DesignReviewSettings(report_language="tr"), client=Tr())
     assert all(not it.title.split(". ", 1)[1].startswith("EN:") for it in tr.checklist)
     none = pr.build_report(result, board_doc(), settings=en, client=None)

@@ -2500,6 +2500,58 @@ def translate_questions(answers: list, client, cancelled=None) -> tuple[list, li
     return out, notes
 
 
+SYSTEM_TRANSLATE_NAMES = """You translate the names of functional blocks of an electronic board from Turkish into \
+English for an English report (e.g. "Fotodiyot TIA Ön Yükselteç Bloğu" -> "Photodiode TIA Preamplifier Block"). Use \
+standard electronics terminology, keep reference designators, part numbers, net names, channel letters and values \
+exactly as written; a name that is already English stays as it is. Answer ONLY with JSON: \
+{"translations": [{"id": 1, "en": "..."}]} with one entry per id."""
+NAME_BATCH = 40
+
+
+def translate_block_names(doc: dict, client, cancelled=None) -> tuple[dict, list[str]]:
+    """İngilizce PDF'te blok adları da İngilizce (kullanıcı bildirimi, 2026-12-24: "B02 · Fotodiyot TIA…" Türkçe
+    kalmıştı). Analiz belgesinin blok adları çevrilmiş kopyası döner; analiz dosyası değişmez. (belge, notlar)"""
+    blocks = doc.get("blocks") if isinstance(doc, dict) else None
+    names = sorted({str(b.get("name")).strip() for b in blocks or [] if isinstance(b, dict) and b.get("name")})
+    if not names or client is None:
+        return doc, []
+    from .llm.client import JSONParseError, parse_json_response
+    tr_map: dict[str, str] = {}
+    calls, notes = 0, []
+    for i in range(0, len(names), NAME_BATCH):
+        if cancelled and cancelled():
+            break
+        batch = names[i:i + NAME_BATCH]
+        calls += 1
+        try:
+            res = client.chat([{"role": "system", "content": SYSTEM_TRANSLATE_NAMES},
+                               {"role": "user", "content": json.dumps(
+                                   {"names": [{"id": k + 1, "tr": n} for k, n in enumerate(batch)]},
+                                   ensure_ascii=False)}], json_mode=True)
+            obj = parse_json_response(res.content or "")
+        except (JSONParseError, Exception) as exc:      # noqa: BLE001 - çeviri raporu durdurmasın
+            notes.append(f"Block name translation failed: {type(exc).__name__}: {exc}")
+            continue
+        items = obj.get("translations") if isinstance(obj, dict) else obj
+        for it in items if isinstance(items, list) else []:
+            try:
+                k = int(it.get("id")) - 1
+            except (AttributeError, TypeError, ValueError):
+                continue
+            en = str(it.get("en") or "").strip()
+            if 0 <= k < len(batch) and en:
+                tr_map[batch[k]] = en[:200]
+    if not tr_map:
+        return doc, notes or ["Block names could not be translated; shown in Turkish."]
+    new = dict(doc)
+    new["blocks"] = [dict(b, name=tr_map.get(str(b.get("name")).strip(), b.get("name")))
+                     if isinstance(b, dict) and b.get("name") else b for b in blocks]
+    missing = len(names) - len(tr_map)
+    notes.append(f"Block names were translated from Turkish into English with the model ({len(tr_map)} names, "
+                 f"{calls} calls)" + (f"; {missing} left in Turkish." if missing else "."))
+    return new, notes
+
+
 def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, datasheet_pdf_dir=None,
                  schematic_pdf=None, client=None, report=None, cancelled=None, user_name: str = "") -> ReportData:
     """Rapor verisi (görüntüler dahil); arka plan iş parçacığında çalışabilir. Dil ayardan (``report_language``);
@@ -2510,7 +2562,9 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
     feedback_result = result
     with use_lang(lang):
         if lang == "en":        # sorular da İngilizce (yalnız PDF; kullanıcı isteği, 2026-12-24)
-            answers, q_notes = translate_questions(result.answers, client, cancelled)   # sarmasız: istemdeki "Turkish" kalmalı
+            answers, q_notes = translate_questions(result.answers, client, cancelled)
+            doc, name_notes = translate_block_names(doc, client, cancelled)
+            q_notes += name_notes   # sarmasız: istemdeki "Turkish" kalmalı
             result = copy.copy(result)
             result.answers = answers
         data = _build_report(result, doc, board, settings, datasheet_pdf_dir, schematic_pdf, wrap(client), report,
