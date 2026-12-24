@@ -884,3 +884,28 @@ def test_feedback_links(pdfs, tmp_path):
             assert q["finding_text"][0] and len(q["finding_text"][0]) <= pr.FEEDBACK_TEXT_MAX
         assert len(q.get("answer", [""])[0]) <= pr.FEEDBACK_TEXT_MAX
     assert any("finding" in parse_qs(urlparse(u).query) for u in fb)
+
+
+def test_no_stage_wording_in_report():
+    """Raporda "1. aşama / Stage 1 finding" gibi aşama ifadeleri yazmaz (kullanıcı isteği, 2026-12-24); 2. aşamanın
+    gerekçesi önekisiz kalır, veri (sonuç nesnesi) değişmez."""
+    from pcb_analyzer.config import DesignReviewSettings
+    for lang, dec, s1n, s1f, wb in (
+            ("tr", "Kart geneli (2. aşama) karar: Uygun değil (1. aşama: Kısmen).", "1. aşama — ", "1. aşama bulgusu",
+             "Kart geneli"),
+            ("en", "Whole board (stage 2) decision: Not compliant (stage 1: Partially).", "Stage 1 — ",
+             "Stage 1 finding", "Whole board")):
+        result = review_result()
+        a = result.answers[0]
+        a.summary = dec
+        a.model_notes = [f"{wb} [X] R7 100k, datasheet 10k istiyor.", s1n + "eski gerekçe", s1f + " (B01): eski bulgu"]
+        settings = DesignReviewSettings(report_language=lang, feedback_url="http://s/fb")
+        page = pr.report_html(pr.build_report(result, board_doc(), settings=settings), {})
+        for word in ("1. aşama", "2. aşama", "Stage 1", "stage 1", "stage 2", "eski gerekçe", "eski bulgu", "[X]"):
+            assert word not in page, (lang, word)
+        assert "R7 100k, datasheet 10k istiyor." in page
+        assert a.summary == dec and len(a.model_notes) == 3            # veri değişmedi
+        summary, notes = pr.report_answer(a)
+        assert summary == "" and notes == ["R7 100k, datasheet 10k istiyor."]
+    a.summary = 'Kart geneli (2. aşama): kartta bu soruyla ilgili devre yok ("uygulanmaz").'
+    assert pr.report_answer(a)[0].startswith("Kartta bu soruyla")

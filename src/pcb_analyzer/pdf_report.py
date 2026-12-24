@@ -2468,9 +2468,30 @@ def short_text(text: str, limit: int = FEEDBACK_TEXT_MAX) -> str:
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
+# Aşama ifadeleri raporda yazılmaz (kullanıcı isteği, 2026-12-24: "raporda stage 1 finding gibi şeyler yazmasın"):
+# 2. aşamanın (kart geneli) özeti "Kart geneli (2. aşama) karar: … (1. aşama: …)." ve notlara eklenen 1. aşama gerekçe /
+# bulguları PDF'te atlanır, kalan notlardaki "Kart geneli [Sonuç]" öneki silinir. Veri (.json/.md/.xlsx) değişmez.
+_STAGE1_NOTE = re.compile(r"^(1\. aşama( bulgusu)?|Stage 1( finding)?)\b")
+_STAGE2_DECISION = re.compile(r"^(Kart geneli \(2\. aşama\) karar: .*?\((1\. aşama: [^)]*|1\. aşamayla aynı)\)\."
+                              r"|Whole board \(stage 2\) decision: .*?\((stage 1: [^)]*|same as stage 1)\)\.)\s*")
+_STAGE2_PREFIX = re.compile(r"^(Kart geneli \(2\. aşama\):|Whole board \(stage 2\):)\s*")
+_STAGE2_NOTE = re.compile(r"^(Kart geneli|Whole board)( \((datasheet grubu|datasheet group) \d+\))? \[[^\]]*\]\s*")
+
+
+def report_answer(a) -> tuple[str, list[str]]:
+    """Raporda yazılacak cevap ve gerekçe notları (aşama ifadeleri olmadan)."""
+    summary = _STAGE2_DECISION.sub("", (a.summary or "").strip())
+    if _STAGE2_PREFIX.match(summary):
+        summary = _STAGE2_PREFIX.sub("", summary)
+        summary = summary[:1].upper() + summary[1:]
+    notes = [_STAGE2_NOTE.sub("", n) for n in a.model_notes if not _STAGE1_NOTE.match(n)]
+    return summary.strip(), [n for n in notes if n.strip()]
+
+
 def _answer_feedback(a) -> dict:
+    summary, notes = report_answer(a)
     return {"question": " ".join((a.question or "").split()), "result": dr.status_label(a.status),
-            "answer": short_text(a.summary)}
+            "answer": short_text(summary or (notes[0] if notes else ""))}
 
 
 def href_url(url: str) -> str:
@@ -2512,9 +2533,10 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
                               group=dr.label_title(dr.answer_label(a)), anchor=f"q_{_anchor(a.qid)}", short=a.question,
                               ref_id=a.qid, feedback=_answer_feedback(a))
             item.lines.append((T("Kritiklik", "Criticality"), dr.class_label(a.criticality) or "-"))
-            if a.summary:
-                item.lines.append((T("Cevap ve gerekçe", "Answer and reasoning"), a.summary))
-            for n in a.model_notes:
+            summary, notes = report_answer(a)
+            if summary:
+                item.lines.append((T("Cevap ve gerekçe", "Answer and reasoning"), summary))
+            for n in notes:
                 item.lines.append((T("Model notu", "Model note"), n))
             if a.how_to_check:
                 item.lines.append((T("Nasıl doğrulanır", "How to verify"), a.how_to_check))
@@ -2650,9 +2672,10 @@ def checklist_items(result: dr.ReviewResult, detail_anchors: dict[str, str] | No
                             ref_id=a.qid, feedback=_answer_feedback(a))
             if a.criticality:
                 it.lines.append((T("Kritiklik (Excel)", "Criticality (Excel)"), dr.class_label(a.criticality)))
-            if a.summary:
-                it.lines.append((T("Cevap", "Answer"), a.summary))
-            for n in a.model_notes:
+            summary, notes = report_answer(a)
+            if summary:
+                it.lines.append((T("Cevap", "Answer"), summary))
+            for n in notes:
                 it.lines.append((T("Gerekçe", "Reasoning"), n))
             for f in a.findings:
                 if f.affects_function:
