@@ -965,3 +965,16 @@ def test_issue_kind_line_not_in_report():
         data = pr.build_report(review_result(), board_doc(), settings=DesignReviewSettings(report_language=lang))
         assert data.issues and all(label != word for it in data.issues for label, _ in it.lines)
         assert f">{word}<" not in pr.report_html(data, {}) and f"{word}:" not in pr.report_html(data, {})
+
+
+def test_repeated_reasoning_lines_share_one_heading():
+    """Aynı etiketli art arda satırlar tek başlık altında yazılır (kullanıcı isteği, 2026-12-24)."""
+    from pcb_analyzer.config import DesignReviewSettings
+    res = review_result()
+    for a in res.answers:
+        a.model_notes = ["not bir", "not iki", "not üç"]
+    data = pr.build_report(res, board_doc(), settings=DesignReviewSettings(report_language="en"))
+    html = pr.report_html(data, {})
+    for a in res.answers:
+        assert html.count("• not bir") >= 1
+    assert html.count(">REASONING<") == len(res.answers)

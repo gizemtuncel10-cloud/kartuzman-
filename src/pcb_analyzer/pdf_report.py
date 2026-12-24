@@ -2992,11 +2992,28 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         return (f"<p style='margin-top:4px;margin-left:{indent}px'><span style='color:#7f8c8d;font-size:7.5pt;"
                 f"font-weight:bold'>{esc(tr_upper(label))}</span><br>{esc(text)}</p>")
 
+    def lines_html(lines: list[tuple[str, str]], indent: int = 10) -> list[str]:
+        """Art arda aynı etiketli satırlar (ör. birden çok gerekçe notu) tek başlık altında, madde madde
+        yazılır (kullanıcı isteği, 2026-12-24: her not için ayrı "REASONING" başlığı PDF'i uzatıyordu)."""
+        out: list[str] = []
+        k = 0
+        while k < len(lines):
+            label = lines[k][0]
+            texts = [lines[k][1]]
+            while k + len(texts) < len(lines) and lines[k + len(texts)][0] == label:
+                texts.append(lines[k + len(texts)][1])
+            if len(texts) == 1:
+                out.append(label_line(label, texts[0], indent))
+            else:
+                out.append(label_line(label, "", indent).replace("<br></p>", "</p>"))
+                out.extend(f"<p style='margin-top:2px;margin-left:{indent + 8}px'>• {esc(t)}</p>" for t in texts)
+            k += len(texts)
+        return out
+
     def item_html(it: ReportItem) -> str:
         color = _STATUS_COLOR.get(it.status_key, "#333")
         out = [item_head(it, color, "function")]
-        for label, text in it.lines:
-            out.append(label_line(label, text, 10))
+        out.extend(lines_html(it.lines))
         for k, (text, ev) in enumerate(it.findings):
             if text:
                 out.append(f"<p style='margin-top:8px;margin-left:10px'><span style='color:{color};font-weight:bold'>"
@@ -3015,8 +3032,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         out = [item_head(it, color, "function")]
         if 0 in it.impacts:
             out.append(impact_line(it.impacts[0]))
-        for label, text in it.lines:
-            out.append(label_line(label, text, 10))
+        out.extend(lines_html(it.lines))
         for _text, ev in it.findings:
             if ev is not None:
                 out.append(evidence_html(ev))
@@ -3039,8 +3055,7 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
                        f"style='color:{IMPACT}'>" + T("→ Kanıtlı ayrıntı: Fonksiyonu etkileyen bulgular",
                                                       "→ Details with evidence: Findings affecting board function")
                        + "</a></p>")
-        for label, text in it.lines:
-            out.append(label_line(label, text, 10))
+        out.extend(lines_html(it.lines))
         for k, (text, _ev) in enumerate(it.findings):
             out.append(f"<p style='margin-top:6px;margin-left:10px'><span style='color:{color};font-weight:bold'>"
                        f"{T('Bulgu', 'Finding')} {k + 1}</span> &nbsp;{esc(text)}</p>")
