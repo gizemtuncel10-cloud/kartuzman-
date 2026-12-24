@@ -2438,14 +2438,85 @@ def first_text(text: str, n: int) -> str:
     return t if len(t) <= n else t[:n - 1].rstrip() + "…"
 
 
+SYSTEM_TRANSLATE_QUESTIONS = """You translate a PCB design review checklist from Turkish into English for an English \
+report. For every item translate the question ("q") and, when present, the verification method ("how"). Keep the \
+meaning exact and use standard electronics terminology (pull-up, decoupling capacitor, derating, test point...). Keep \
+reference designators, pin and net names, part numbers, values and units exactly as written. Text that is already \
+English stays as it is. Answer ONLY with JSON: {"translations": [{"id": 1, "q": "...", "how": "..."}]} with one \
+entry per item id."""
+QUESTION_BATCH = 20
+MAX_QUESTION_CALLS = 10
+
+
+def translate_questions(answers: list, client, cancelled=None) -> tuple[list, list[str]]:
+    """İngilizce PDF raporunda soruları ve doğrulama yöntemini İngilizceye çevirir (kullanıcı isteği, 2026-12-24:
+    "rapor dili İngilizce olduğunda raporda sorular da İngilizce yazsın"). Cevapların kopyası döner; sonuç verisi,
+    ekran, .md/.xlsx değişmez. Model yoksa ya da cevap gelmezse soru Türkçe kalır. (kopyalar, notlar)"""
+    import copy
+    from .llm.client import JSONParseError, parse_json_response
+    out = [copy.copy(a) for a in answers]
+    todo = [a for a in out if (a.question or "").strip()]
+    if not todo:
+        return out, []
+    if client is None:
+        return out, ["No model selected: the checklist questions were left in Turkish."]
+    calls, done, notes = 0, 0, []
+    for i in range(0, len(todo), QUESTION_BATCH):
+        if (cancelled and cancelled()) or calls >= MAX_QUESTION_CALLS:
+            notes.append(f"{len(todo) - i} questions were not translated (stopped or call limit); shown in Turkish.")
+            break
+        batch = todo[i:i + QUESTION_BATCH]
+        payload = {"items": [dict({"id": k + 1, "q": a.question}, **({"how": a.how_to_check} if a.how_to_check
+                                                                     else {})) for k, a in enumerate(batch)]}
+        calls += 1
+        try:
+            res = client.chat([{"role": "system", "content": SYSTEM_TRANSLATE_QUESTIONS},
+                               {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}], json_mode=True)
+            obj = parse_json_response(res.content or "")
+        except (JSONParseError, Exception) as exc:      # noqa: BLE001 - çeviri raporu durdurmasın
+            notes.append(f"Question translation failed: {type(exc).__name__}: {exc}")
+            continue
+        items = obj.get("translations") if isinstance(obj, dict) else obj
+        for it in items if isinstance(items, list) else []:
+            if not isinstance(it, dict):
+                continue
+            try:
+                k = int(it.get("id")) - 1
+            except (TypeError, ValueError):
+                continue
+            if not 0 <= k < len(batch):
+                continue
+            q, how = str(it.get("q") or "").strip(), str(it.get("how") or "").strip()
+            if q:
+                batch[k].question = q
+                done += 1
+            if how and batch[k].how_to_check:
+                batch[k].how_to_check = how
+    if done < len(todo) and not any("not translated" in n for n in notes):
+        notes.append(f"{len(todo) - done} questions could not be translated; shown in Turkish.")
+    if done:
+        notes.append(f"The checklist questions were translated from Turkish into English with the model ({done} "
+                     f"questions, {calls} calls).")
+    return out, notes
+
+
 def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, datasheet_pdf_dir=None,
                  schematic_pdf=None, client=None, report=None, cancelled=None, user_name: str = "") -> ReportData:
     """Rapor verisi (görüntüler dahil); arka plan iş parçacığında çalışabilir. Dil ayardan (``report_language``);
     İngilizcede etiketler İngilizce, datasheet alıntıları çevrilmez (özgün metin)."""
+    import copy
     lang = settings_lang(settings)
+    q_notes: list[str] = []
+    feedback_result = result
     with use_lang(lang):
+        if lang == "en":        # sorular da İngilizce (yalnız PDF; kullanıcı isteği, 2026-12-24)
+            answers, q_notes = translate_questions(result.answers, client, cancelled)   # sarmasız: istemdeki "Turkish" kalmalı
+            result = copy.copy(result)
+            result.answers = answers
         data = _build_report(result, doc, board, settings, datasheet_pdf_dir, schematic_pdf, wrap(client), report,
                              cancelled)
+    data.notes = q_notes + data.notes
+    result = feedback_result
     data.lang = lang
     data.feedback_url = (getattr(settings, "feedback_url", "") or "").strip()
     # netlist_hash gitmez (kullanıcı isteği, 2026-12-24); kaç soru sorulduğu ve sonuç dağılımı gider.

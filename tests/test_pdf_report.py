@@ -912,3 +912,39 @@ def test_no_stage_wording_in_report():
     assert pr.report_answer(a)[0].startswith("Kart geneli: kartta bu soruyla")
     a.summary = "Whole board (stage 2) decision: Not compliant (same as stage 1)."
     assert pr.report_answer(a)[0] == "Whole board decision: Not compliant."
+
+
+def test_english_report_translates_questions():
+    """İngilizce PDF'te sorular ve doğrulama yöntemi İngilizce (kullanıcı isteği, 2026-12-24); veri değişmez."""
+    from pcb_analyzer.config import DesignReviewSettings
+
+    class Tr:
+        def __init__(self):
+            self.seen = []
+
+        def chat(self, messages, json_mode=False, **kw):
+            sys_msg = messages[0]["content"]
+            if "checklist from Turkish into English" in sys_msg:
+                items = json.loads(messages[1]["content"])["items"]
+                self.seen += items
+                return FakeRes(json.dumps({"translations": [
+                    dict({"id": it["id"], "q": "EN: " + it["q"]}, **({"how": "EN how"} if it.get("how") else {}))
+                    for it in items]}))
+            return FakeRes("{}")
+
+    result = review_result()
+    result.answers[2].how_to_check = "R7 değerini kontrol et"           # Q01 (işlevi etkileyen)
+    original = [a.question for a in result.answers]
+    cl = Tr()
+    en = DesignReviewSettings(report_language="en", feedback_url="http://s/fb")
+    data = pr.build_report(result, board_doc(), settings=en, client=cl)
+    page = pr.report_html(data, {})
+    assert cl.seen and all(f"EN: {q}" in page for q in original)
+    assert "EN how" in page and "R7 değerini kontrol et" not in page
+    assert [a.question for a in result.answers] == original            # sonuç verisi değişmedi
+    assert any("translated from Turkish into English" in n for n in data.notes)
+    tr = pr.build_report(result, board_doc(), settings=DesignReviewSettings(report_language="tr"), client=Tr())
+    assert all(not it.title.split(". ", 1)[1].startswith("EN:") for it in tr.checklist)
+    none = pr.build_report(result, board_doc(), settings=en, client=None)
+    assert all(it.title.split(". ", 1)[1] in original for it in none.checklist)
+    assert any("left in Turkish" in n for n in none.notes)
