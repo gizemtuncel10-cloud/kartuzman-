@@ -1550,6 +1550,8 @@ class ReportItem:
     impacts: dict[int, str] = field(default_factory=dict)     # bulgu sırası (0'dan) → kartın işlevine etkisi
     ref_anchor: str = ""          # checklist maddesinde: kanıtlı ayrıntının (fonksiyonu etkileyen bölüm) bağlantısı
     ref_id: str = ""              # soru/uyumsuzluk kimliği (Q05, M012, D003); geri bildirim bağlantısında
+    # Geri bildirim isteğindeki madde bilgisi (kullanıcı isteği, 2026-12-24): soru/uyumsuzluk metni, sonuç, kısa cevap
+    feedback: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -2446,10 +2448,29 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
                              cancelled)
     data.lang = lang
     data.feedback_url = (getattr(settings, "feedback_url", "") or "").strip()
-    data.feedback_params = {"board": data.board_name, "netlist_hash": result.netlist_hash or "",
+    # netlist_hash gitmez (kullanıcı isteği, 2026-12-24); kaç soru sorulduğu ve sonuç dağılımı gider.
+    counts = result.counts()
+    data.feedback_params = {"board": data.board_name,
                             "report": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "user": user_name or "",
-                            "model": result.model or "", "lang": lang}
+                            "model": result.model or "", "lang": lang,
+                            "total_questions": len(result.answers),
+                            "not_compliant": counts.get(dr.BAD, 0), "partially": counts.get(dr.PARTIAL, 0),
+                            "compliant": counts.get(dr.OK, 0), "not_evaluated": counts.get(dr.UNKNOWN, 0)}
     return data
+
+
+FEEDBACK_TEXT_MAX = 500     # adres kesilmesin diye cevap ve bulgu metni sınırı (karakter)
+
+
+def short_text(text: str, limit: int = FEEDBACK_TEXT_MAX) -> str:
+    """Geri bildirim isteği için tek satır, en fazla ``limit`` karakter (fazlası "…" ile kesilir)."""
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def _answer_feedback(a) -> dict:
+    return {"question": " ".join((a.question or "").split()), "result": dr.status_label(a.status),
+            "answer": short_text(a.summary)}
 
 
 def href_url(url: str) -> str:
@@ -2489,7 +2510,7 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
         for a in qs:
             item = ReportItem("question", f"{a.qid}. {a.question}", dr.status_label(a.status), a.status,
                               group=dr.label_title(dr.answer_label(a)), anchor=f"q_{_anchor(a.qid)}", short=a.question,
-                              ref_id=a.qid)
+                              ref_id=a.qid, feedback=_answer_feedback(a))
             item.lines.append((T("Kritiklik", "Criticality"), dr.class_label(a.criticality) or "-"))
             if a.summary:
                 item.lines.append((T("Cevap ve gerekçe", "Answer and reasoning"), a.summary))
@@ -2512,7 +2533,10 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
         for i in issues:
             item = ReportItem("issue", f"{i.iid}. {i.text}", dr.severity_label(i.severity, i.severity or "-"),
                               i.severity or "", group=issue_group_title(i.kind),
-                              anchor=f"i{len(i_items)}_{_anchor(i.iid)}", short=i.text, ref_id=i.iid)
+                              anchor=f"i{len(i_items)}_{_anchor(i.iid)}", short=i.text, ref_id=i.iid,
+                              feedback={"question": " ".join((i.text or "").split()),
+                                        "result": dr.severity_label(i.severity, i.severity or "-"),
+                                        "answer": short_text(i.reasoning)})
             if i.affects_function:
                 item.impacts[0] = i.impact
             item.lines.append((T("Tür", "Kind"), i.kind + (T(" · blok ", " · block ") + i.block_id if i.block_id else "")
@@ -2623,7 +2647,7 @@ def checklist_items(result: dr.ReviewResult, detail_anchors: dict[str, str] | No
         for a in items:
             it = ReportItem("check", f"{a.qid}. {a.question}", dr.status_label(a.status), a.status, group=title,
                             anchor=f"c_{_anchor(a.qid)}", short=a.question, ref_anchor=detail_anchors.get(a.qid, ""),
-                            ref_id=a.qid)
+                            ref_id=a.qid, feedback=_answer_feedback(a))
             if a.criticality:
                 it.lines.append((T("Kritiklik (Excel)", "Criticality (Excel)"), dr.class_label(a.criticality)))
             if a.summary:
@@ -2788,8 +2812,9 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         for verdict, label, color, tint in (("true", T("✓ Doğru", "✓ True"), "#1e8449", "#e9f7ef"),
                                             ("false_alarm", T("✗ Yanlış alarm", "✗ False alarm"), "#b03a2e",
                                              "#fdedec")):
+            ftext = short_text(it.findings[finding - 1][0]) if finding and finding <= len(it.findings) else ""
             url = feedback_link(data.feedback_url, data.feedback_params, id=it.ref_id, section=section,
-                                finding=finding or "", verdict=verdict)
+                                **it.feedback, finding=finding or "", finding_text=ftext, verdict=verdict)
             cells.append(f"<td bgcolor='{tint}' style='border:1px solid {color};border-color:{color}' "
                          f"align='center'><a href='{href_url(url)}' style='color:{color};font-weight:bold;"
                          f"font-size:7.5pt;text-decoration:underline'>{esc(label)}</a></td>")

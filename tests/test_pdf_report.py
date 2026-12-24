@@ -845,7 +845,8 @@ def test_feedback_links(pdfs, tmp_path):
     plain = pr.build_report(review_result(), board_doc(), datasheet_pdf_dir=ds, schematic_pdf=sch)
     assert "verdict=" not in pr.report_html(plain, {})                    # adres yoksa bağlantı yok
     settings = DesignReviewSettings(report_language="tr", feedback_url="http://sunucu.local/fb?k=1")
-    data = pr.build_report(review_result(), board_doc(), settings=settings, datasheet_pdf_dir=ds,
+    result = review_result()
+    data = pr.build_report(result, board_doc(), settings=settings, datasheet_pdf_dir=ds,
                            schematic_pdf=sch, user_name="ad.soyad")
     page = pr.report_html(data, {})
     assert "Yanlış alarm" in page and "section=function" in page and "section=checklist" in page
@@ -874,3 +875,12 @@ def test_feedback_links(pdfs, tmp_path):
     for u in fb:
         q = parse_qs(urlparse(u).query)
         assert q["k"] == ["1"] and q["verdict"][0] in ("true", "false_alarm") and q["id"] and q["section"]
+        # 2026-12-24: netlist özeti gitmez; soru/uyumsuzluk metni, sonuç, soru sayısı ve dağılım gider
+        assert "netlist_hash" not in q and q["question"][0] and q["result"][0]
+        assert int(q["total_questions"][0]) == len(result.answers)
+        assert sum(int(q[k][0]) for k in ("not_compliant", "partially", "compliant", "not_evaluated")) \
+            == len(result.answers)
+        if "finding" in q:
+            assert q["finding_text"][0] and len(q["finding_text"][0]) <= pr.FEEDBACK_TEXT_MAX
+        assert len(q.get("answer", [""])[0]) <= pr.FEEDBACK_TEXT_MAX
+    assert any("finding" in parse_qs(urlparse(u).query) for u in fb)
