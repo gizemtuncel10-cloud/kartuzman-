@@ -956,3 +956,12 @@ def test_english_report_translates_questions():
     none = pr.build_report(result, board_doc(), settings=en, client=None)
     assert all(it.title.split(". ", 1)[1] in original for it in none.checklist)
     assert any("left in Turkish" in n for n in none.notes)
+
+
+def test_issue_kind_line_not_in_report():
+    """Uyumsuzluk maddelerinde "Tür / Kind" satırı yazılmaz (kullanıcı isteği, 2026-12-24)."""
+    from pcb_analyzer.config import DesignReviewSettings
+    for lang, word in (("tr", "Tür"), ("en", "Kind")):
+        data = pr.build_report(review_result(), board_doc(), settings=DesignReviewSettings(report_language=lang))
+        assert data.issues and all(label != word for it in data.issues for label, _ in it.lines)
+        assert f">{word}<" not in pr.report_html(data, {}) and f"{word}:" not in pr.report_html(data, {})

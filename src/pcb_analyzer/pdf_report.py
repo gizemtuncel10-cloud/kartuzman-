@@ -2687,9 +2687,7 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
                                         "answer": short_text(i.reasoning)})
             if i.affects_function:
                 item.impacts[0] = i.impact
-            item.lines.append((T("Tür", "Kind"), i.kind + (T(" · blok ", " · block ") + i.block_id if i.block_id else "")
-                               + (T(" · kaynak: model", " · source: model") if i.source == "model"
-                                  else T(" · kaynak: analiz dosyası", " · source: analysis file"))))
+            # "Tür / Kind" satırı (tür · blok · kaynak) raporda yazılmaz (kullanıcı isteği, 2026-12-24).
             for label, text in ((T("Datasheet diyor", "Datasheet says"), i.datasheet_claim),
                                 (T("Netlist'te", "In the netlist"), i.netlist_evidence),
                                 (T("Gerekçe", "Reasoning"), i.reasoning)):
