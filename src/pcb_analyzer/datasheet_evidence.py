@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+import dataclasses
 from dataclasses import dataclass, field
 
 from .text import fold
@@ -54,6 +55,9 @@ class Found:
     quote: str
     why: str = ""
     width_pt: float = 0.0
+    region: tuple | None = None                      # kesit bölgesi (birleştirme için)
+    marks: list = field(default_factory=list)        # vurgular
+    scale: float = 0.0
 
 
 @dataclass
@@ -705,7 +709,7 @@ def _realize(idx, item: dict, view, refdes: str) -> tuple[list[Found], str]:
                          f"row of pin {', '.join(n for n, _ in pairs)} not found on p.{page + 1}")
         _sc, p, region, marks, text = rows[0]
         png = idx.crop_png(p, region, marks, SCALE)
-        return [Found("pin_row", p, png, text, why, idx.last_width)], ""
+        return [Found("pin_row", p, png, text, why, idx.last_width, region, list(marks), SCALE)], ""
     if len(quote) < 3:
         return [], T("alıntı boş", "empty quote")
     fn = {"sentence": sentence_crop, "figure": figure_crop, "equation": equation_crop}.get(kind)
@@ -716,8 +720,37 @@ def _realize(idx, item: dict, view, refdes: str) -> tuple[list[Found], str]:
         return [], T(f"s.{page + 1}'de «{quote[:60]}» birebir bulunamadı",
                      f"«{quote[:60]}» not found verbatim on p.{page + 1}")
     region, hl = got
-    png = idx.crop_png(page, region, hl, pr.FIG_SCALE if kind == "figure" else SCALE)
-    return [Found(kind, page, png, quote, why, idx.last_width)], ""
+    sc = pr.FIG_SCALE if kind == "figure" else SCALE
+    png = idx.crop_png(page, region, hl, sc)
+    return [Found(kind, page, png, quote, why, idx.last_width, region, list(hl), sc)], ""
+
+
+def _overlap(a, b, tol: float = 6.0) -> bool:
+    return a[0] - tol < b[2] and b[0] - tol < a[2] and a[1] - tol < b[3] and b[1] - tol < a[3]
+
+
+def merge_overlapping(idx, items: list[Found]) -> list[Found]:
+    """Aynı sayfada kesitleri üst üste binen kanıtlar tek kesitte, bütün vurgularıyla birlikte gösterilir
+    (kullanıcı bildirimi, 2026-12-24: SHDN pin satırı ve aynı paragraftaki cümle iki ayrı kesitte, farklı
+    yerleri vurgulu basılıyordu)."""
+    out: list[Found] = []
+    for f in items:
+        tgt = next((o for o in out if f.region and o.region and o.page == f.page and _overlap(o.region, f.region)),
+                   None)
+        if tgt is None:
+            out.append(dataclasses.replace(f, marks=list(f.marks)))
+            continue
+        r = tgt.region
+        tgt.region = (min(r[0], f.region[0]), min(r[1], f.region[1]), max(r[2], f.region[2]), max(r[3], f.region[3]))
+        tgt.marks = tgt.marks + f.marks
+        tgt.scale = max(tgt.scale, f.scale)
+        if f.quote and f.quote not in tgt.quote:
+            tgt.quote = f"{tgt.quote} | {f.quote}" if tgt.quote else f.quote
+        if f.why and f.why not in tgt.why:
+            tgt.why = f"{tgt.why} {f.why}".strip()
+        tgt.png = idx.crop_png(tgt.page, tgt.region, tgt.marks, tgt.scale)
+        tgt.width_pt = idx.last_width
+    return out
 
 
 def find_evidence(idx, client, finding: str, view, refdes: str, mpn: str, outline: list[OutlineEntry] | None = None,
@@ -787,6 +820,7 @@ def find_evidence(idx, client, finding: str, view, refdes: str, mpn: str, outlin
         if not failed or attempt == 1 or cancelled():
             for it, err in failed:
                 res.notes.append(f"{refdes}: {err}" + T("; kesit eklenmedi.", "; no excerpt added."))
+            res.items = merge_overlapping(idx, res.items)
             return res
         extra = [{"role": "assistant", "content": raw},
                  {"role": "user", "content": "These items could not be found in the PDF exactly as given: "
@@ -794,9 +828,10 @@ def find_evidence(idx, client, finding: str, view, refdes: str, mpn: str, outlin
                   + ". Return ONLY the corrected items (copy text exactly from the page text, correct page, "
                     "row values present in that row), or no items."}]
         res.items = [f for f in res.items]
+    res.items = merge_overlapping(idx, res.items)
     return res
 
 
 __all__ = ["OutlineEntry", "Found", "EvidenceResult", "pdf_outline", "outline_payload", "find_evidence",
-           "find_rows", "find_note", "note_refs", "sentence_crop", "figure_crop", "equation_crop",
+           "find_rows", "find_note", "merge_overlapping", "note_refs", "sentence_crop", "figure_crop", "equation_crop",
            "SYSTEM_PAGES", "SYSTEM_PICK"]

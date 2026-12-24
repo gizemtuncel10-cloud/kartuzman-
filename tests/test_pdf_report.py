@@ -399,7 +399,8 @@ def test_calculation_finding_gets_equation(app, tmp_path):
                       {"kind": "sentence", "page": 2, "quote": "The output voltage is set by the resistor divider at FB:"}]})
     data = pr.build_report(res, doc, datasheet_pdf_dir=ds, client=cl)
     part = data.questions[0].findings[0][1].datasheets[0]
-    assert part.equations and part.equations[0].quote.startswith("VOUT = VREF") and part.snippets
+    assert part.equations and part.equations[0].quote.startswith("VOUT = VREF") and not part.snippets
+    assert "resistor divider" in part.equations[0].quote       # aynı yerdeki cümle aynı kesitte (2026-12-24)
     images: dict = {}
     assert "Datasheet hesap denklemi" in pr.report_html(data, images)
 
@@ -978,3 +979,23 @@ def test_repeated_reasoning_lines_share_one_heading():
     for a in res.answers:
         assert html.count("• not bir") >= 1
     assert html.count(">REASONING<") == len(res.answers)
+
+
+def test_overlapping_evidence_merged_into_one_crop(app, tmp_path):
+    """Aynı yerin iki kanıtı (sentence + equation) tek kesitte, iki vurguyla (kullanıcı bildirimi, 2026-12-24)."""
+    from pcb_analyzer import datasheet_evidence as de
+    idx = pr.PdfIndex(pr.simple_pdf(tmp_path / "e.pdf", EQ_PAGES, A4))
+    a, _ = de._realize(idx, {"kind": "sentence", "page": 2,
+                             "quote": "The output voltage is set by the resistor divider at FB:", "why": "kural"},
+                       None, "U1")
+    b, _ = de._realize(idx, {"kind": "equation", "page": 2, "quote": "VOUT = VREF x (1 + R1/R2) (1)",
+                             "why": "denklem"}, None, "U1")
+    far, _ = de._realize(idx, {"kind": "sentence", "page": 1, "quote": "ABC200 Adjustable Regulator"}, None, "U1")
+    na, nb = len(a[0].marks), len(b[0].marks)
+    got = de.merge_overlapping(idx, a + b + far)
+    assert len(got) == 2
+    m = got[0]
+    assert len(m.marks) == na + nb and len(a[0].marks) == na   # girdi değişmez
+    assert "resistor divider" in m.quote and "VOUT = VREF" in m.quote and m.why == "kural denklem"
+    assert m.region[1] <= min(a[0].region[1], b[0].region[1]) and m.region[3] >= max(a[0].region[3], b[0].region[3])
+    idx.close()
