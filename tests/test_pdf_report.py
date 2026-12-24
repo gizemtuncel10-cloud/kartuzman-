@@ -904,8 +904,11 @@ def test_no_stage_wording_in_report():
         for word in ("1. aşama", "2. aşama", "Stage 1", "stage 1", "stage 2", "eski gerekçe", "eski bulgu", "[X]"):
             assert word not in page, (lang, word)
         assert "R7 100k, datasheet 10k istiyor." in page
+        assert ("Kart geneli karar: Uygun değil." if lang == "tr" else "Whole board decision: Not compliant.") in page
         assert a.summary == dec and len(a.model_notes) == 3            # veri değişmedi
         summary, notes = pr.report_answer(a)
-        assert summary == "" and notes == ["R7 100k, datasheet 10k istiyor."]
+        assert summary in ("Kart geneli karar: Uygun değil.", "Whole board decision: Not compliant.") and notes == ["R7 100k, datasheet 10k istiyor."]
     a.summary = 'Kart geneli (2. aşama): kartta bu soruyla ilgili devre yok ("uygulanmaz").'
-    assert pr.report_answer(a)[0].startswith("Kartta bu soruyla")
+    assert pr.report_answer(a)[0].startswith("Kart geneli: kartta bu soruyla")
+    a.summary = "Whole board (stage 2) decision: Not compliant (same as stage 1)."
+    assert pr.report_answer(a)[0] == "Whole board decision: Not compliant."

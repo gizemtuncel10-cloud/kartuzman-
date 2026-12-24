@@ -2469,21 +2469,22 @@ def short_text(text: str, limit: int = FEEDBACK_TEXT_MAX) -> str:
 
 
 # Aşama ifadeleri raporda yazılmaz (kullanıcı isteği, 2026-12-24: "raporda stage 1 finding gibi şeyler yazmasın"):
-# 2. aşamanın (kart geneli) özeti "Kart geneli (2. aşama) karar: … (1. aşama: …)." ve notlara eklenen 1. aşama gerekçe /
+# 2. aşamanın (kart geneli) özeti "Kart geneli karar: …" olarak kısalır (kullanıcı isteği: "Whole board decision: Not
+# compliant"; aşama ve önceki sonuç yazmaz), notlara eklenen 1. aşama gerekçe /
 # bulguları PDF'te atlanır, kalan notlardaki "Kart geneli [Sonuç]" öneki silinir. Veri (.json/.md/.xlsx) değişmez.
 _STAGE1_NOTE = re.compile(r"^(1\. aşama( bulgusu)?|Stage 1( finding)?)\b")
-_STAGE2_DECISION = re.compile(r"^(Kart geneli \(2\. aşama\) karar: .*?\((1\. aşama: [^)]*|1\. aşamayla aynı)\)\."
-                              r"|Whole board \(stage 2\) decision: .*?\((stage 1: [^)]*|same as stage 1)\)\.)\s*")
+_STAGE2_DECISION = re.compile(r"^(?:(Kart geneli) \(2\. aşama\) karar|(Whole board) \(stage 2\) decision): (.*?)"
+                              r" \((?:1\. aşama: [^)]*|1\. aşamayla aynı|stage 1: [^)]*|same as stage 1)\)\.")
 _STAGE2_PREFIX = re.compile(r"^(Kart geneli \(2\. aşama\):|Whole board \(stage 2\):)\s*")
 _STAGE2_NOTE = re.compile(r"^(Kart geneli|Whole board)( \((datasheet grubu|datasheet group) \d+\))? \[[^\]]*\]\s*")
 
 
 def report_answer(a) -> tuple[str, list[str]]:
     """Raporda yazılacak cevap ve gerekçe notları (aşama ifadeleri olmadan)."""
-    summary = _STAGE2_DECISION.sub("", (a.summary or "").strip())
-    if _STAGE2_PREFIX.match(summary):
-        summary = _STAGE2_PREFIX.sub("", summary)
-        summary = summary[:1].upper() + summary[1:]
+    summary = _STAGE2_DECISION.sub(lambda m: ("Kart geneli karar: " if m.group(1) else "Whole board decision: ")
+                                   + m.group(3) + ".", (a.summary or "").strip())
+    summary = _STAGE2_PREFIX.sub(lambda m: "Kart geneli: " if m.group(1).startswith("Kart") else "Whole board: ",
+                                 summary)
     notes = [_STAGE2_NOTE.sub("", n) for n in a.model_notes if not _STAGE1_NOTE.match(n)]
     return summary.strip(), [n for n in notes if n.strip()]
 
