@@ -3220,14 +3220,25 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
 def write_report(data: ReportData, path: Path) -> Path:
     """PDF'i yazar (QGuiApplication gerekir; yoksa oluşturulur). Sayfalar elle çizilir: her sayfada üst bilgi
     (kart adı) ve alt bilgi ("Sayfa 3 / 40")."""
+    images: dict[str, bytes] = {}
+    text = report_html(data, images)
+    en = data.lang == "en"
+    return write_html_pdf(text, images, path, data.title,
+                          f"KARTAI · {'Design review' if en else 'Tasarım kontrolü'} · {data.board_name}",
+                          "Findings are model judgements; connections come from the netlist."
+                          if en else "Bulgular model yargısıdır; bağlantılar netlist'ten gelir.", data.lang)
+
+
+def write_html_pdf(text: str, images: dict[str, bytes], path: Path, title: str, header: str, footer: str,
+                   lang: str = "tr") -> Path:
+    """HTML'i A4 PDF'e yazar: her sayfada üst bilgi (``header``, tarih) ve alt bilgi (``footer``, "Sayfa i / N").
+    Tasarım kontrolü ve şematik analiz raporu ortak kullanır."""
     from PySide6.QtCore import QMarginsF, QPointF, QRectF, QSizeF, Qt, QUrl
     from PySide6.QtGui import (QAbstractTextDocumentLayout, QColor, QFont, QGuiApplication, QImage, QPageLayout,
                                QPageSize, QPainter, QPdfWriter, QPen, QTextDocument)
     app = QGuiApplication.instance() or QGuiApplication([])     # noqa: F841
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    images: dict[str, bytes] = {}
-    text = report_html(data, images)
     doc = QTextDocument()
     for name, png in images.items():
         img = QImage()
@@ -3238,7 +3249,7 @@ def write_report(data: ReportData, path: Path) -> Path:
     writer.setPageSize(QPageSize(QPageSize.A4))
     writer.setPageMargins(QMarginsF(12, 10, 12, 10), QPageLayout.Millimeter)
     writer.setResolution(96)
-    writer.setTitle(data.title)
+    writer.setTitle(title)
     writer.setCreator("KARTAI")
     rect = writer.pageLayout().paintRectPixels(96)
     width, head, foot = float(rect.width()), 26.0, 24.0
@@ -3258,9 +3269,7 @@ def write_report(data: ReportData, path: Path) -> Path:
                 writer.newPage()
             painter.setFont(small)
             painter.setPen(QPen(grey))
-            painter.drawText(QRectF(0, 0, width, head - 8), Qt.AlignLeft | Qt.AlignVCenter,
-                             f"KARTAI · {'Design review' if data.lang == 'en' else 'Tasarım kontrolü'} · "
-                             f"{data.board_name}")
+            painter.drawText(QRectF(0, 0, width, head - 8), Qt.AlignLeft | Qt.AlignVCenter, header)
             painter.drawText(QRectF(0, 0, width, head - 8), Qt.AlignRight | Qt.AlignVCenter,
                              datetime.now().strftime("%Y-%m-%d"))
             painter.setPen(QPen(line, 1))
@@ -3277,10 +3286,8 @@ def write_report(data: ReportData, path: Path) -> Path:
             painter.drawLine(QPointF(0, y), QPointF(width, y))
             painter.setPen(QPen(grey))
             painter.drawText(QRectF(0, y + 2, width, foot - 6), Qt.AlignRight | Qt.AlignVCenter,
-                             f"{'Page' if data.lang == 'en' else 'Sayfa'} {i + 1} / {pages}")
-            painter.drawText(QRectF(0, y + 2, width, foot - 6), Qt.AlignLeft | Qt.AlignVCenter,
-                             "Findings are model judgements; connections come from the netlist."
-                             if data.lang == "en" else "Bulgular model yargısıdır; bağlantılar netlist'ten gelir.")
+                             f"{'Page' if lang == 'en' else 'Sayfa'} {i + 1} / {pages}")
+            painter.drawText(QRectF(0, y + 2, width, foot - 6), Qt.AlignLeft | Qt.AlignVCenter, footer)
     finally:
         painter.end()
     if not path.exists():

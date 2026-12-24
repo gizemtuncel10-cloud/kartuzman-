@@ -14,6 +14,7 @@ OUTPUT_FILES = ["model1.json", "model2.json", "model3.json", "merged_best.json",
                 "scoring_log.md", "scoring_log.json", "test_plan.xlsx", "test_plan.csv",
                 "design_control.json", "design_control.md", "design_control.xlsx",
                 "design_control.pdf",   # 7. ekran (2026-12-22'den beri bu adla)
+                "schematic_analysis.pdf",   # şematik analiz PDF raporu (2026-12-24)
                 "tasarim_kontrolu.json", "tasarim_kontrolu.md", "tasarim_kontrolu.xlsx",
                 "tasarim_kontrolu.pdf"]   # eski adla yazılmış sonuçlar da dışa aktarılsın
 OUTPUT_DIRS = ["bloklar"]          # blok başına Markdown

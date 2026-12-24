@@ -23,6 +23,7 @@ SUMMARY_TITLES = [("executive", "Yönetici özeti"), ("technical", "Teknik açı
 OUTPUT_FILES = [
     "model1.json", "model2.json", "model3.json", "merged_best.json",
     "scoring_log.md", "scoring_log.json", "test_plan.xlsx", "test_plan.csv", "bloklar/ (blok başına .md)",
+    "schematic_analysis.pdf",
 ]
 PLAN_COLUMNS = ["id", "category", "block_id", "net", "point", "access", "expected_text", "min", "max",
                 "condition", "source", "note"]
@@ -98,6 +99,12 @@ class ResultsPage(QWidget):
                                     "cevapları) siler. Çıktı JSON'ları ve loglar kalır.")
         self.open_folder = QPushButton("Çıktı klasörünü aç")
         self.export_button = theme.mark(QPushButton("Dışa aktar…"))
+        # Şematik analiz PDF'i (kullanıcı isteği, 2026-12-24): analiz bitince kendiliğinden, düğmeyle yeniden.
+        self.analysis_pdf_button = QPushButton("Şematik analiz PDF'i")
+        self.analysis_pdf_button.setToolTip("Analiz dosyasını (merged_best.json ya da tek modelde modelN.json) "
+                                            "çıktı klasörüne schematic_analysis.pdf olarak yazar: kart özeti, "
+                                            "raylar, bloklar ve parçalar. Dil: Ayarlar → Tasarım kontrolü → Rapor dili.")
+        self.analysis_pdf_button.clicked.connect(lambda: self.write_analysis_pdf())
         self.export_button.setToolTip("Dosyalar: " + ", ".join(OUTPUT_FILES) + ". Ham cevaplar kopyalanmaz.")
         # Qt düğmesinin clicked(checked) değeri parametre sanılmasın (kullanıcı bildirimi, 2026-11-27: "Dışa aktar…"
         # 'bool' yolu hatası verdi; aynı nedenle "Çalışma kayıtlarını sil" onay sormadan siliyordu).
@@ -106,11 +113,13 @@ class ResultsPage(QWidget):
         self.export_button.clicked.connect(lambda: self.export())
         buttons.addWidget(self.action_status, 1)
         buttons.addWidget(self.clear_cache)
+        buttons.addWidget(self.analysis_pdf_button)
         buttons.addWidget(self.open_folder)
         buttons.addWidget(self.export_button)
         layout.addLayout(buttons)
 
         self.state.production_finished.connect(self.refresh)
+        self.state.production_finished.connect(lambda *_a: self.write_analysis_pdf(auto=True))
         self.refresh()
 
     def refresh(self) -> None:
@@ -118,6 +127,7 @@ class ResultsPage(QWidget):
         log = prod.get("log") if prod else None
         labels = (self.overall_winner, self.merged_score, self.best_single_score, self.score_diff, self.comment)
         has_out = bool(prod and prod.get("out_dir"))
+        self.analysis_pdf_button.setEnabled(has_out and self.analysis_doc() is not None)
         for b in (self.open_folder, self.export_button, self.clear_cache):
             b.setEnabled(has_out)
         if not log:
@@ -238,6 +248,27 @@ class ResultsPage(QWidget):
         prod = self.state.production
         return Path(prod["out_dir"]) if prod and prod.get("out_dir") else None
 
+    def analysis_doc(self) -> dict | None:
+        """PDF'e yazılacak analiz belgesi: birleştirilmiş JSON, tek modelde o modelin JSON'u."""
+        prod = self.state.production or {}
+        return ((prod.get("final") or {}).get("merged") or prod.get("single_doc")) or None
+
+    def write_analysis_pdf(self, auto: bool = False) -> Path | None:
+        from ...analysis_report import FILE_NAME, write_analysis_pdf
+        from ...lang import settings_lang
+        doc, out = self.analysis_doc(), self.out_dir()
+        if doc is None or out is None:
+            if not auto:
+                self.action_status.setText("Şematik analiz PDF'i için önce analiz tamamlanmalı.")
+            return None
+        try:
+            path = write_analysis_pdf(doc, out / FILE_NAME, settings_lang(self.config.design_review))
+        except Exception as exc:  # noqa: BLE001 - PDF yazılamazsa analiz sonucu yine kullanılır
+            self.action_status.setText(f"Şematik analiz PDF'i yazılamadı: {exc}")
+            return None
+        self.action_status.setText(f"Şematik analiz PDF'i yazıldı: {path}")
+        return path
+
     def open_output_folder(self) -> None:
         if self.out_dir():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.out_dir())))
@@ -301,3 +332,5 @@ class ResultsPage(QWidget):
         rec = final["summary_record"]
         self.rewrite_status.setText("Özet güncellendi." if rec["status"] == "ok" else f"Yazılamadı: {rec['error']}")
         self.refresh()
+        if rec["status"] == "ok":
+            self.write_analysis_pdf(auto=True)      # özet değişti: PDF de güncellensin

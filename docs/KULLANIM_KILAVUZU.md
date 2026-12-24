@@ -240,6 +240,7 @@ Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hes
 
 Düğmeler:
 - **Çıktı klasörünü aç**
+- **Şematik analiz PDF'i**: analiz bitince çıktı klasörüne `schematic_analysis.pdf` kendiliğinden yazılır (kart özeti, besleme rayları, bloklar ve her bloğun entegre/ayrık parça/konnektörleri: rol, beklenen çalışma, önemli özellikler ve önemli pinler; pasifler ve test noktaları yazılmaz). Düğmeyle yeniden yazılır; özet yeniden yazılınca da güncellenir. Başlıklar Ayarlar → Tasarım kontrolü → Rapor dili ayarına göre, model metinleri analiz dosyasındaki gibidir.
 - **Dışa aktar…** çıktı dosyalarını başka bir klasöre kopyalar. İsterseniz `merged_best.json` dosyasını `merged_blocks/B01.json …` biçiminde blok başına dosyalara da böler. Her dosyada bloğun parçaları, uyumsuzlukları, test bilgisi ve belirsizlikleri bulunur, `index.json` genel bilgileri taşır. `.pcb_run/` (ham cevaplar) kopyalanmaz.
 - **Çalışma kayıtlarını sil** `.pcb_run/` klasörünü siler. Bu klasör modellerin ham cevaplarını içerir. Sonuçları aldıktan sonra silmeniz önerilir. Sildikten sonra aynı kart yeniden çalıştırılırsa her şey baştan yapılır.
 
