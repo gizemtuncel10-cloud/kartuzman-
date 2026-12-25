@@ -317,6 +317,7 @@ class ReviewResult:
     issues: list[Issue] = field(default_factory=list)
     netlist_hash: str = ""     # soru-cevapta analiz dosyasıyla aynı kart mı (2026-12-17)
     brs: dict = field(default_factory=dict)   # kullanılan BRS: dosya, bölümler, maddeler (kimlik → metin)
+    unanswered_reasons: dict = field(default_factory=dict)   # cevap alınamayan soru → neden (rapora yazılır)
 
     def counts(self) -> dict[str, int]:
         c = defaultdict(int)
@@ -3687,6 +3688,9 @@ def _brs_payload(brs_doc, room_tokens: int, est) -> tuple[dict, list, list[str]]
     return payload, images, notes
 
 
+BRS_RETRIES = 2      # cevapsız BRS soruları en fazla bu kadar kez daha küçük grupla yeniden sorulur
+
+
 def run_brs_stage(view: BoardView, brs_doc, questions: list[Question], client, settings, board,
                   budget_tokens: int, chars_per_token: float, max_rounds: int, max_output_tokens: int,
                   rules: dict, rails: list, result: ReviewResult, report, cancelled) -> dict[str, list]:
@@ -3768,6 +3772,21 @@ def run_brs_stage(view: BoardView, brs_doc, questions: list[Question], client, s
                     f" [kod: BRS'de olmayan madde kimliği atıldı: {', '.join(bad)}]",
                     f" [code: id not in the BRS removed: {', '.join(bad)}]")
             out[qid] = [("BRS", ans)]
+        # Cevabı gelmeyen sorular (kullanıcı bildirimi, 2026-12-25: bazı BRS soruları "No model answer" kaldı):
+        # daha küçük gruplarla en fazla iki kez yeniden sorulur; yine gelmezse nedeni sorunun özetine yazılır.
+        missing = [q for q in call["qs"] if q.qid not in got]
+        if not missing:
+            continue
+        reason = problem or T("model bu soruya cevap yazmadı", "the model wrote no answer for this question")
+        if call.get("retry", 0) < BRS_RETRIES and not (cancelled and cancelled()):
+            half = (len(missing) + 1) // 2
+            parts = [missing[:half], missing[half:]] if len(missing) > 1 else [missing]
+            queue[:0] = [dict(call, qs=p, retry=call.get("retry", 0) + 1) for p in parts if p]
+            result.notes.append(f"BRS: {', '.join(q.qid for q in missing)} cevapsız kaldı ({reason}); "
+                                "daha küçük grupla yeniden soruldu.")
+            continue
+        for q in missing:
+            result.unanswered_reasons[q.qid] = reason
     return out
 
 
@@ -3917,6 +3936,11 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
         report(1, 1, "Uyumsuzlukların işlev etkisi")
         assess_impacts(result, client, max_rounds, cancelled)
     report(1, 1, "Tamamlandı")
+    for a in answers:
+        why = result.unanswered_reasons.get(a.qid)
+        if a.status == PENDING and why:
+            a.status = UNKNOWN
+            a.summary = T(f"Model cevabı alınamadı: {why}", f"No model answer: {why}")
     mark_unanswered(answers, T("Model cevabı alınamadı.", "No model answer."))
     return result
 

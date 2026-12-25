@@ -99,6 +99,42 @@ def test_brs_questions_asked_with_brs_and_whole_board(analysed, tmp_path):  # no
     assert "İLGİLİ BRS MADDESİ" in html and "BRS-10 – The board" in html
 
 
+class FlakyBrsReviewer(BrsReviewer):
+    """İlk BRS çağrısı hata verir; sonra Q04'e hiç cevap yazmaz."""
+    def __init__(self):
+        super().__init__()
+        self.brs_calls = []
+
+    def chat(self, messages, json_mode=True, max_tokens=None):
+        content = messages[1]["content"]
+        if isinstance(content, list):
+            task = json.loads(content[0]["text"])
+            self.brs_calls.append([q["id"] for q in task["questions"]])
+            if len(self.brs_calls) == 1:
+                raise TimeoutError("zaman aşımı")
+            task["questions"] = [q for q in task["questions"] if q["id"] != "Q04"]
+            content = [dict(content[0], text=json.dumps(task, ensure_ascii=False))] + content[1:]
+            if not task["questions"]:
+                return FakeResult(json.dumps({"answers": []}))
+            messages = [messages[0], dict(messages[1], content=content)] + messages[2:]
+        return super().chat(messages, json_mode, max_tokens)
+
+
+def test_brs_unanswered_questions_retried_and_reason_written(analysed, tmp_path):  # noqa: F811
+    """Cevapsız BRS soruları daha küçük grupla yeniden sorulur; yine gelmezse nedeni özete yazılır
+    (kullanıcı bildirimi, 2026-12-25: "Değerlendirilemedi" / "No model answer")."""
+    from pcb_analyzer.question_sheet import template_rows
+    doc, board, _ = analysed
+    rows = [{**r, "brs": "Evet"} for r in template_rows()[:4]]
+    s = DesignReviewSettings(question_list=rows, report_language="tr", brs_file=str(write_brs(tmp_path)))
+    rev = FlakyBrsReviewer()
+    res = dr.run_all_model_review(doc, s, board, client=rev, budget_tokens=60_000, whole_board=False)
+    by = {a.qid: a for a in res.answers}
+    assert all(by[q].status == dr.BAD for q in ("Q01", "Q02", "Q03"))      # hata sonrası yeniden soruldu
+    assert by["Q04"].status == dr.UNKNOWN and "Model cevabı alınamadı:" in by["Q04"].summary
+    assert len(rev.brs_calls) > 1 and any("yeniden soruldu" in n for n in res.notes)
+
+
 def test_brs_missing_file_keeps_old_behaviour(analysed):  # noqa: F811
     from pcb_analyzer.question_sheet import template_rows
     doc, board, _ = analysed
