@@ -27,6 +27,21 @@ def test_parse_by_position_and_value(tmp_path):
     assert d.sections == {"interface": "2 INTERFACE REQUIREMENTS", "functional": "3 FUNCTIONAL REQUIREMENTS"}
 
 
+def test_image_found_with_extension_or_in_subfolder(tmp_path):
+    """Resim .htm'nin yanında yoksa uzantılı adla ya da alt klasörde aranır (kullanıcı bildirimi, 2026-12-25)."""
+    path = write_brs(tmp_path)
+    img = tmp_path / "OLE001106a5129Attribute-Object_Text-0"
+    sub = tmp_path / "AS_files" / "x"
+    sub.mkdir(parents=True)
+    img.rename(sub / (img.name + ".png"))
+    d = parse_brs(path)
+    assert d.images["IMG1"].mime == "image/png"
+    (sub / (img.name + ".png")).unlink()
+    d = parse_brs(path)
+    assert "IMG1" not in d.images
+    assert any("dosya bulunamadı" in n and "aynı klasöre kopyalayın" in n for n in d.notes)
+
+
 def test_header_names_and_type_column_may_differ(tmp_path):
     """Sütun adı "RID" olabilir, tür sütunu olmayabilir: 1. sütun kimlik, 2. sütun içerik."""
     d = parse_brs(write_brs(tmp_path, first_header="RID", typed=False))

@@ -185,12 +185,34 @@ def _resolve_image(src: str, base: Path) -> tuple[str, bytes, str, str | None]:
         rel = re.sub(r"^file:/*", "", rel)
     path = Path(rel) if Path(rel).is_absolute() else base / rel
     if not path.is_file():
-        return rel, b"", "", "dosya bulunamadı"
+        found = _find_image_file(Path(rel).name, base)
+        if found is None:
+            return rel, b"", "", (f"dosya bulunamadı ({base} ve alt klasörlerinde yok; DOORS dışa aktarımının "
+                                  f"resim dosyalarını .htm ile aynı klasöre kopyalayın)")
+        path = found
     if path.stat().st_size > MAX_IMAGE_BYTES:
         return path.name, b"", "", "dosya çok büyük"
     data = path.read_bytes()
     mime = sniff_mime(data) or (mimetypes.guess_type(path.name)[0] or "").lower()
     return path.name, data, mime, None
+
+
+def _find_image_file(name: str, base: Path) -> Path | None:
+    """Resim .htm'nin yanında yoksa (kullanıcı bildirimi, 2026-12-25: "dosya bulunamadı"): aynı adı uzantılı
+    ("…Object_Text-0.png") ve alt klasörlerde ("<ad>_files", "images"…; en fazla 3 düzey) arar."""
+    if not name:
+        return None
+    low = name.lower()
+    try:
+        candidates = [p for depth in ("*", "*/*", "*/*/*", "*/*/*/*") for p in base.glob(depth)]
+    except OSError:
+        return None
+    exact = [p for p in candidates if p.is_file() and p.name.lower() == low]
+    if exact:
+        return exact[0]
+    stem = [p for p in candidates if p.is_file() and p.name.lower().startswith(low + ".")
+            and p.suffix.lower() not in (".htm", ".html")]
+    return stem[0] if stem else None
 
 
 def sniff_mime(data: bytes) -> str:
