@@ -881,6 +881,10 @@ def test_feedback_links(pdfs, tmp_path):
         assert int(q["total_questions"][0]) == len(result.answers)
         assert sum(int(q[k][0]) for k in ("not_compliant", "partially", "compliant", "not_evaluated")) \
             == len(result.answers)
+        assert int(q["total_findings"][0]) == sum(len(x.findings) for x in result.answers)
+        assert int(q["total_issues"][0]) == len(result.issues)
+        assert int(q["functional_findings"][0]) == len(result.functional_impacts())
+        assert int(q["item_findings"][0]) >= 0
         if "finding" in q:
             assert q["finding_text"][0] and len(q["finding_text"][0]) <= pr.FEEDBACK_TEXT_MAX
         assert len(q.get("answer", [""])[0]) <= pr.FEEDBACK_TEXT_MAX

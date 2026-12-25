@@ -2580,7 +2580,11 @@ def build_report(result: dr.ReviewResult, doc: dict, board=None, settings=None, 
                             "model": result.model or "", "lang": lang,
                             "total_questions": len(result.answers),
                             "not_compliant": counts.get(dr.BAD, 0), "partially": counts.get(dr.PARTIAL, 0),
-                            "compliant": counts.get(dr.OK, 0), "not_evaluated": counts.get(dr.UNKNOWN, 0)}
+                            "compliant": counts.get(dr.OK, 0), "not_evaluated": counts.get(dr.UNKNOWN, 0),
+                            # bulgu sayıları (kullanıcı isteği, 2026-12-25)
+                            "total_findings": sum(len(x.findings) for x in result.answers),
+                            "total_issues": len(result.issues),
+                            "functional_findings": len(result.functional_impacts())}
     return data
 
 
@@ -2965,7 +2969,8 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
                                              "#fdedec")):
             ftext = short_text(it.findings[finding - 1][0]) if finding and finding <= len(it.findings) else ""
             url = feedback_link(data.feedback_url, data.feedback_params, id=it.ref_id, section=section,
-                                **it.feedback, finding=finding or "", finding_text=ftext, verdict=verdict)
+                                **it.feedback, item_findings=len(it.findings), finding=finding or "",
+                                finding_text=ftext, verdict=verdict)
             cells.append(f"<td bgcolor='{tint}' style='border:1px solid {color};border-color:{color}' "
                          f"align='center'><a href='{href_url(url)}' style='color:{color};font-weight:bold;"
                          f"font-size:7.5pt;text-decoration:underline'>{esc(label)}</a></td>")
