@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 TYPE_VALUES = {"requirement", "heading", "information", "table caption", "figure caption", "table/figure",
-               "default", "title", "text"}
+               "default", "title", "text", "na", "n/a", "-", "...", "…", "tbd"}
 SECTION_KEYS = {"interface": ("INTERFACE", "ARAYUZ"), "functional": ("FUNCTIONAL", "FONKSIYONEL", "ISLEVSEL")}
 SECTION_NUMBERS = {"interface": "2", "functional": "3"}
 SECTION_TITLES = {"interface": "arayüz gereksinimleri", "functional": "fonksiyonel gereksinimler"}
@@ -178,7 +178,7 @@ def _resolve_image(src: str, base: Path) -> tuple[str, bytes, str, str | None]:
         if not m:
             return "gömülü", b"", "", "gömülü resim okunamadı"
         raw = base64.b64decode(m.group(3)) if m.group(2) else unquote(m.group(3)).encode("latin-1")
-        return "gömülü", raw, m.group(1).lower(), None
+        return "gömülü", raw, sniff_mime(raw) or m.group(1).lower(), None
     rel = unquote(src.split("?")[0].replace("\\", "/"))
     if rel.lower().startswith("file:"):
         rel = re.sub(r"^file:/*", "", rel)
@@ -187,8 +187,28 @@ def _resolve_image(src: str, base: Path) -> tuple[str, bytes, str, str | None]:
         return rel, b"", "", "dosya bulunamadı"
     if path.stat().st_size > MAX_IMAGE_BYTES:
         return path.name, b"", "", "dosya çok büyük"
-    mime = (mimetypes.guess_type(path.name)[0] or "").lower()
-    return path.name, path.read_bytes(), mime, None
+    data = path.read_bytes()
+    mime = sniff_mime(data) or (mimetypes.guess_type(path.name)[0] or "").lower()
+    return path.name, data, mime, None
+
+
+def sniff_mime(data: bytes) -> str:
+    """Biçim dosyanın ilk baytlarından (DOORS OLE resimlerinin adında uzantı yok: "OLE…Object_Text-0")."""
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith(b"BM"):
+        return "image/bmp"
+    if data.startswith(b"\xd7\xcd\xc6\x9a") or data[:4] in (b"\x01\x00\x09\x00", b"\x02\x00\x09\x00"):
+        return "image/wmf"
+    if data[40:44] == b" EMF":
+        return "image/emf"
+    return ""
 
 
 def _to_png(data: bytes) -> bytes | None:
@@ -309,7 +329,8 @@ def parse_brs(path: str | Path) -> BrsDoc:
                 if png:
                     data, mime = png, "image/png"
                 else:
-                    problem = f"biçim desteklenmiyor ({Path(name).suffix or mime or '?'}; PNG/JPG olarak dışa aktarın)"
+                    kind = {"image/wmf": "WMF", "image/emf": "EMF"}.get(mime) or Path(name).suffix or mime or "bilinmeyen"
+                    problem = f"biçim desteklenmiyor ({kind}; PNG/JPG olarak dışa aktarın)"
             if problem:
                 doc.notes.append(f"BRS resmi okunamadı ({name}): {problem}.")
                 continue

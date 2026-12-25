@@ -14,14 +14,15 @@ from test_design_review import AllReviewer, analysed  # noqa: F401 - fixture
 def test_parse_by_position_and_value(tmp_path):
     d = parse_brs(write_brs(tmp_path))
     ids = [i.rid for i in d.items]
-    assert ids == ["BRS-10", "Table-49", "Table-52", "BRS-20"]           # 1. ve 4. bölüm, boş madde yok
+    assert ids == ["BRS-10", "BRS-11", "Table-49", "Table-52", "BRS-20"]
+    assert d.lookup("BRS-11").attributes == {}                             # NA, "..." öznitelik değil           # 1. ve 4. bölüm, boş madde yok
     r10 = d.lookup("brs-10")
     assert r10.section == "2.3 Electrical Interface Requirements" and r10.part == "interface"
     assert r10.attributes == {"VerMethodLevel": "Test", "KeyParam": "J1 pin 1", "Notes": "Voltage 28V"}
     assert d.lookup("Table-49").images == ["IMG1"] and d.images["IMG1"].mime == "image/png"
     assert d.images["IMG1"].caption == "J1 Connector Pinout"
     assert "1 | CAN_H" in d.lookup("Table-52").text                       # HTML tablosu metin olarak
-    assert any("kn1.wmf" in n and "desteklenmiyor" in n for n in d.notes)  # WMF okunamaz, notta
+    assert any("kn1.wmf" in n and "desteklenmiyor (WMF" in n for n in d.notes)  # WMF okunamaz, notta
     assert any("1 gereksinim satırı boş" in n for n in d.notes)
     assert d.sections == {"interface": "2 INTERFACE REQUIREMENTS", "functional": "3 FUNCTIONAL REQUIREMENTS"}
 
@@ -29,7 +30,7 @@ def test_parse_by_position_and_value(tmp_path):
 def test_header_names_and_type_column_may_differ(tmp_path):
     """Sütun adı "RID" olabilir, tür sütunu olmayabilir: 1. sütun kimlik, 2. sütun içerik."""
     d = parse_brs(write_brs(tmp_path, first_header="RID", typed=False))
-    assert [i.rid for i in d.requirements] == ["BRS-10", "BRS-20"]
+    assert [i.rid for i in d.requirements] == ["BRS-10", "BRS-11", "BRS-20"]
 
 
 def test_section_double_check(tmp_path):
@@ -67,13 +68,13 @@ def test_brs_questions_asked_with_brs_and_whole_board(analysed, tmp_path):  # no
     assert "BRS" in system and "brs_refs" in parts[0]["text"]
     task = json.loads(parts[0]["text"])
     assert [q["id"] for q in task["questions"]] == ["Q02"] and "board_netlist" in task
-    assert [i["id"] for i in task["brs"]["items"]] == ["BRS-10", "Table-49", "Table-52", "BRS-20"]
+    assert [i["id"] for i in task["brs"]["items"]] == ["BRS-10", "BRS-11", "Table-49", "Table-52", "BRS-20"]
     assert parts[1] == {"type": "text", "text": "IMG1: J1 Connector Pinout"}
     assert parts[2]["image_url"]["url"].startswith("data:image/png;base64,")
     q2 = next(a for a in res.answers if a.qid == "Q02")
     assert q2.status == dr.BAD and q2.brs_refs == ["BRS-10", "Table-49"]       # BRS-999 atıldı
     assert "BRS-999" in " ".join(q2.model_notes) and "BRS-10" in q2.summary
-    assert res.brs["requirements"] == 2 and res.brs_lines(q2)[0].startswith("BRS-10 – The board shall receive 28V")
+    assert res.brs["requirements"] == 3 and res.brs_lines(q2)[0].startswith("BRS-10 – The board shall receive 28V")
     assert "İlgili BRS maddeleri" in dr.markdown(res)
     assert next(r for r in dr.rows(res) if r["qid"] == "Q02")["brs_refs"].startswith("BRS-10 –")
     assert json.loads(json.dumps(res.to_dict(), ensure_ascii=False))["brs"]["items"]["BRS-20"]
@@ -103,6 +104,6 @@ def test_review_page_brs_selection(tmp_path):
     assert "seçilmedi" in page.brs_label.text()
     page._save_config = lambda: None
     assert page.choose_brs(str(write_brs(tmp_path)))
-    assert "2 gereksinim" in page.brs_label.text() and page.config.design_review.brs_file
+    assert "3 gereksinim" in page.brs_label.text() and page.config.design_review.brs_file
     page.choose_brs("")
     assert "seçilmedi" in page.brs_label.text()

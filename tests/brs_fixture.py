@@ -17,7 +17,7 @@ def row(rid, content, typ, export="Default", extra=("",) * 3, bold=False, anchor
 def write_brs(folder: Path, first_header="ReqID", typed=True, swap_numbers=False, image="png") -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "brs_files").mkdir(exist_ok=True)
-    (folder / "brs_files" / "j1.png").write_bytes(PNG)
+    (folder / "OLE001106a5129Attribute-Object_Text-0").write_bytes(PNG)      # DOORS: uzantısız
     (folder / "brs_files" / "kn1.wmf").write_bytes(b"\xd7\xcd\xc6\x9a" + b"\0" * 40)
     t = (lambda x: x) if typed else (lambda x: "")
     n_if, n_fn = ("3", "2") if swap_numbers else ("2", "3")
@@ -28,8 +28,9 @@ def write_brs(folder: Path, first_header="ReqID", typed=True, swap_numbers=False
         row("", f"{n_if}.3  <b>Electrical Interface Requirements</b>", t("Heading"), bold=True),
         row("BRS-10", "The board shall receive 28V through J1.", t("Requirement"),
             extra=("Test", "J1 pin 1", "Voltage 28V")),
+        row("BRS-11", "J1 shall carry CAN.", t("Requirement"), extra=("NA", "NA", "<small>...</small>")),
         row("Table-49", "J1 Connector Pinout", t("Information"), export="Table Caption"),
-        row("", '<img src="brs_files/j1.png">', t("Information"), export="Table/Figure", anchor="X50"),
+        row("", '<DIV align="justify"><img src="OLE001106a5129Attribute-Object_Text-0" alt="OLE Object"> </DIV>', t("Information"), export="Table/Figure", anchor="X50"),
         row("Table-52", "KN1 Connector Pinout", t("Information"), export="Table Caption"),
         row("", "<table><tr><td>Pin</td><td>Signal</td></tr><tr><td>1</td><td>CAN_H</td></tr></table>",
             t("Information"), export="Table/Figure", anchor="X53"),
