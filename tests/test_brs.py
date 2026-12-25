@@ -68,6 +68,7 @@ def test_brs_questions_asked_with_brs_and_whole_board(analysed, tmp_path):  # no
     assert "BRS" in system and "brs_refs" in parts[0]["text"]
     task = json.loads(parts[0]["text"])
     assert [q["id"] for q in task["questions"]] == ["Q02"] and "board_netlist" in task
+    assert task["board_connectors"] and all(isinstance(v, dict) for v in task["board_connectors"].values())
     assert [i["id"] for i in task["brs"]["items"]] == ["BRS-10", "BRS-11", "Table-49", "Table-52", "BRS-20"]
     assert parts[1] == {"type": "text", "text": "IMG1: J1 Connector Pinout"}
     assert parts[2]["image_url"]["url"].startswith("data:image/png;base64,")

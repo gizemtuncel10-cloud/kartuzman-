@@ -378,7 +378,11 @@ class ReviewResult:
         items = (self.brs or {}).get("items") or {}
         out = []
         for rid in a.brs_refs:
-            text = " ".join(str((items.get(rid) or {}).get("text") or "").split())
+            item = items.get(rid) or {}
+            # tablo satırları " / " ile ayrılır (tek satıra sıkışmasın); resim tablo işaretlenir
+            text = " / ".join(" ".join(x.split()) for x in str(item.get("text") or "").split("\n") if x.strip())
+            if item.get("images"):
+                text += T(" [görsel tablo/şekil]", " [image table/figure]")
             if max_text and len(text) > max_text:
                 text = text[:max_text] + " …"
             out.append(f"{rid} – {text}" if text else rid)
@@ -3630,7 +3634,8 @@ BRS_MISSING = "BRS'ye bağımlı soru: BRS dosyası yüklenmediği için değerl
 # Model soruyu ilgili BRS maddeleriyle eşleştirip kartla karşılaştırır ve dayandığı maddeleri "brs_refs" ile yazar.
 # --------------------------------------------------------------------------------------------------------------
 
-SYSTEM_REVIEW_BRS = """You are an experienced electrical/electronic board DESIGN REVIEW and TEST DESIGN engineer. These questions depend on the board's requirements specification (BRS). "brs" gives the interface and functional requirements of the BRS: each item has an id, its section, the requirement text and attributes (verification method, key parameters, notes…); items of kind "table" / "figure" are tables or figures of the BRS (e.g. connector pinouts). Tables exported as images are attached after this JSON, each preceded by its label (IMG1, IMG2…) and caption; an item's "images" lists its labels. You see the WHOLE board: "board_netlist" lists every part and every net with ALL its pins ("rails" are the verified supply/ground nets); this connectivity comes from the netlist and is exact and complete. "datasheet_digests" give MPN, type and pin names/functions of every part with a datasheet; "datasheets" give full datasheets you asked for. For each question: find the BRS requirements it concerns (match by section, connector names, signal and rail names, voltages, interfaces, functions), compare what they require with the board (connector pinouts against the nets on the connector pins, rail voltages, interfaces, parts) and give a verdict. Put the ids of every BRS item you used in "brs_refs" (exact ids from "brs"; an empty list if none). When you read a value from an image, say so in the reasoning ("BRS görselinden okundu: …") because reading images can be wrong. If the BRS has no requirement for what the question asks, answer "degerlendirilemedi" and say that the BRS has no such requirement; if the board has nothing the question is about, answer "uygulanmaz". Never invent requirements, ids, pins or values. If you need a full datasheet to decide, put its refdes in "need_datasheets". Parts marked DNP are NOT mounted. Status per question: "uygun", "uygun_degil", "kismen", "degerlendirilemedi" or "uygulanmaz". Give findings with refs (REFDES or REFDES.PIN) for every problem; name the BRS id in the finding text. Write a DETAILED reasoning like a senior engineer's review note: which BRS requirements, parts, pins, nets and values you checked, what the BRS requires, what the board has, the risk and what should be done. A question may carry "how_to_check" (follow it step by step), "good_example" / "bad_example" (generic illustrations only) and "criticality". All text values in Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
+SYSTEM_REVIEW_BRS = """You are an experienced electrical/electronic board DESIGN REVIEW and TEST DESIGN engineer. These questions depend on the board's requirements specification (BRS). "brs" gives the interface and functional requirements of the BRS: each item has an id, its section, the requirement text and attributes (verification method, key parameters, notes…); items of kind "table" / "figure" are tables or figures of the BRS (e.g. connector pinouts). "board_connectors" gives every connector of the board as pin → net (compare BRS pinouts with it). \
+Tables exported as images are attached after this JSON, each preceded by its label (IMG1, IMG2…) and caption; an item's "images" lists its labels. You see the WHOLE board: "board_netlist" lists every part and every net with ALL its pins ("rails" are the verified supply/ground nets); this connectivity comes from the netlist and is exact and complete. "datasheet_digests" give MPN, type and pin names/functions of every part with a datasheet; "datasheets" give full datasheets you asked for. For each question: find the BRS requirements it concerns (match by section, connector names, signal and rail names, voltages, interfaces, functions), compare what they require with the board (connector pinouts against the nets on the connector pins, rail voltages, interfaces, parts) and give a verdict. Put the ids of every BRS item you used in "brs_refs" (exact ids from "brs"; an empty list if none). When you read a value from an image, say so in the reasoning ("BRS görselinden okundu: …") because reading images can be wrong. If the BRS has no requirement for what the question asks, answer "degerlendirilemedi" and say that the BRS has no such requirement; if the board has nothing the question is about, answer "uygulanmaz". Never invent requirements, ids, pins or values. If you need a full datasheet to decide, put its refdes in "need_datasheets". Parts marked DNP are NOT mounted. Status per question: "uygun", "uygun_degil", "kismen", "degerlendirilemedi" or "uygulanmaz". Give findings with refs (REFDES or REFDES.PIN) for every problem; name the BRS id in the finding text. Write a DETAILED reasoning like a senior engineer's review note: which BRS requirements, parts, pins, nets and values you checked, what the BRS requires, what the board has, the risk and what should be done. A question may carry "how_to_check" (follow it step by step), "good_example" / "bad_example" (generic illustrations only) and "criticality". All text values in Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
 SYSTEM_REVIEW_BRS = SYSTEM_REVIEW_BRS.replace(
     "All text values in Turkish", LABEL_RULE + " " + IMPACT_RULE + " " + CONNECTOR_BIAS_RULE
     + " All text values in Turkish", 1)
@@ -3695,7 +3700,16 @@ def run_brs_stage(view: BoardView, brs_doc, questions: list[Question], client, s
                             f"({len(questions)} BRS'ye bağımlı soru değerlendirilmedi).")
         return out
     result.notes.extend(st.notes)
-    base = dict(st.base, task="Evaluate the questions with the BRS requirements and the whole board.")
+    # Konnektör pinout'u (BRS tabloları) ile karşılaştırma için konnektör başına pin → net (2026-12-25 senaryo testi:
+    # yalnız net → pinler varken model pini bütün net'lerde aramak zorundaydı).
+    connectors = {}
+    for r in view.sorted(view.refdes):
+        if view.cat(r) == "connector":
+            pins = {str(p.get("pin")): (p.get("net") or T("bağlantısız", "unconnected"))
+                    for p in view.comps[r].get("pins") or []}
+            connectors[r] = dict(sorted(pins.items(), key=lambda kv: natural_key(kv[0])))
+    base = dict(st.base, task="Evaluate the questions with the BRS requirements and the whole board.",
+                board_connectors=connectors)
     room = budget_tokens - st.base_tokens - 2000 - st.est([_question_entry(q) for q in questions[:st.per_call]])
     brs_payload, images, bnotes = _brs_payload(brs_doc, room, st.est)
     result.notes.extend(bnotes)

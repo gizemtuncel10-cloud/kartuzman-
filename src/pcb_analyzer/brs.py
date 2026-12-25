@@ -168,7 +168,8 @@ class BrsDoc:
         return {"file": Path(self.path).name, "title": self.title, "sections": self.sections,
                 "requirements": len(self.requirements), "tables": sum(i.kind != "requirement" for i in self.items),
                 "images": len(self.images),
-                "items": {i.rid: {"section": i.section, "kind": i.kind, "text": i.text} for i in self.items}}
+                "items": {i.rid: {"section": i.section, "kind": i.kind, "text": i.text, "images": len(i.images)}
+                          for i in self.items}}
 
 
 def _resolve_image(src: str, base: Path) -> tuple[str, bytes, str, str | None]:
