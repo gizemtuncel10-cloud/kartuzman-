@@ -106,7 +106,10 @@ class LangClient:
         if self._lang == "en":
             messages = [dict(m, content=localize_prompt(m.get("content"), "en")) if m.get("role") == "system" else
                         dict(m, content=localize_examples(m["content"]))
-                        if m.get("role") == "user" and isinstance(m.get("content"), str) else m
+                        if m.get("role") == "user" and isinstance(m.get("content"), str) else
+                        dict(m, content=[dict(part, text=localize_examples(part["text"]))
+                                         if part.get("type") == "text" else part for part in m["content"]])
+                        if m.get("role") == "user" and isinstance(m.get("content"), list) else m
                         for m in messages]
         return self._client.chat(messages, *args, **kw)
 

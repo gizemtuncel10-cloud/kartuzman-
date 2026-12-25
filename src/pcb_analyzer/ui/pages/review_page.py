@@ -97,6 +97,24 @@ class ReviewPage(QWidget):
         files.addWidget(self.datasheet_button)
         layout.addLayout(files)
 
+        # BRS (kullanıcı kararı, 2026-12-25): "BRS Bağımlı Kurallar: Evet" olan sorular BRS ile değerlendirilir.
+        brs_row = QHBoxLayout()
+        brs_row.addWidget(QLabel("BRS:"))
+        self.brs_label = QLabel()
+        self.brs_label.setWordWrap(True)
+        brs_row.addWidget(self.brs_label, 1)
+        self.brs_button = QPushButton("BRS dosyası…")
+        self.brs_button.setToolTip("DOORS'tan dışa aktarılan BRS (.htm/.html). Arayüz ve fonksiyonel gereksinimler "
+                                   "(kimlikleriyle) okunur; Excel'de \"BRS Bağımlı Kurallar: Evet\" olan sorular kartın "
+                                   "tamamı ve bu maddelerle değerlendirilir. Resim tablolar modele görsel olarak gider.")
+        self.brs_button.clicked.connect(lambda: self.choose_brs())
+        brs_row.addWidget(self.brs_button)
+        self.brs_clear = QPushButton("Kaldır")
+        self.brs_clear.setToolTip("BRS dosyasını kullanma (BRS'ye bağımlı sorular değerlendirilmez).")
+        self.brs_clear.clicked.connect(lambda: self.choose_brs(""))
+        brs_row.addWidget(self.brs_clear)
+        layout.addLayout(brs_row)
+
         pdfs = QHBoxLayout()
         pdfs.addWidget(QLabel("PDF raporu:"))
         self.pdf_label = QLabel()
@@ -206,6 +224,7 @@ class ReviewPage(QWidget):
         self.refresh_models()
         self._update_board_label()
         self._update_pdf_label()
+        self._update_brs_label()
         self._render()
 
     # --- kaynak -------------------------------------------------------------------------------------------
@@ -500,6 +519,37 @@ class ReviewPage(QWidget):
         self._update_pdf_label()
         return True
 
+    def _update_brs_label(self) -> None:
+        path = self.config.design_review.brs_file
+        if not path:
+            self.brs_label.setText("seçilmedi (BRS'ye bağımlı sorular \"Değerlendirilemedi\" kalır)")
+            return
+        if not Path(path).is_file():
+            self.brs_label.setText(f"bulunamadı: {path}")
+            return
+        from ...brs import parse_brs
+        try:
+            doc = parse_brs(path)
+            text = doc.notes[0] if doc.notes else Path(path).name
+            warn = [n for n in doc.notes[1:] if "kontrol edin" in n or "bulunamadı" in n or "okunamadı" in n]
+            self.brs_label.setText(text.removeprefix("BRS: ") + (f" · ⚠ {len(warn)} uyarı (sonuç notlarında)"
+                                                                 if warn else ""))
+            self.brs_label.setToolTip("\n".join(doc.notes))
+        except Exception as exc:  # noqa: BLE001
+            self.brs_label.setText(f"okunamadı: {exc}")
+
+    def choose_brs(self, path: str | None = None) -> bool:
+        if path is None:
+            s = self.config.design_review.brs_file
+            start = str(Path(s).parent) if s else str(Path.home())
+            path, _ = QFileDialog.getOpenFileName(self, "BRS dosyası", start, "HTML (*.htm *.html);;Tümü (*)")
+            if not path:
+                return False
+        self.config.design_review.brs_file = path
+        self._save_config()
+        self._update_brs_label()
+        return True
+
     def choose_schematic(self, path: str | None = None) -> bool:
         if path is None:
             s = self.config.design_review.schematic_pdf
@@ -721,6 +771,10 @@ class ReviewPage(QWidget):
         if a.how_to_check:
             parts.append(f"<p style='color:{theme.color('muted')}'><i>Nasıl doğrulanır:</i> "
                          f"{html.escape(a.how_to_check)}</p>")
+        brs_lines = self.result.brs_lines(a) if self.result is not None else []
+        if brs_lines:
+            parts.append("<p><i>İlgili BRS maddeleri:</i><br>" + "<br>".join(html.escape(x) for x in brs_lines)
+                         + "</p>")
         if a.findings:
             items = []
             for f in a.findings:

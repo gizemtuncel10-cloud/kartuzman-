@@ -297,7 +297,10 @@ class LLMClient:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        request_chars = sum(len(str(m.get("content", ""))) for m in messages)
+        # Resimli iletide (BRS tabloları) base64 veri sayılmaz; resim başına yaklaşık 4.000 karakter alınır.
+        request_chars = sum(len(str(m.get("content", ""))) if not isinstance(m.get("content"), list) else
+                            sum(len(part.get("text", "")) if part.get("type") == "text" else 4000
+                                for part in m["content"]) for m in messages)
         if self.debug:
             log.debug("LLM istemi (%s): %s", self.model.model_id, json.dumps(messages, ensure_ascii=False)[:20000])
 

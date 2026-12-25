@@ -2666,6 +2666,8 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
                 item.lines.append((T("Model notu", "Model note"), n))
             if a.how_to_check:
                 item.lines.append((T("Nasıl doğrulanır", "How to verify"), a.how_to_check))
+            for x in result.brs_lines(a):
+                item.lines.append((T("İlgili BRS maddesi", "Related BRS requirement"), x))
             for f in a.findings:
                 if not f.affects_function:          # yalnız işlevi etkileyen bulgular (2026-12-17)
                     continue
@@ -2801,6 +2803,8 @@ def checklist_items(result: dr.ReviewResult, detail_anchors: dict[str, str] | No
                 it.lines.append((T("Cevap", "Answer"), summary))
             for n in notes:
                 it.lines.append((T("Gerekçe", "Reasoning"), n))
+            for x in result.brs_lines(a):
+                it.lines.append((T("İlgili BRS maddesi", "Related BRS requirement"), x))
             for f in a.findings:
                 if f.affects_function:
                     it.impacts[len(it.findings)] = f.impact
