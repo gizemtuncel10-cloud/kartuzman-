@@ -91,7 +91,7 @@ def analysis_html(doc: dict) -> str:
     # Kapak
     board = meta.get("board_name") or Path(str(meta.get("netlist_file") or "")).stem or T("Kart", "Board")
     model = meta.get("model") or {}
-    source = (T("birleştirilmiş (merged_best.json)", "merged (merged_best.json)") if model.get("role") == "merged"
+    source = (T("birleştirilmiş (merged_analiz.json)", "merged (merged_analiz.json)") if model.get("role") == "merged"
               else f"{model.get('id') or ''} {model.get('name') or ''}".strip())
     info = [T(f"Analiz: {source}", f"Analysis: {source}"),
             T(f"Oluşturulma: {meta.get('generated_at') or '-'}", f"Generated: {meta.get('generated_at') or '-'}"),

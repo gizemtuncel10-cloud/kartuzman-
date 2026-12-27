@@ -1,5 +1,6 @@
 """Kodla devre çözümlemesi (op-amp yapısı ve kazancı), pin bağlantı metni ve ayrıntılı bileşen alanları."""
 import json
+from outfiles import merged as merged_path, model_json, named  # noqa: F401
 from pathlib import Path
 
 import pytest
@@ -150,7 +151,7 @@ def test_detailed_fields_in_board_info(tmp_path):
         first_block_task = next(t for t in tasks if "U3" in t.get("block", {}).get("code_analysis", {}))
     assert outputs["model1"]["schema_errors"] == []
     assert first_block_task["block"]["code_analysis"]["U3"]["opamp_channels"][0]["gain"] == -10.0
-    doc = json.loads((tmp_path / "model1.json").read_text(encoding="utf-8"))
+    doc = json.loads(model_json(tmp_path, "model1").read_text(encoding="utf-8"))
     u3 = next(c for c in doc["components"] if c["refdes"] == "U3")
     assert [ch["gain"] for ch in u3["circuit_analysis"]] == [-10.0, 1.0]
     assert u3["datasheet_specs"] == {"Besleme": "±2.5V - ±6V", "GBW": "10MHz"}

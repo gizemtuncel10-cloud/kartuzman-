@@ -1,5 +1,6 @@
 """Tasarım kontrolü (7. ekran): kod soruları, model soruları (blok bazlı, bütçeyle bölme), dosyalar, ayarlar."""
 import json
+from outfiles import merged as merged_path, model_json, named  # noqa: F401
 import zipfile
 
 import pytest
@@ -139,7 +140,7 @@ def analysed(tmp_path_factory):
     with MockLLMServer(responder=responder) as srv:
         result = cli.run_all(nl, ds, tmp / "out", config_for(srv.url, ("good", "good", "good")),
                              ["model1", "model2"], log=lambda *_: None)
-    doc = json.loads((tmp / "out" / "merged_best.json").read_text(encoding="utf-8"))
+    doc = json.loads(merged_path(tmp / "out").read_text(encoding="utf-8"))
     return doc, result["board"], tmp
 
 

@@ -17,7 +17,22 @@ OUTPUT_FILES = ["model1.json", "model2.json", "model3.json", "merged_best.json",
                 "schematic_analysis.pdf",   # şematik analiz PDF raporu (2026-12-24)
                 "tasarim_kontrolu.json", "tasarim_kontrolu.md", "tasarim_kontrolu.xlsx",
                 "tasarim_kontrolu.pdf"]   # eski adla yazılmış sonuçlar da dışa aktarılsın
+# Kart no önekli adlar (kullanıcı isteği, 2026-12-27): <kart>_<model>_analiz.json, <kart>_merged_analiz.json,
+# <kart>_scoring_log.*, <kart>_test_plan.*, <kart>_design_control.*, <kart>_schematic_analysis.pdf
+OUTPUT_PATTERNS = ["*_analiz.json", "*_scoring_log.md", "*_scoring_log.json", "*_test_plan.xlsx", "*_test_plan.csv",
+                   "*_design_control.json", "*_design_control.md", "*_design_control.xlsx", "*_design_control.pdf",
+                   "*_schematic_analysis.pdf"]
 OUTPUT_DIRS = ["bloklar"]          # blok başına Markdown
+
+
+def merged_file(folder: Path) -> Path | None:
+    """Klasördeki birleştirilmiş analiz dosyası (yeni ad, yoksa eski merged_best.json)."""
+    folder = Path(folder)
+    found = sorted(folder.glob("*_merged_analiz.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if found:
+        return found[0]
+    old = folder / "merged_best.json"
+    return old if old.exists() else None
 
 
 def split_by_block(doc: dict) -> dict[str, dict]:
@@ -95,16 +110,19 @@ def export_outputs(src: Path, dst: Path, split: bool = False) -> list[Path]:
         raise ValueError("Hedef klasör çıktı klasörüyle aynı.")
     dst.mkdir(parents=True, exist_ok=True)
     copied = []
-    for name in OUTPUT_FILES:
-        if (src / name).exists():
-            shutil.copy2(src / name, dst / name)
-            copied.append(dst / name)
+    names = [n for n in OUTPUT_FILES if (src / n).exists()]
+    for pattern in OUTPUT_PATTERNS:
+        names += sorted(p.name for p in src.glob(pattern) if p.is_file() and p.name not in names)
+    for name in names:
+        shutil.copy2(src / name, dst / name)
+        copied.append(dst / name)
     for name in OUTPUT_DIRS:
         if (src / name).is_dir():
             shutil.copytree(src / name, dst / name, dirs_exist_ok=True)
             copied += [p for p in (dst / name).rglob("*") if p.is_file()]
-    if split and (src / "merged_best.json").exists():
-        doc = json.loads((src / "merged_best.json").read_text(encoding="utf-8"))
+    merged = merged_file(src) if split else None
+    if merged is not None:
+        doc = json.loads(merged.read_text(encoding="utf-8"))
         copied += write_split(doc, dst / "merged_blocks")
     return copied
 

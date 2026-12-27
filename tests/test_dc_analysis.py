@@ -1,5 +1,6 @@
 """Kodla DC çözümleme, regülatör çıkışı, kontrol pinleri, test erişimi ve test planı (sentetik)."""
 import csv
+from outfiles import merged as merged_path, model_json, named  # noqa: F401
 import json
 import zipfile
 from pathlib import Path
@@ -138,7 +139,7 @@ def test_test_plan_in_json_and_files(tmp_path):
                     if "dc_voltages" in json.loads(r["body"]["messages"][1]["content"]).get("block", {}))
     assert outputs["model1"]["schema_errors"] == []
     assert {d["net"] for d in task["block"]["dc_voltages"]} & {"VREF", "CTRL_A"}
-    doc = json.loads((tmp_path / "model1.json").read_text(encoding="utf-8"))
+    doc = json.loads(model_json(tmp_path, "model1").read_text(encoding="utf-8"))
     tk = doc["test_knowledge"]
     plan = tk["test_plan"]
     assert [r["id"] for r in plan[:2]] == ["T001", "T002"]

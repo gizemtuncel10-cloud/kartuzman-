@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from outfiles import merged as merged_path, model_json, named  # noqa: F401
 
 import pytest
 
@@ -94,7 +95,7 @@ def test_three_models_end_to_end(tmp_path):
     for info in outputs.values():
         assert info["schema_errors"] == [] and info["complete"] and info["blocks_ok"] == 3
 
-    doc = json.loads((tmp_path / "model1.json").read_text(encoding="utf-8"))
+    doc = json.loads(model_json(tmp_path, "model1").read_text(encoding="utf-8"))
     assert doc["meta"]["model"]["id"] == "model1" and doc["board_summary"]["written_by"] == "model1"
     assert doc["board_summary"]["code_validation"]["passed"]
     u4 = next(c for c in doc["components"] if c["refdes"] == "U4")
@@ -216,7 +217,7 @@ def test_two_model_mode_never_calls_third(tmp_path):
         write_outputs(run, run.run())
         models = {r["body"]["model"] for r in srv.requests}
     assert models == {"good", "flaky"}
-    assert not (tmp_path / "model3.json").exists()
+    assert not model_json(tmp_path, "model3").exists()
     make_run(tmp_path, cfg, ("model1",))                  # tek model de seçilebilir
     with pytest.raises(ValueError):
         make_run(tmp_path, cfg, ())

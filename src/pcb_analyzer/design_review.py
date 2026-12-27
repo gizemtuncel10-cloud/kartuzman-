@@ -4282,11 +4282,18 @@ def markdown(result: ReviewResult) -> str:
 FILE_STEM = "design_control"   # kullanıcı isteği, 2026-12-22 (önce tasarim_kontrolu)
 
 
+def file_stem(result: ReviewResult | None) -> str:
+    """``<kart>_design_control`` (kullanıcı isteği, 2026-12-27: dosya adının başında kart no)."""
+    from .outnames import board_tag
+    return f"{board_tag(result.board_name if result else None)}_{FILE_STEM}"
+
+
 def write_outputs(result: ReviewResult, out_dir: Path) -> list[Path]:
     from .pipeline.test_plan import write_xlsx
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    paths = [out_dir / f"{FILE_STEM}.json", out_dir / f"{FILE_STEM}.md", out_dir / f"{FILE_STEM}.xlsx"]
+    stem = file_stem(result)
+    paths = [out_dir / f"{stem}.json", out_dir / f"{stem}.md", out_dir / f"{stem}.xlsx"]
     paths[0].write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
     paths[1].write_text(markdown(result), encoding="utf-8")
     write_xlsx(rows(result), paths[2], sheet_name="Tasarım kontrolü", columns=COLUMNS, widths=WIDTHS)

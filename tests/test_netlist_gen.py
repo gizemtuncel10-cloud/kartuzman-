@@ -82,3 +82,24 @@ def test_input_page_generates_and_loads(tmp_path, monkeypatch):
     assert cfg.last_source_paths == [str(tgz), str(xlsx)] and cfg.last_netlist_path == str(produced)
     page.source_mode.setCurrentIndex(page.source_mode.findData("file"))           # hazır JSON yolu
     assert cfg.netlist_source == "file" and page.load_button.text() == "Yükle ve kontrol et"
+
+
+def test_output_names_start_with_board_no():
+    """Kullanıcı isteği 2026-12-27: <kart>_<API model adı>_analiz.json, <kart>_merged_analiz.json, <kart>_design_control.*"""
+    from types import SimpleNamespace as NS
+    from pcb_analyzer import design_review as dr
+    from pcb_analyzer import outnames as on
+    from pcb_analyzer import pdf_report as pr
+    m1 = NS(model_id="model1", model_name="qwen3:235b", display_name="model1")
+    m2 = NS(model_id="model2", model_name="", display_name="Yedek model")
+    m3 = NS(model_id="model3", model_name="qwen3:235b", display_name="model3")
+    assert on.model_label(m2, [m1, m2]) == "Yedek_model"                     # model adı boşsa görünen ad
+    assert on.model_label(m1, [m1, m2]) == "qwen3_235b"                      # dosya adına uymayan ':' → _
+    assert on.model_label(m1, [m1, m2, m3]) == "qwen3_235b-model1"           # aynı API adı: kimlik eklenir
+    assert on.analysis_name("KART123", "qwen3_235b") == "KART123_qwen3_235b_analiz.json"
+    assert on.merged_name("KART123") == "KART123_merged_analiz.json"
+    assert on.doc_tag({"meta": {"board_name": "KART 12/3"}}) == "KART_12_3"
+    assert on.doc_tag({"meta": {"netlist_file": "netlist_KART9.json"}}) == "KART9"
+    assert on.doc_tag({}) == "kart"
+    res = dr.ReviewResult([], "KART123", "x")
+    assert dr.file_stem(res) == "KART123_design_control" and pr.pdf_name(res) == "KART123_design_control.pdf"

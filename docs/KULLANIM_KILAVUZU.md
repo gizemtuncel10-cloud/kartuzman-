@@ -216,7 +216,7 @@ Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hes
 3. Ekranda model başına ilerleme çubukları, tahmini ve gerçek token kullanımı ile olay logu görünür. **İptal** düğmesi çalışmayı güvenli biçimde durdurur.
 4. **Bitenlerle bitir:** Bir model tüm bloklarını bitirdiğinde etkinleşir; bitmeyen modeller (süren çağrıları bitince) durdurulur.
    - En az 2 model bitmişse skorlama, birleştirme, kart özeti ve test planı bu modellerle yapılır.
-   - Yalnız 1 model bitmişse çapraz skorlama yapılamaz; o modelin JSON'u (`model1.json` gibi) ve test planı yazılır, soru-cevap ekranı bu dosyayı kullanır.
+   - Yalnız 1 model bitmişse çapraz skorlama yapılamaz; o modelin JSON'u (`KARTNO_<model adı>_analiz.json`) ve test planı yazılır, soru-cevap ekranı bu dosyayı kullanır.
    - Durdurulan modellerin bitirdiği bloklar kayıtlıdır; **Başlat / devam et** ile kaldığı yerden sürdürülebilir.
 5. **Zamanlı başlat:** Düğmelerin altındaki satırdan bir süre ya da saat seçip **Zamanla**'ya basın:
    - **süre sonra:** 03:00 yazılırsa 3 saat sonra başlar (varsayılan 00:00; süreyi siz girin, 00:00 bırakılırsa hemen başlar).
@@ -237,27 +237,27 @@ Blok bütçesi, seçili modellerin **en küçük** bağlam penceresine göre hes
   - birleştirilmiş JSON'un skoru ve tek model kazananıyla farkı
   - hangisine güveneceğinize siz karar verirsiniz
 - **Tartışmalı bloklar:** iki hakemin aynı adaya verdiği puanlar arasındaki fark eşiği aşan bloklar. Bunları elle kontrol edin.
-- **Skor logu:** `scoring_log.md` dosyası. Kim kimi nasıl puanladı, kanıtlar, modellerin ayrıştığı uyumsuzluk kararları, ray değişiklikleriniz ve karar gerekçesi.
+- **Skor logu:** `KARTNO_scoring_log.md` dosyası. Kim kimi nasıl puanladı, kanıtlar, modellerin ayrıştığı uyumsuzluk kararları, ray değişiklikleriniz ve karar gerekçesi.
 - **Kart özeti:** yönetici özeti, teknik ayrıntı, güç mimarisi, sinyal zinciri, arayüzler, test değerlendirmesi, riskler ve kod doğrulama sonucu.
   - Özeti yazan modeli **Özeti yazan model** listesinden değiştirip **Özeti yeniden yaz** düğmesine basabilirsiniz. Yalnız özet yeniden üretilir.
 - **Test planı:** birleştirilmiş JSON'daki `test_knowledge.test_plan` tablosu (aşağıya bakın). Erişimi olmayan satırlar kırmızıdır.
 
 Düğmeler:
 - **Çıktı klasörünü aç**
-- **Şematik analiz PDF'i**: analiz bitince çıktı klasörüne `schematic_analysis.pdf` kendiliğinden yazılır (kart özeti, besleme rayları, bloklar ve her bloğun entegre/ayrık parça/konnektörleri: rol, beklenen çalışma, önemli özellikler ve önemli pinler; pasifler ve test noktaları yazılmaz). Düğmeyle yeniden yazılır; özet yeniden yazılınca da güncellenir. Başlıklar Ayarlar → Tasarım kontrolü → Rapor dili ayarına göre, model metinleri analiz dosyasındaki gibidir.
-- **Dışa aktar…** çıktı dosyalarını başka bir klasöre kopyalar. İsterseniz `merged_best.json` dosyasını `merged_blocks/B01.json …` biçiminde blok başına dosyalara da böler. Her dosyada bloğun parçaları, uyumsuzlukları, test bilgisi ve belirsizlikleri bulunur, `index.json` genel bilgileri taşır. `.pcb_run/` (ham cevaplar) kopyalanmaz.
+- **Şematik analiz PDF'i**: analiz bitince çıktı klasörüne `KARTNO_schematic_analysis.pdf` kendiliğinden yazılır (kart özeti, besleme rayları, bloklar ve her bloğun entegre/ayrık parça/konnektörleri: rol, beklenen çalışma, önemli özellikler ve önemli pinler; pasifler ve test noktaları yazılmaz). Düğmeyle yeniden yazılır; özet yeniden yazılınca da güncellenir. Başlıklar Ayarlar → Tasarım kontrolü → Rapor dili ayarına göre, model metinleri analiz dosyasındaki gibidir.
+- **Dışa aktar…** çıktı dosyalarını başka bir klasöre kopyalar. İsterseniz birleştirilmiş analiz dosyasını `merged_blocks/B01.json …` biçiminde blok başına dosyalara da böler. Her dosyada bloğun parçaları, uyumsuzlukları, test bilgisi ve belirsizlikleri bulunur, `index.json` genel bilgileri taşır. `.pcb_run/` (ham cevaplar) kopyalanmaz.
 - **Çalışma kayıtlarını sil** `.pcb_run/` klasörünü siler. Bu klasör modellerin ham cevaplarını içerir. Sonuçları aldıktan sonra silmeniz önerilir. Sildikten sonra aynı kart yeniden çalıştırılırsa her şey baştan yapılır.
 
 ### Çıktı dosyaları
 
 | Dosya | İçerik |
 |---|---|
-| `model1.json`, `model2.json`, `model3.json` | Her modelin kendi tam çıktısı (sonradan değiştirilmez) |
-| `merged_best.json` | Blok bazında en iyi versiyonlar + birleştirilmiş kart özeti. Her blokta `source_model`, `block_score`, `disputed`, `low_confidence` alanları bulunur |
-| `scoring_log.md` / `scoring_log.json` | Skorlama ve karar logu (okunur / makine okunur) |
+| `KARTNO_<model adı>_analiz.json` (ör. `KART123_qwen3-235b_analiz.json`) | Her modelin kendi tam çıktısı (sonradan değiştirilmez). Kart no netlist'teki kart adıdır, model adı Ayarlar'daki API model adı; iki model aynı model adını kullanıyorsa sonuna `-model1` gibi kimlik eklenir |
+| `KARTNO_merged_analiz.json` | Blok bazında en iyi versiyonlar + birleştirilmiş kart özeti. Her blokta `source_model`, `block_score`, `disputed`, `low_confidence` alanları bulunur |
+| `KARTNO_scoring_log.md` / `.json` | Skorlama ve karar logu (okunur / makine okunur) |
 | `bloklar/` | Analizde kullanılan bloklar, blok başına bir Markdown dosyası (`B01_….md`) + `00_ozet.md` |
-| `design_control.json` / `.md` / `.xlsx` / `.pdf` | Tasarım kontrolü ekranının sonucu (kontrol çalıştırıldıysa); `.pdf`: yalnız kartın işlevini etkileyen bulgular (sorular ve türe göre gruplu uyumsuzluklar), datasheet ve şematik kesitleriyle |
-| `test_plan.xlsx` / `test_plan.csv` | **Yalnız Ayarlar → Eşikler'de "Test planı oluştur" açıksa** (varsayılan kapalı). `merged_best.json` içindeki test planının Excel ve CSV hâli (CSV: `;` ayırıcı, ondalık virgül, Excel'de doğrudan açılır) |
+| `KARTNO_design_control.json` / `.md` / `.xlsx` / `.pdf` | Tasarım kontrolü ekranının sonucu (kontrol çalıştırıldıysa); `.pdf`: yalnız kartın işlevini etkileyen bulgular (sorular ve türe göre gruplu uyumsuzluklar), datasheet ve şematik kesitleriyle |
+| `KARTNO_test_plan.xlsx` / `.csv` | **Yalnız Ayarlar → Eşikler'de "Test planı oluştur" açıksa** (varsayılan kapalı). `merged_best.json` içindeki test planının Excel ve CSV hâli (CSV: `;` ayırıcı, ondalık virgül, Excel'de doğrudan açılır) |
 
 **Entegre ayrıntıları** (`components[]` içinde):
 
@@ -302,7 +302,7 @@ Bağlantı verisini (pin-net) her zaman kod yazar. Bilinmeyen alanlar `null` olu
 
 ## 8. Tasarım kontrolü (7. ekran)
 
-Tasarım kontrolü bir analiz dosyasıyla çalışır. Analiz bitince kart bilgi JSON'u (`merged_best.json`, tek modelde `modelN.json`) bu ekrana kendiliğinden yüklenir; daha önce kaydedilmiş bir analiz **Analiz dosyası aç…** ile açılır, böylece kontrolü istediğiniz zaman sonradan çalıştırabilirsiniz. Netlist seçilmez: bağlantılar, raylar, bloklar ve değerler analiz dosyasından gelir.
+Tasarım kontrolü bir analiz dosyasıyla çalışır. Analiz bitince kart bilgi JSON'u (`KARTNO_merged_analiz.json`, tek modelde `KARTNO_<model adı>_analiz.json`) bu ekrana kendiliğinden yüklenir; daha önce kaydedilmiş bir analiz **Analiz dosyası aç…** ile açılır, böylece kontrolü istediğiniz zaman sonradan çalıştırabilirsiniz. Netlist seçilmez: bağlantılar, raylar, bloklar ve değerler analiz dosyasından gelir.
 - **Datasheet klasörü…** (isteğe bağlı): analiz dosyasında datasheet'i olmayan parçalar için kullanılır. Klasördeki datasheet'ler analiz dosyasındaki parçaların MPN'leriyle eşleştirilir (pasifler hariç), eşleşenler eklenir ve sonuç notunda listelenir. Klasörü analiz dosyasından önce de seçebilirsiniz; analiz açılınca eşleştirilir. Girdi ekranındaki kartı değiştirmez.
 - Kart, Ayarlar'da Excel'den yüklenen soru listesine göre kontrol edilir. Analiz dosyası açılmadan **Kontrolü başlat** etkin olmaz.
 
@@ -313,8 +313,8 @@ Bütün soruları seçilen model cevaplar; kod hiçbir soruyu değerlendirmez, y
    - **Yalnız uyumsuzluk kontrolü**: Excel'deki sorular sorulmaz (soru listesi gerekmez); model her blokta datasheet ile netlist'i karşılaştırıp yalnız uyumsuzlukları listeler (analiz dosyasının uyumsuzlukları da eklenir). Sonuç tabloda "Sorular dışı uyumsuzluklar" olarak görünür; PDF raporunda türe göre gruplu yazılır.
 3. Tabloda her soru için kritiklik (Excel'den; yalnız bilgi), sonuç (Uygun / Uygun değil / Kısmen / Değerlendirilemedi), bulgu sayısı ve kısa özet görünür; ayrıntı kutusunda sorunun doğrulama yöntemi de yazar. **Göster** kutusuyla yalnız "Uygun değil" gibi sonuçlar süzülür. Satır seçilince modelin gerekçesi ve bulgular (ilgili parçalar ve blok) alttaki kutuda görünür. Kutunun üstündeki **Kabul et** / **Reddet** düğmelerinin şimdilik bir işlevi yoktur (ileride bulgu geri bildirimi için). PDF raporunda bulgu geri bildirimi için **Ayarlar → Tasarım kontrolü → Geri bildirim adresi**'ne şirket içi sunucunun adresini yazın: her maddenin sonuç etiketinin altına "✓ Doğru" / "✗ Yanlış alarm" bağlantıları gelir (maddenin geneli için; ayrıca her "Bulgu N" satırının altında o bulgu için ayrı bir çift) (fonksiyonu etkileyen bulgularda ve checklist'te). Tıklanınca bu adrese kart adı, rapor zamanı, kullanıcı adı, model, soru/uyumsuzluk kimliği ve metni, sonuç, kısa cevap (en fazla 500 karakter), bulgu düğmesinde bulgunun metni, sorulan soru sayısı, sonuç dağılımı (uygun değil / kısmen / uygun / değerlendirilemedi), bulgu sayıları (toplam bulgu, sorular dışı uyumsuzluk, kartın işlevini etkileyen bulgu ve o maddenin bulgu sayısı) ve karar gönderilir; netlist özeti gönderilmez. Adres boşsa bağlantı çıkmaz.
    **Sorular dışı uyumsuzluklar:** tablonun sonunda (ve "Göster: Sorular dışı uyumsuzluklar" ile ayrıca) önce analiz dosyasının uyumsuzluk kayıtları (D001…: datasheet ne diyor, netlist'te ne var, analizdeki modelin kararı ve gerekçesi; kaynak "Analiz"), sonra modelin her blokta soruların dışında bulduğu datasheet ↔ netlist uyumsuzlukları listelenir (M001, M002…: tür, önem, datasheet ne diyor, kartta ne var, gerekçe; kaynak "Model"). Analiz dosyası olmadan çalıştırıldıysa yalnız modelin buldukları görünür. Soru sayılarına girmez.
-4. Sonuç `design_control.json`, `.md` ve `.xlsx` olarak analiz klasörüne kendiliğinden yazılır (analiz dosyası olmadan çalıştırıldıysa **Kaydet…** ile); **Kaydet…** ile başka klasöre de yazılır. Sonuç ekranındaki "Dışa aktar…" bu dosyaları da kopyalar.
-5. **PDF raporu** (`design_control.pdf`): **Datasheet PDF klasörü…** ile datasheet PDF'lerinin klasörünü (dosya adları datasheet JSON'larıyla aynı olmalı: `AMPHENOL_CC2D33S.json` → `AMPHENOL_CC2D33S.pdf`; ad tutmazsa MPN'den eşleştirilir), **Şematik PDF…** ile kartın şematiğini (metni aranabilir, Ctrl+F ile refdes bulunabilen PDF) seçin; seçimler hatırlanır. Kontrol bitince rapor diğer dosyaların yanına kendiliğinden yazılır; **PDF raporu oluştur** ile yeniden (ya da analiz dosyası olmadan çalıştırıldıysa klasör seçerek) yazılır, **Kaydet…** onu da kopyalar. Raporda:
+4. Sonuç `KARTNO_design_control.json`, `.md` ve `.xlsx` olarak analiz klasörüne kendiliğinden yazılır (analiz dosyası olmadan çalıştırıldıysa **Kaydet…** ile); **Kaydet…** ile başka klasöre de yazılır. Sonuç ekranındaki "Dışa aktar…" bu dosyaları da kopyalar.
+5. **PDF raporu** (`KARTNO_design_control.pdf`): **Datasheet PDF klasörü…** ile datasheet PDF'lerinin klasörünü (dosya adları datasheet JSON'larıyla aynı olmalı: `AMPHENOL_CC2D33S.json` → `AMPHENOL_CC2D33S.pdf`; ad tutmazsa MPN'den eşleştirilir), **Şematik PDF…** ile kartın şematiğini (metni aranabilir, Ctrl+F ile refdes bulunabilen PDF) seçin; seçimler hatırlanır. Kontrol bitince rapor diğer dosyaların yanına kendiliğinden yazılır; **PDF raporu oluştur** ile yeniden (ya da analiz dosyası olmadan çalıştırıldıysa klasör seçerek) yazılır, **Kaydet…** onu da kopyalar. Raporda:
    Raporun başındaki kutular: **Kritik · Warning · Tavsiye · Fonksiyonu etkileyen** (İngilizce raporda Critical · Warning · Recommendation · Functional impact). "Uygun değil" ya da "Kısmen" çıkan her soruyu model etiketler: Excel'de **Tavsiye** olan sorular her zaman Tavsiye'dir; **Hata** olanları model bu karttaki bulgulara göre **Kritik** (kartın bir işlevi çalışmaz/bozulur, parça zarar görebilir, üretimden önce düzeltilmeli) ya da **Warning** (kart çalışabilir ama marj, sağlamlık, belge ya da test erişimi zayıf; ya da sorun karşı kart gibi kartta olmayan bir koşula bağlı) diye ayırır. Raporda içindekiler yoktur; iki ana başlık vardır: **Fonksiyonu etkileyen bulgular** (bloklara göre özet ve altında kanıtlı ayrıntılar; özetteki kimliğe tıklayınca maddeye gidilir) ve **Checklist sonuçları**. Checklist sonuçları bölümünde sorulan bütün soruların cevapları vardır: Kritik, Warning, Tavsiye grupları, en altta Uygun ve Değerlendirilemedi; her soruda sonuç, Excel kritikliği, modelin gerekçesi ve bulgular (kanıt kesiti yok; kanıtlı ayrıntısı olan soruda bağlantı var). Raporda "1. aşama / 2. aşama (Stage 1 / Stage 2)" ifadeleri ve 1. aşamanın eski gerekçe ve bulguları yazmaz; kart geneli kontrolden geçen soruda "Kart geneli karar: Uygun değil" (İngilizcede "Whole board decision: Not compliant") ve gerekçesi görünür (eski aşama bilgisi `.md`/`.xlsx`'te ve ekranda kalır). Rapor dili İngilizce ise PDF'te Excel soruları, "Nasıl doğrulanır" metni ve blok adları seçili modelle İngilizceye çevrilerek yazılır (ekran ve `.md`/`.xlsx` Türkçe kalır; model seçilmediyse sorular Türkçe kalır). Etiket `.xlsx`'te "Etiket" sütununda, `.md`'de "Checklist sonuçları" bölümünde de yazar. Eski kontrol sonuçlarında etiket yoktur; Hata sorusu Excel düzeyi Yüksek ise Kritik, değilse Warning sayılır (kontrolü yeniden çalıştırınca model etiketler).
 
    Fonksiyonu etkileyen bölümlerde **yalnız modelin kartın işlevini etkiler dediği bulgular** kanıtlarıyla yazılır (sorular dışı uyumsuzluklardan işlevi etkilemeyenler PDF'e girmez; hepsi `.md`/`.xlsx` dosyalarında ve ekranda kalır; kaç tanesinin yazılmadığı Notlar'da yazar):
@@ -362,7 +362,7 @@ Kart hakkında serbest soru sorulur. Örnek sorular:
 - Kartın besleme rayları neler? Kartın genel işlevi ne?
 - B03 bloğunu anlat. TP4'te ne ölçmeliyim? Hangi parçalar dizilmiyor (DNP)?
 
-**Kaynak:** Analiz bitince sonucu (`merged_best.json`) kendiliğinden yüklenir. Daha önce üretilmiş bir analiz için **Analiz dosyası aç…** düğmesiyle `merged_best.json` (veya `modelN.json`) seçilir. Bu yolla analizi yeniden çalıştırmadan, dosyayı alan herkes soru sorabilir. Aynı kartın netlist'i Girdi ekranında yüklüyse datasheet bilgisi de kullanılır.
+**Kaynak:** Analiz bitince sonucu (`KARTNO_merged_analiz.json`) kendiliğinden yüklenir. Daha önce üretilmiş bir analiz için **Analiz dosyası aç…** düğmesiyle `KARTNO_merged_analiz.json` (veya `KARTNO_<model adı>_analiz.json`; eski adlı `merged_best.json` / `modelN.json` da açılır) seçilir. Bu yolla analizi yeniden çalıştırmadan, dosyayı alan herkes soru sorabilir. Aynı kartın netlist'i Girdi ekranında yüklüyse datasheet bilgisi de kullanılır.
 
 **Nasıl çalışır:**
 1. Kod sorudaki parçaları (`U11`, `u11'in`), net adlarını (`-5V`, `CTRL_A`), blokları (`B03`) ve konuları (besleme, test, arıza, uyumsuzluk, DNP, genel) bulur.
@@ -384,7 +384,7 @@ Kart hakkında serbest soru sorulur. Örnek sorular:
 - Kartta olmayan bir parça sorulursa ("U99 nedir?") model bunu söyler.
 
 **Tasarım kontrolü bulguları:**
-- Tasarım kontrolü bitince sonucu bu ekrana da kendiliğinden yüklenir. Kaydedilmiş bir kontrol için **Tasarım kontrolü aç…** ile `design_control.json` seçilir. Kontrol başka bir netlist'le yapılmışsa satırda ⚠ uyarısı çıkar. Analiz dosyası olmadan yapılan kontrolde, kontrolün kullandığı belge soru-cevabın kaynağı olur.
+- Tasarım kontrolü bitince sonucu bu ekrana da kendiliğinden yüklenir. Kaydedilmiş bir kontrol için **Tasarım kontrolü aç…** ile `KARTNO_design_control.json` seçilir. Kontrol başka bir netlist'le yapılmışsa satırda ⚠ uyarısı çıkar. Analiz dosyası olmadan yapılan kontrolde, kontrolün kullandığı belge soru-cevabın kaynağı olur.
 - Soruda kimlik geçerse o kaydın tamamı modele gider: "Q12 neden uygun değil?", "M005'i açıkla", "D003 ne demek?". Bulguda adı geçen parçaların pinleri, yolları ve datasheet'i de kendiliğinden eklenir; model bulguyu gerçek bağlantıyla karşılaştırıp neden sorun olduğunu, kanıtı, riski ve düzeltmeyi anlatır.
 - Parça sorulduğunda ("U5 ile ilgili bulgular neler?") o parçanın geçtiği bulgular kısa olarak gider. "Hata/Yüksek bulguları listele", "Kartın işlevini etkileyen bulgular neler?" gibi genel sorularda sonucun özeti gider.
 - Tasarım kontrolü ekranında **Soru-cevapta aç** düğmesi seçili kaydı buraya getirir ve giriş kutusuna "… bulgusunu açıkla" sorusunu yazar. Sonraki devam soruları ("neden?", "nasıl düzeltilir?") bu kayda dayanır.

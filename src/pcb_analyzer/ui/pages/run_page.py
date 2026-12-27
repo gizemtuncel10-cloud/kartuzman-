@@ -421,7 +421,8 @@ class RunPage(QWidget):
             log, paths = final["log"], final["log_paths"]
         elif score is not None:
             log = build_scoring_log(run, results, score, self.state.rail_edits)
-            paths = write_scoring_log(run.out_dir, log)
+            from ...outnames import loaded_tag
+            paths = write_scoring_log(run.out_dir, log, loaded_tag(run.board))
         single = getattr(self, "_single", None) if final is None and score is None else None
         self.state.production = {"results": results, "outputs": outputs, "out_dir": run.out_dir,
                                  "model_ids": run.model_ids, "run": run, "score": score, "log": log,
@@ -458,7 +459,7 @@ class RunPage(QWidget):
         failed = sum(info["blocks_total"] - info["blocks_ok"] for info in outputs.values())
         done = ("Tamamlandı: üretim, skorlama, birleştirme ve kart özeti." if final is not None else
                 "Üretim ve skorlama tamamlandı." if score is not None else
-                f"Tamamlandı (tek model: {single}): {single}.json, test planı ve blok dosyaları yazıldı; çapraz "
+                f"Tamamlandı (tek model: {single}): {outputs[single]['path'].name}, test planı ve blok dosyaları yazıldı; çapraz "
                 "skorlama ve birleştirme tek modelde yapılmaz." if single and self._single_reason == "selected" else
                 f"Bitenlerle bitirildi: yalnız {single} tamamlandı; skorlama/birleştirme yapılmadı. Diğer modeller "
                 "'Başlat / devam et' ile kaldığı yerden sürdürülebilir." if single else "Üretim tamamlandı.")

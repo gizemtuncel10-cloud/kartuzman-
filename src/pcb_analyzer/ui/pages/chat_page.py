@@ -46,7 +46,7 @@ class ChatPage(QWidget):
         self.source_label.setWordWrap(True)
         top.addWidget(self.source_label, 1)
         self.open_button = QPushButton("Analiz dosyası aç…")
-        self.open_button.setToolTip("merged_best.json veya modelN.json")
+        self.open_button.setToolTip("KARTNO_merged_analiz.json veya KARTNO_<model adı>_analiz.json (eski adlı merged_best.json / modelN.json da açılır)")
         self.open_button.clicked.connect(lambda: self.open_file())
         top.addWidget(self.open_button)
         layout.addLayout(top)
@@ -121,9 +121,11 @@ class ChatPage(QWidget):
         merged = (prod.get("final") or {}).get("merged")
         out = prod.get("out_dir")
         if merged:
-            self.load_document(merged, f"Bu oturumun analizi ({Path(out) / 'merged_best.json' if out else 'merged'})")
+            mpath = (prod.get("final") or {}).get("merged_path")
+            self.load_document(merged, f"Bu oturumun analizi ({mpath or 'merged'})")
         elif prod.get("single_doc"):
-            name = f"{prod['single']}.json"
+            path = ((prod.get("outputs") or {}).get(prod["single"]) or {}).get("path")
+            name = path.name if path else f"{prod['single']}.json"
             self.load_document(prod["single_doc"], f"Bu oturumun analizi (tek model: {Path(out) / name if out else name})")
 
     def open_file(self, path: str | None = None) -> bool:
@@ -294,7 +296,7 @@ class ChatPage(QWidget):
         self._update_buttons()
         if self.session is None:
             self.view.setHtml(f"<p style='color:{theme.color("muted")}'>Önce bir analiz gerekiyor: 5. adımı çalıştırın ya da "
-                              "<b>Analiz dosyası aç…</b> ile daha önce üretilmiş <code>merged_best.json</code> "
+                              "<b>Analiz dosyası aç…</b> ile daha önce üretilmiş <code>KARTNO_merged_analiz.json</code> "
                               "dosyasını seçin.</p>")
             return
         parts = []

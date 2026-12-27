@@ -167,7 +167,7 @@ def render_markdown(log: dict) -> str:
     L.append("")
     merge = log.get("merge")
     if merge:
-        L.append("## Birleştirme (merged_best.json)")
+        L.append("## Birleştirme (KARTNO_merged_analiz.json)")
         L.append("Blok kaynakları: " + ", ".join(f"{b} ← {m or 'yok'}" for b, m in merge["source_model_map"].items()))
         if merge["consistency_issues"]:
             L.append("Tutarlılık sorunları:")
@@ -196,10 +196,12 @@ def render_markdown(log: dict) -> str:
     return "\n".join(L) + "\n"
 
 
-def write_scoring_log(out_dir: Path, log: dict) -> tuple[Path, Path]:
+def write_scoring_log(out_dir: Path, log: dict, tag: str | None = None) -> tuple[Path, Path]:
+    """``<kart>_scoring_log.json/.md`` (``tag`` = kart no; verilmezse önek yok)."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    jpath, mpath = out_dir / "scoring_log.json", out_dir / "scoring_log.md"
+    pre = f"{tag}_" if tag else ""
+    jpath, mpath = out_dir / f"{pre}scoring_log.json", out_dir / f"{pre}scoring_log.md"
     jpath.write_text(json.dumps(log, ensure_ascii=False, indent=2), encoding="utf-8")
     mpath.write_text(render_markdown(log), encoding="utf-8")
     return jpath, mpath

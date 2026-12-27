@@ -1,5 +1,6 @@
 """Kart hakkında soru-cevap: soru çözümleme, bağlam seçimi, cevap denetimi (sahte sunucuyla)."""
 import json
+from outfiles import merged as merged_path, model_json, named  # noqa: F401
 
 import pytest
 
@@ -20,7 +21,7 @@ def analysed(tmp_path_factory):
     with MockLLMServer(responder=responder) as srv:
         result = cli.run_all(nl, ds, tmp / "out", config_for(srv.url, ("good", "good", "good")),
                              ["model1", "model2"], log=lambda *_: None)
-    doc = load_board_info(tmp / "out" / "merged_best.json")
+    doc = load_board_info(merged_path(tmp / "out"))
     return doc, result["board"], tmp
 
 

@@ -485,7 +485,7 @@ Kurallar:
 
 Skor logu şeması (`scoring_log.json`): `mode`, `rounds[]` (block_id, candidate, judge, scores, code_validation_score, comment, evidence, low_confidence), `block_results[]` (block_id, winner, avg_score, disputed), `overall_winner`, `merged_vs_best_single`, `user_rail_edits`, `decision_comment`.
 
-Çıktı dosyaları: `model1.json`, `model2.json`, `model3.json`, `merged_best.json`, `scoring_log.md`, `scoring_log.json`, `test_plan.xlsx`, `test_plan.csv`, `bloklar/` (blok başına `.md`), `schematic_analysis.pdf` (şematik analiz raporu, aşağıda), `design_control.json/.md/.xlsx/.pdf` (tasarım kontrolü, bkz. 5 Adım 10).
+Çıktı dosyaları: `model1.json`, `model2.json`, `model3.json`, `merged_best.json`, `scoring_log.md`, `scoring_log.json`, `test_plan.xlsx`, `test_plan.csv`, `bloklar/` (blok başına `.md`), `schematic_analysis.pdf` (şematik analiz raporu, aşağıda), `design_control.json/.md/.xlsx/.pdf` (tasarım kontrolü, bkz. 5 Adım 10). **Dosya adları kart no ile başlar (kullanıcı isteği, 2026-12-27; `outnames.py`):** kart no = netlist'teki kart adı (`meta.board_name`; yoksa netlist dosya adı, `netlist_` öneki atılır; dosya adına uymayan karakterler `_`). Model JSON'u `<kart>_<API model adı>_analiz.json` (model adı boşsa görünen ad; iki model aynı API model adını kullanıyorsa sonuna `-model1` gibi kimlik eklenir), birleştirilmiş `<kart>_merged_analiz.json`, diğerleri `<kart>_scoring_log.md/.json`, `<kart>_test_plan.xlsx/.csv`, `<kart>_schematic_analysis.pdf`, `<kart>_design_control.json/.md/.xlsx/.pdf`. Bu belgede geçen eski adlar (`model1.json`, `merged_best.json`…) bu dosyaları anlatır. Eski adlı dosyalar soru-cevap ve tasarım kontrolünde açılır, dışa aktarmaya dahildir; `bloklar/` ve `.pcb_run` adları değişmedi.
 
 ---
 

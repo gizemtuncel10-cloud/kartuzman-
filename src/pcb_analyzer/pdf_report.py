@@ -34,6 +34,11 @@ from .lang import T, is_en, settings_lang, use_lang, wrap
 from .text import fold, natural_key
 
 PDF_NAME = dr.FILE_STEM + ".pdf"
+
+
+def pdf_name(result: "dr.ReviewResult | None") -> str:
+    """``<kart>_design_control.pdf`` (2026-12-27)."""
+    return dr.file_stem(result) + ".pdf"
 MAX_REFS_DS = 2              # bulgu başına datasheet'i gösterilen parça
 MAX_REFS_SCH = 2             # bulgu başına şematik kesiti
 SCH_NEIGH_PAD = 510.0        # şematik bulgusu doğrulanırken netlist komşularının aranacağı uzaklık (PDF birimi; 18 cm)
@@ -3341,4 +3346,4 @@ def simple_pdf(path: Path, pages: list[list[tuple[float, float, str]]],
 def make_pdf_report(result: dr.ReviewResult, doc: dict, out_dir: Path, **kw) -> Path:
     """Arayüzsüz kullanım ve testler: verileri hazırlar ve ``design_control.pdf`` yazar."""
     data = build_report(result, doc, **kw)
-    return write_report(data, Path(out_dir) / PDF_NAME)
+    return write_report(data, Path(out_dir) / pdf_name(result))

@@ -79,7 +79,7 @@ class ReviewPage(QWidget):
         self.source_label.setWordWrap(True)
         top.addWidget(self.source_label, 1)
         self.open_button = QPushButton("Analiz dosyası aç…")
-        self.open_button.setToolTip("merged_best.json veya modelN.json")
+        self.open_button.setToolTip("KARTNO_merged_analiz.json veya KARTNO_<model adı>_analiz.json (eski adlı merged_best.json / modelN.json da açılır)")
         self.open_button.clicked.connect(lambda: self.open_file())
         top.addWidget(self.open_button)
         layout.addLayout(top)
@@ -131,7 +131,7 @@ class ReviewPage(QWidget):
         pdfs.addWidget(self.sch_button)
         self.pdf_button = QPushButton("PDF raporu oluştur")
         self.pdf_button.setToolTip("Yalnız kartın işlevini etkileyen bulgular (sorular ve türe göre gruplu uyumsuzluklar); kanıtlarıyla "
-                                   f"{pr.PDF_NAME} olarak yazılır (kontrol bitince kendiliğinden de oluşturulur).")
+                                   f"KARTNO_{pr.PDF_NAME} olarak yazılır (kontrol bitince kendiliğinden de oluşturulur).")
         self.pdf_button.clicked.connect(lambda: self.make_pdf())
         pdfs.addWidget(self.pdf_button)
         layout.addLayout(pdfs)
@@ -255,9 +255,12 @@ class ReviewPage(QWidget):
         out = prod.get("out_dir")
         merged = (prod.get("final") or {}).get("merged")
         if merged:
-            self.load_document(merged, f"Bu oturumun analizi (merged_best.json)", Path(out) if out else None)
+            from ...outnames import doc_tag, merged_name
+            self.load_document(merged, f"Bu oturumun analizi ({merged_name(doc_tag(merged))})", Path(out) if out else None)
         elif prod.get("single_doc"):
-            self.load_document(prod["single_doc"], f"Bu oturumun analizi ({prod['single']}.json)", Path(out) if out else None)
+            path = ((prod.get("outputs") or {}).get(prod["single"]) or {}).get("path")
+            name = path.name if path else f"{prod['single']}.json"
+            self.load_document(prod["single_doc"], f"Bu oturumun analizi ({name})", Path(out) if out else None)
 
     def open_file(self, path: str | None = None) -> bool:
         from ...chat import load_board_info
@@ -458,7 +461,7 @@ class ReviewPage(QWidget):
         if self.result is not None and self.out_dir is not None:
             try:
                 self.written = dr.write_outputs(self.result, self.out_dir)
-                self.status.setText(self.status.text() + f" Kaydedildi: {self.out_dir / (dr.FILE_STEM + '.xlsx')} (.json, .md).")
+                self.status.setText(self.status.text() + f" Kaydedildi: {self.out_dir / (dr.file_stem(self.result) + '.xlsx')} (.json, .md).")
             except OSError as exc:
                 from ...outdir import explain_write_error
                 self.status.setText(self.status.text() + " " + explain_write_error(f"Dosyalar yazılamadı: {exc}"))
@@ -481,10 +484,10 @@ class ReviewPage(QWidget):
             from ...outdir import explain_write_error
             self.status.setText(explain_write_error(f"Dosyalar yazılamadı: {exc}"))
             return []
-        msg = f"Kaydedildi: {Path(folder) / (dr.FILE_STEM + '.xlsx')} (.json, .md)."
+        msg = f"Kaydedildi: {Path(folder) / (dr.file_stem(self.result) + '.xlsx')} (.json, .md)."
         if self.pdf_path is not None and self.pdf_path.exists():
             import shutil
-            target = Path(folder) / pr.PDF_NAME
+            target = Path(folder) / pr.pdf_name(self.result)
             try:
                 if target.resolve() != self.pdf_path.resolve():
                     shutil.copyfile(self.pdf_path, target)
@@ -616,7 +619,7 @@ class ReviewPage(QWidget):
         out, data = payload
         self._pdf_task = None
         try:
-            self.pdf_path = pr.write_report(data, out / pr.PDF_NAME)
+            self.pdf_path = pr.write_report(data, out / pr.pdf_name(self.result))
             found = sum(len(d.snippets) for it in data.questions + data.issues for _t, ev in it.findings if ev
                         for d in ev.datasheets)
             sch = sum(len(ev.schematic) for it in data.questions + data.issues for _t, ev in it.findings if ev)
@@ -671,7 +674,7 @@ class ReviewPage(QWidget):
             self.counts_label.setText("")
             self.detail.setHtml(f"<p style='color:{theme.color('muted')}'>"
                                 + ("Analizi çalıştırın ya da <b>Analiz dosyası aç…</b> ile daha önce üretilmiş "
-                                   "<code>merged_best.json</code> / <code>modelN.json</code> dosyasını seçin."
+                                   "<code>KARTNO_merged_analiz.json</code> / <code>KARTNO_<code>merged_best.json</code> / <code>modelN.json</code>lt;model adı<code>merged_best.json</code> / <code>modelN.json</code>gt;_analiz.json</code> dosyasını seçin."
                                    if self.doc is None else
                                    "<b>Kontrolü başlat</b> ile sorular cevaplanır.") + "</p>")
             self.table.blockSignals(False)

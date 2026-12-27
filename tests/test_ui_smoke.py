@@ -1,5 +1,6 @@
 """Arayüz duman testi: pencereler ekransız (offscreen) kurulur ve temel etkileşimler denenir."""
 import os
+from outfiles import merged as merged_path, model_json, named  # noqa: F401
 
 import pytest
 
@@ -387,21 +388,21 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
         assert page.start()
         _wait_for_tasks(app)
     assert finished and window.state.production["model_ids"] == ["model1", "model2"]
-    assert (tmp_path / "model1.json").exists() and not (tmp_path / "model3.json").exists()
+    assert model_json(tmp_path, "model1").exists() and not model_json(tmp_path, "model3").exists()
     assert page.model_bars["model1"].value() == 3 and page.model_bars["model1"].format() == "hakem %v / %m"
     assert page.token_table.item(0, 4).text() == "7"          # 3 blok + özet + 3 hakem çağrısı
     log_text = page.log_view.toPlainText()
-    assert "model1.json" in log_text and "scoring_log.md" in log_text
-    assert (tmp_path / "scoring_log.json").exists()
+    assert model_json(tmp_path, "model1").name in log_text and named(tmp_path, "scoring_log.md").name in log_text
+    assert named(tmp_path, "scoring_log.json").exists()
     assert window.state.production["score"].mode == "2_models"
     results = window.results_page
     assert results.score_table.rowCount() == 3
     assert results.overall_winner.text().startswith("model1")
     assert "Karar" in results.log_browser.toPlainText()
-    assert (tmp_path / "merged_best.json").exists()
+    assert merged_path(tmp_path).exists()
     assert "Yönetici özeti" in results.summary_browser.toPlainText()
     assert results.plan_table.rowCount() > 5 and results.plan_table.item(0, 1).text() == "Besleme"
-    assert (tmp_path / "test_plan.xlsx").exists() and (tmp_path / "test_plan.csv").exists()
+    assert named(tmp_path, "test_plan.xlsx").exists() and named(tmp_path, "test_plan.csv").exists()
     assert "Tamamlandı" in page.stage_label.text()
     # Özeti başka modele yeniden yazdır.
     with MockLLMServer(responder=responder) as srv2:
@@ -419,7 +420,7 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert results.export(target=str(tmp_path), split=False) == []          # kaynakla aynı klasör
     assert "Dışa aktarılamadı" in results.action_status.text()
     assert results.clear_run_cache(confirm=False) > 0
-    assert not (tmp_path / ".pcb_run").exists() and (tmp_path / "merged_best.json").exists()
+    assert not (tmp_path / ".pcb_run").exists() and merged_path(tmp_path).exists()
     # Soru-cevap: analiz bitince kendiliğinden yüklenir.
     chat = window.chat_page
     assert chat.session is not None and "datasheet'ler dahil" in chat.source_label.text()
@@ -438,11 +439,11 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert saved.read_text(encoding="utf-8").count("**Soru:**") == 2
     chat.clear()
     assert chat.session.turns == [] and not chat.save_button.isEnabled()
-    assert chat.open_file(str(tmp_path / "scoring_log.json")) is False and "Açılamadı" in chat.status.text()
-    assert chat.open_file(str(tmp_path / "model2.json")) and "model2.json" in chat.source_label.text()
+    assert chat.open_file(str(named(tmp_path, "scoring_log.json"))) is False and "Açılamadı" in chat.status.text()
+    assert chat.open_file(str(model_json(tmp_path, "model2"))) and model_json(tmp_path, "model2").name in chat.source_label.text()
     # Tasarım kontrolü (7. ekran): analiz bitince yüklenir; bütün sorular modelle (Kod + model kaldırıldı).
     review = window.review_page
-    assert review.doc is not None and "merged_best.json" in review.source_label.text()
+    assert review.doc is not None and merged_path(tmp_path).name in review.source_label.text()
     assert not review.save_button.isEnabled()
     assert not hasattr(review, "mode_combo") and review.model_combo.findData("__kod__") < 0
     with MockLLMServer(responder=responder) as srv4:
@@ -457,7 +458,7 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert review.result.calls > 0 and not any(a.status == "model_bekliyor" for a in review.result.answers)
     assert review.table.rowCount() == len(review.result.answers) + len(review.result.issues)
     for name in ("design_control.json", "design_control.md", "design_control.xlsx", "design_control.pdf"):
-        assert (tmp_path / name).exists()                     # PDF raporu kontrol bitince kendiliğinden
+        assert named(tmp_path, name).name == merged_path(tmp_path).name.replace("merged_analiz.json", name)                     # PDF raporu kontrol bitince kendiliğinden
     assert "PDF raporu yazıldı" in review.status.text()
     assert all(a.source == "model" for a in review.result.answers) and review.result.issues
     q22 = next(a for a in review.result.answers if a.qid == "Q22")
@@ -466,10 +467,10 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     assert all(a.status == "kismen" for a in review._shown) and review.table.rowCount() == len(review._shown)
     review.table.setCurrentCell(0, 0)
     assert review._shown[0].qid in review.detail.toPlainText()
-    assert review.save(str(tmp_path / "kontrol")) and (tmp_path / "kontrol" / "design_control.xlsx").exists()
+    assert review.save(str(tmp_path / "kontrol")) and named(tmp_path / "kontrol", "design_control.xlsx").exists()
     copied = results.export(target=str(tmp_path / "paylas2"), split=False)
-    assert tmp_path / "paylas2" / "design_control.md" in copied
-    assert tmp_path / "paylas2" / "design_control.pdf" in copied
+    assert named(tmp_path / "paylas2", "design_control.md") in copied
+    assert named(tmp_path / "paylas2", "design_control.pdf") in copied
     review.model_combo.clear()                                     # model yok: başlatılamaz
     assert not review.start_button.isEnabled()
     assert not review.start() and "Model yok" in review.status.text()
@@ -493,7 +494,7 @@ def test_review_page_analysis_file_and_datasheets(window, app, tmp_path):
     assert window.state.board is None and "Önce analiz dosyası" in review.board_label.text()
     assert not review.start_button.isEnabled()
     assert review.choose_datasheet_dir(str(ds)) and "analiz dosyası açılınca" in review.status.text()
-    assert review.open_file(str(tmp_path / "out" / "merged_best.json"))
+    assert review.open_file(str(merged_path(tmp_path / "out")))
     assert not review.start_button.isEnabled()          # yüklenirken başlatılamaz
     _wait_for_tasks(app)
     assert review.active_board() is review.board and window.state.board is None   # uygulamanın kartı değişmez
@@ -528,7 +529,7 @@ def test_chat_page_reports_failure_and_keeps_question(window, app, tmp_path):
     m.api_url, m.model_name, m.max_retries, m.timeout_s = "http://127.0.0.1:9", "x", 0, 10
     chat = window.chat_page
     chat.refresh_models()
-    assert chat.open_file(str(tmp_path / "out" / "merged_best.json"))
+    assert chat.open_file(str(merged_path(tmp_path / "out")))
     assert "datasheet'siz" in chat.source_label.text()           # netlist yüklenmedi
     assert chat.ask("U4 nedir?")
     _wait_for_tasks(app)
@@ -572,7 +573,7 @@ def test_run_page_finish_with_one_completed_model(window, app, tmp_path):
         _wait_for_tasks(app)
     prod = window.state.production
     assert prod["single"] == "model1" and prod["final"] is None
-    assert (tmp_path / "model1.json").exists() and (tmp_path / "test_plan.xlsx").exists()
+    assert model_json(tmp_path, "model1").exists() and named(tmp_path, "test_plan.xlsx").exists()
     assert "Bitenlerle bitirildi" in page.stage_label.text()
     assert window.results_page.plan_table.rowCount() > 0
     assert "tek model" in window.chat_page.source_label.text()
@@ -695,8 +696,8 @@ def test_run_page_single_model(window, app, tmp_path):
         judge_calls = [r for r in srv.requests if "candidates" in r["body"]["messages"][-1]["content"]]
     prod = window.state.production
     assert prod["single"] == "model1" and prod["single_reason"] == "selected" and prod["score"] is None
-    assert (tmp_path / "model1.json").exists() and not (tmp_path / "merged_best.json").exists()
-    assert (tmp_path / "test_plan.xlsx").exists() and (tmp_path / "bloklar" / "00_ozet.md").exists()
+    assert model_json(tmp_path, "model1").exists() and not merged_path(tmp_path).exists()
+    assert named(tmp_path, "test_plan.xlsx").exists() and (tmp_path / "bloklar" / "00_ozet.md").exists()
     assert not judge_calls
     assert "tek model: model1" in page.stage_label.text()
     assert window.results_page.comment.text().startswith("Tek model (model1) çalıştırıldı.")
@@ -795,7 +796,7 @@ def test_results_buttons_export_and_confirm(window, app, tmp_path, monkeypatch):
     src = tmp_path / "cikti"
     (src / ".pcb_run" / "abc").mkdir(parents=True)
     (src / ".pcb_run" / "abc" / "x.json").write_text("{}", encoding="utf-8")
-    (src / "model1.json").write_text("{}", encoding="utf-8")
+    (src / "KART_m1_analiz.json").write_text('{"meta": {"model": {"id": "model1"}}}', encoding="utf-8")
     monkeypatch.setattr(page, "out_dir", lambda: src)
     for b in (page.clear_cache, page.export_button):
         b.setEnabled(True)
@@ -806,7 +807,7 @@ def test_results_buttons_export_and_confirm(window, app, tmp_path, monkeypatch):
     target = tmp_path / "hedef"
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: str(target)))
     page.export_button.click()
-    assert (target / "model1.json").exists() and "dışa aktarıldı" in page.action_status.text()
+    assert model_json(target, "model1").exists() and "dışa aktarıldı" in page.action_status.text()
 
 
 def test_discrepancy_detail_and_row_cap(window, app):
@@ -881,7 +882,7 @@ def test_review_page_analysis_doc_all_questions_by_model(window, app, tmp_path):
     nl, ds = write_board(tmp_path / "in", small_board)
     cfg = AppConfig()
     doc, _ = dr.board_document(load_board(nl, ds, cfg.patterns), cfg)
-    analysis = tmp_path / "analiz" / "model1.json"
+    analysis = tmp_path / "analiz" / "KART_m1_analiz.json"
     analysis.parent.mkdir()
     analysis.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     review = window.review_page
@@ -901,7 +902,7 @@ def test_review_page_analysis_doc_all_questions_by_model(window, app, tmp_path):
     _wait_for_tasks(app)
     res = review.result
     assert res is not None and rev.calls and all(a.source == "model" for a in res.answers)
-    assert "model1.json" in res.source
+    assert "KART_m1_analiz.json" in res.source
     assert not any(a.status == "model_bekliyor" for a in res.answers)
     assert res.issues and review.table.rowCount() == len(res.answers) + len(res.issues)
     # Soru-cevap (kullanıcı isteği, 2026-12-17): kontrol sonucu soru-cevaba da yüklenir.
@@ -934,9 +935,9 @@ def test_review_page_analysis_doc_all_questions_by_model(window, app, tmp_path):
     assert window.config.design_review.schematic_pdf == str(sch)
     assert review.pdf_button.isEnabled() and review.make_pdf(str(tmp_path / "rapor"), client=rev)
     _wait_for_tasks(app)
-    assert review.pdf_path == tmp_path / "rapor" / "design_control.pdf" and review.pdf_path.exists()
+    assert review.pdf_path == named(tmp_path / "rapor", "design_control.pdf") and review.pdf_path.exists()
     assert "PDF raporu yazıldı" in review.status.text(), review.status.text()
-    assert review.save(str(tmp_path / "kayit")) and (tmp_path / "kayit" / "design_control.pdf").exists()
+    assert review.save(str(tmp_path / "kayit")) and named(tmp_path / "kayit", "design_control.pdf").exists()
 
 
 def test_settings_question_list_from_excel(window, app, tmp_path, monkeypatch):

@@ -702,8 +702,9 @@ class ProductionRun:
 
 
 def write_outputs(run: ProductionRun, results: dict[str, dict]) -> dict[str, dict]:
-    """Her model için ``<çıktı>/<model_id>.json`` yazar; şema hatalarını döndürür."""
+    """Her model için ``<çıktı>/<kart>_<model adı>_analiz.json`` yazar; şema hatalarını döndürür."""
     from .assemble import assemble_model_json, validate_board_info
+    from ..outnames import analysis_name, loaded_tag, model_label
 
     from ..blocks_report import write_blocks_markdown
     out = {}
@@ -716,7 +717,7 @@ def write_outputs(run: ProductionRun, results: dict[str, dict]) -> dict[str, dic
         doc = assemble_model_json(run.board, run.rails, run.blocks, run.discrepancies,
                                   model.model_id, model.model_name, result,
                                   test_plan=run.config.thresholds.make_test_plan)
-        path = Path(run.out_dir) / f"{model.model_id}.json"
+        path = Path(run.out_dir) / analysis_name(loaded_tag(run.board), model_label(model, run.models))
         path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
         out[model.model_id] = {"path": path, "schema_errors": validate_board_info(doc),
                                "complete": result.get("complete", False),

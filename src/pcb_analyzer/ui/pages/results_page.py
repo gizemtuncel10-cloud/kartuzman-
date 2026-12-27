@@ -21,9 +21,9 @@ SUMMARY_TITLES = [("executive", "Yönetici özeti"), ("technical", "Teknik açı
                   ("interfaces", "Arayüzler"), ("test_considerations", "Test değerlendirmesi"), ("risks", "Riskler")]
 
 OUTPUT_FILES = [
-    "model1.json", "model2.json", "model3.json", "merged_best.json",
-    "scoring_log.md", "scoring_log.json", "test_plan.xlsx", "test_plan.csv", "bloklar/ (blok başına .md)",
-    "schematic_analysis.pdf",
+    "KARTNO_<model adı>_analiz.json", "KARTNO_merged_analiz.json",
+    "KARTNO_scoring_log.md/.json", "KARTNO_test_plan.xlsx/.csv", "bloklar/ (blok başına .md)",
+    "KARTNO_schematic_analysis.pdf", "KARTNO_design_control.*",
 ]
 PLAN_COLUMNS = ["id", "category", "block_id", "net", "point", "access", "expected_text", "min", "max",
                 "condition", "source", "note"]
@@ -101,8 +101,8 @@ class ResultsPage(QWidget):
         self.export_button = theme.mark(QPushButton("Dışa aktar…"))
         # Şematik analiz PDF'i (kullanıcı isteği, 2026-12-24): analiz bitince kendiliğinden, düğmeyle yeniden.
         self.analysis_pdf_button = QPushButton("Şematik analiz PDF'i")
-        self.analysis_pdf_button.setToolTip("Analiz dosyasını (merged_best.json ya da tek modelde modelN.json) "
-                                            "çıktı klasörüne schematic_analysis.pdf olarak yazar: kart özeti, "
+        self.analysis_pdf_button.setToolTip("Analiz dosyasını (KARTNO_merged_analiz.json ya da tek modelde KARTNO_<model adı>_analiz.json) "
+                                            "çıktı klasörüne KARTNO_schematic_analysis.pdf olarak yazar: kart özeti, "
                                             "raylar, bloklar ve parçalar. Dil: Ayarlar → Tasarım kontrolü → Rapor dili.")
         self.analysis_pdf_button.clicked.connect(lambda: self.write_analysis_pdf())
         self.export_button.setToolTip("Dosyalar: " + ", ".join(OUTPUT_FILES) + ". Ham cevaplar kopyalanmaz.")
@@ -144,7 +144,7 @@ class ResultsPage(QWidget):
                 lead = (f"Tek model ({prod['single']}) çalıştırıldı." if prod.get("single_reason") == "selected"
                         else f"Bitenlerle bitirildi: yalnız {prod['single']} tamamlandı.")
                 self.comment.setText(f"{lead} Tek modelle çapraz skorlama ve birleştirme yapılmaz; sonuç "
-                                     f"{prod['single']}.json, test planı ve blok dosyalarıdır.")
+                                     f"{prod['single']} analiz JSON'u (<kart>_<model adı>_analiz.json), test planı ve blok dosyalarıdır.")
                 self._show_plan((prod.get("single_doc") or {}).get("test_knowledge", {}).get("test_plan", []))
             return
         mv = log["merged_vs_best_single"]
@@ -262,7 +262,9 @@ class ResultsPage(QWidget):
                 self.action_status.setText("Şematik analiz PDF'i için önce analiz tamamlanmalı.")
             return None
         try:
-            path = write_analysis_pdf(doc, out / FILE_NAME, settings_lang(self.config.design_review))
+            from ...outnames import doc_tag, prefixed
+            path = write_analysis_pdf(doc, out / prefixed(doc_tag(doc), FILE_NAME),
+                                      settings_lang(self.config.design_review))
         except Exception as exc:  # noqa: BLE001 - PDF yazılamazsa analiz sonucu yine kullanılır
             self.action_status.setText(f"Şematik analiz PDF'i yazılamadı: {exc}")
             return None
@@ -285,7 +287,7 @@ class ResultsPage(QWidget):
         if split is None:
             split = QMessageBox.question(
                 self, "Blok bazında dosyalar",
-                "merged_best.json blok başına ayrı dosyalara da bölünsün mü? (Arıza analizi aracı yalnız "
+                "Birleştirilmiş analiz (KARTNO_merged_analiz.json) blok başına ayrı dosyalara da bölünsün mü? (Arıza analizi aracı yalnız "
                 "ilgili bloğu yükleyebilir.)") == QMessageBox.Yes
         try:
             copied = export_outputs(src, Path(target), split)

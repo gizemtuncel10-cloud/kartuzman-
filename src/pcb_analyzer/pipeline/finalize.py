@@ -24,7 +24,9 @@ def finalize(run: ProductionRun, results: dict[str, dict], score: ScoringResult,
     schema_errors = validate_board_info(doc)
     out_dir = Path(run.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    merged_path = out_dir / "merged_best.json"
+    from ..outnames import loaded_tag, merged_name
+    tag = loaded_tag(run.board)
+    merged_path = out_dir / merged_name(tag)
     merged_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
     plan_paths = write_test_plan(doc, out_dir, run.config.thresholds.make_test_plan)
 
@@ -38,7 +40,7 @@ def finalize(run: ProductionRun, results: dict[str, dict], score: ScoringResult,
     log["summary"] = {"written_by": writer, "status": record["status"], "error": record.get("error"),
                       "code_validation": board_summary["code_validation"],
                       "comparison": compare_summaries(record.get("response"), own, doc)}
-    paths = write_scoring_log(out_dir, log)
+    paths = write_scoring_log(out_dir, log, tag)
     return {"merged": doc, "merged_path": merged_path, "schema_errors": schema_errors, "issues": issues,
             "summary_record": record, "log": log, "log_paths": paths, "writer": writer,
             "test_plan_paths": plan_paths}

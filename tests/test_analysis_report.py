@@ -82,4 +82,4 @@ def test_results_page_writes_pdf(app, tmp_path):
     state.production = {"out_dir": tmp_path, "single": "model1", "single_reason": "selected",
                         "single_doc": analysis_doc()}
     state.production_finished.emit()                                  # analiz bitince kendiliğinden
-    assert (tmp_path / ar.FILE_NAME).exists() and page.analysis_pdf_button.isEnabled()
+    assert (tmp_path / ("TESTKART_" + ar.FILE_NAME)).exists() and page.analysis_pdf_button.isEnabled()

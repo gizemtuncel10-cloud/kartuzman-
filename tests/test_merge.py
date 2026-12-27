@@ -1,5 +1,6 @@
 import copy
 import json
+from outfiles import merged as merged_path, model_json, named  # noqa: F401
 
 import pytest
 
@@ -35,7 +36,7 @@ def test_merged_takes_block_winners(tmp_path):
         assert block["source_model"] == score.winner_of(block["block_id"])
         assert block["block_score"] is not None and block["consistency_flags"] == []
     assert all("yanlış bağlantı" not in c["text"] for b in doc["blocks"] for c in b["claims"])
-    saved = json.loads((tmp_path / "merged_best.json").read_text(encoding="utf-8"))
+    saved = json.loads(merged_path(tmp_path).read_text(encoding="utf-8"))
     assert saved["meta"]["source_model_map"] == doc["meta"]["source_model_map"]
 
     summary = doc["board_summary"]
@@ -44,7 +45,7 @@ def test_merged_takes_block_winners(tmp_path):
     assert summary["code_validation"]["passed"] and summary["code_validation"]["unlinked_claims"] == 0
 
     md = out["log_paths"][1].read_text(encoding="utf-8")
-    assert "## Birleştirme (merged_best.json)" in md and "Tutarlılık kontrolü: sorun yok." in md
+    assert "## Birleştirme (KARTNO_merged_analiz.json)" in md and "Tutarlılık kontrolü: sorun yok." in md
     assert "## Kart özeti" in md and "model3: ortak atıf" in md
     assert out["log"]["merge"]["source_model_map"] == doc["meta"]["source_model_map"]
 
