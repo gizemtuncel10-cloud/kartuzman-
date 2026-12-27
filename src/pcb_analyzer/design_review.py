@@ -317,7 +317,6 @@ class ReviewResult:
     issues: list[Issue] = field(default_factory=list)
     netlist_hash: str = ""     # soru-cevapta analiz dosyasıyla aynı kart mı (2026-12-17)
     brs: dict = field(default_factory=dict)   # kullanılan BRS: dosya, bölümler, maddeler (kimlik → metin)
-    unanswered_reasons: dict = field(default_factory=dict)   # cevap alınamayan soru → neden (rapora yazılır)
 
     def counts(self) -> dict[str, int]:
         c = defaultdict(int)
@@ -3072,7 +3071,7 @@ def _review_rails(view: BoardView) -> list[dict]:
 
 def build_all_model_requests(view: BoardView, questions: list[Question], settings, budget_tokens: int,
                              chars_per_token: float = 3.0, max_output_tokens: int = 8192, board=None,
-                             issues_only: bool = False) -> list[dict]:
+                             issues_only: bool = False, separate: set[str] | None = None) -> list[dict]:
     """Her blok (ve KART) için bütün sorular; soru grupları çıktı sınırına, parça grupları girdi bütçesine göre.
     ``issues_only``: soru yok, her blok parça grubunda yalnız sorular dışı uyumsuzluklar istenir (KART kapsamı yok)."""
     from .tokens import estimate_tokens
@@ -3080,7 +3079,10 @@ def build_all_model_requests(view: BoardView, questions: list[Question], setting
     # sınırını düşünmeye harcadığı için (kullanıcı bildirimi, 2026-12-10: 27 soruluk grupta 32.256 token'ın tamamı
     # düşünmeye gitti) çağrı başına en fazla MAX_QUESTIONS_PER_CALL soru.
     per_call = max(3, min(len(questions) or 1, int(max_output_tokens * 0.6 / 700), MAX_QUESTIONS_PER_CALL))
-    batches = [questions[i:i + per_call] for i in range(0, len(questions), per_call)]
+    # ``separate``: BRS maddesi eklenecek sorular kendi gruplarında (diğer soruların çağrıları BRS'yle büyümesin).
+    plain = [q for q in questions if q.qid not in (separate or set())]
+    extra = [q for q in questions if q.qid in (separate or set())]
+    batches = [lst[i:i + per_call] for lst in (plain, extra) for i in range(0, len(lst), per_call)]
     if issues_only:
         batches = [[]]
     rules, rails = _review_rules(settings), _review_rails(view)
@@ -3359,8 +3361,6 @@ def _mentioned(view: BoardView, text: str) -> set[str]:
 
 
 def needs_board_stage(answer: Answer, parts: list[tuple[str, dict]]) -> bool:
-    if answer.brs:
-        return False
     if not parts:
         return answer.status == PENDING           # model cevap vermedi: kartla bir kez daha
     if answer.status in (BAD, PARTIAL):
@@ -3499,8 +3499,10 @@ def _stage2_status(results: list[dict]) -> str:
 
 def run_board_stage(view: BoardView, answers: list[Answer], by_q: dict, questions: list[Question], client, settings,
                     board, budget_tokens: int, chars_per_token: float, max_rounds: int, max_output_tokens: int,
-                    rules: dict, rails: list, result: ReviewResult, report, cancelled) -> None:
-    """2. aşama: seçilen sorular kartın tamamıyla; karar 1. aşamanın yerine geçer."""
+                    rules: dict, rails: list, result: ReviewResult, report, cancelled, brs_doc=None,
+                    brs_map: dict | None = None) -> None:
+    """2. aşama: seçilen sorular kartın tamamıyla; karar 1. aşamanın yerine geçer. BRS'ye bağımlı sorularda
+    ilgili BRS maddeleri (``brs_map``) ve konnektör pin → net listesi de gider."""
     qmap = {q.qid: q for q in questions}
     picked = [a for a in answers if a.qid in qmap and needs_board_stage(a, by_q.get(a.qid) or [])]
     if not picked:
@@ -3530,11 +3532,14 @@ def run_board_stage(view: BoardView, answers: list[Answer], by_q: dict, question
         qs = [it["id"] for it in call["items"]]
         report(done, done + 1 + len(queue), f"Kart geneli: {qs[0]}–{qs[-1]}")
         done += 1
-        payload = st.payload(call)
+        payload, images = _attach_brs(st.payload(call), brs_doc, brs_map or {}, budget_tokens, st.est,
+                                      connectors=_board_connectors(view))
+        system = _with_brs_rule(SYSTEM_REVIEW_BOARD) if "brs_context" in payload else SYSTEM_REVIEW_BOARD
         flags, need = {}, []
         try:
-            got, problem = ask_model(payload, client, view.refdes, max_rounds, system=SYSTEM_REVIEW_BOARD,
-                                     flags=flags, need_out=need)
+            got, problem = ask_model(payload, client, view.refdes, max_rounds, system=system,
+                                     flags=flags, need_out=need, images=images)
+            got = _with_brs_refs(got, flags, brs_doc)
         except Exception as exc:          # noqa: BLE001
             got, problem = {}, f"{type(exc).__name__}: {exc}"
         result.calls += 1
@@ -3591,6 +3596,8 @@ def run_board_stage(view: BoardView, answers: list[Answer], by_q: dict, question
             if downgraded:
                 new = PARTIAL
         a.label = worst_label([x.get("label", "") for x in res if x["status"] in (BAD, PARTIAL)]) or a.label
+        if a.brs:
+            a.brs_refs = list(dict.fromkeys(r for x in res for r in x.get("brs_refs") or [])) or a.brs_refs
         if new == NA:
             a.status = UNKNOWN
             a.summary = T("Kart geneli (2. aşama): kartta bu soruyla ilgili devre yok (\"uygulanmaz\").",
@@ -3627,23 +3634,35 @@ def run_board_stage(view: BoardView, answers: list[Answer], by_q: dict, question
                                                                    else "; sonuç değişmedi."))
 
 
-BRS_MISSING = "BRS'ye bağımlı soru: BRS dosyası yüklenmediği için değerlendirilmedi."
+BRS_NOT_LOADED = "BRS dosyası yüklenmedi; soru BRS'siz değerlendirildi."
+BRS_NO_MATCH = "BRS'de bu soruyla ilgili madde bulunamadı; soru BRS'siz değerlendirildi."
 
-# --------------------------------------------------------------------------------------------------------------
-# BRS aşaması (kullanıcı kararları, 2026-12-25): "BRS Bağımlı Kurallar: Evet" olan sorular blok blok değil, kartın
-# tamamı + BRS'nin arayüz (2) ve fonksiyonel (3) gereksinimleriyle sorulur; görsel tablolar resim olarak gider.
-# Model soruyu ilgili BRS maddeleriyle eşleştirip kartla karşılaştırır ve dayandığı maddeleri "brs_refs" ile yazar.
-# --------------------------------------------------------------------------------------------------------------
+# BRS (kullanıcı kararları, 2026-12-27; önceki ayrı "BRS aşaması" kaldırıldı): "BRS Bağımlı Kurallar: Evet" olan
+# soru için önce model BRS'de ilgili olabilecek maddeleri seçer (``match_brs``; kod kimlikleri BRS'de doğrular).
+# Soru diğer sorular gibi blok blok + kart geneli sorulur; ilgili maddeler (ve resimleri) o sorunun yanında gider
+# (``brs_context``). İlgili madde yoksa ya da BRS yüklenmediyse soru BRS'siz, normal soru gibi değerlendirilir.
+SYSTEM_BRS_MATCH = """You help a board design review. "brs_index" lists requirements of the board's requirements specification (BRS): id, section, a short text; items of kind "table" / "figure" are tables or figures (e.g. connector pinouts). For EACH question in "questions" pick the BRS items that could be relevant to it (same subject, connector, interface, signal or rail name, voltage, function, test or verification topic). Be inclusive but do not pick unrelated items; an empty list when nothing is relevant. Use only exact ids from brs_index; never invent ids. Answer ONLY with JSON: {"matches": [{"id": "Q25", "brs_refs": ["BRS-12", "Table-49"], "reason": "Türkçe kısa gerekçe"}]} with one entry for every question."""
 
-SYSTEM_REVIEW_BRS = """You are an experienced electrical/electronic board DESIGN REVIEW and TEST DESIGN engineer. These questions depend on the board's requirements specification (BRS). "brs" gives the interface and functional requirements of the BRS: each item has an id, its section, the requirement text and attributes (verification method, key parameters, notes…); items of kind "table" / "figure" are tables or figures of the BRS (e.g. connector pinouts). "board_connectors" gives every connector of the board as pin → net (compare BRS pinouts with it). \
-Tables exported as images are attached after this JSON, each preceded by its label (IMG1, IMG2…) and caption; an item's "images" lists its labels. You see the WHOLE board: "board_netlist" lists every part and every net with ALL its pins ("rails" are the verified supply/ground nets); this connectivity comes from the netlist and is exact and complete. "datasheet_digests" give MPN, type and pin names/functions of every part with a datasheet; "datasheets" give full datasheets you asked for. For each question: find the BRS requirements it concerns (match by section, connector names, signal and rail names, voltages, interfaces, functions), compare what they require with the board (connector pinouts against the nets on the connector pins, rail voltages, interfaces, parts) and give a verdict. Put the ids of every BRS item you used in "brs_refs" (exact ids from "brs"; an empty list if none). When you read a value from an image, say so in the reasoning ("BRS görselinden okundu: …") because reading images can be wrong. If the BRS has no requirement for what the question asks, answer "degerlendirilemedi" and say that the BRS has no such requirement; if the board has nothing the question is about, answer "uygulanmaz". Never invent requirements, ids, pins or values. If you need a full datasheet to decide, put its refdes in "need_datasheets". Parts marked DNP are NOT mounted. Status per question: "uygun", "uygun_degil", "kismen", "degerlendirilemedi" or "uygulanmaz". Give findings with refs (REFDES or REFDES.PIN) for every problem; name the BRS id in the finding text. Write a DETAILED reasoning like a senior engineer's review note: which BRS requirements, parts, pins, nets and values you checked, what the BRS requires, what the board has, the risk and what should be done. A question may carry "how_to_check" (follow it step by step), "good_example" / "bad_example" (generic illustrations only) and "criticality". All text values in Turkish; JSON keys in English. Answer ONLY with the JSON object of the response template."""
-SYSTEM_REVIEW_BRS = SYSTEM_REVIEW_BRS.replace(
-    "All text values in Turkish", LABEL_RULE + " " + IMPACT_RULE + " " + CONNECTOR_BIAS_RULE
-    + " All text values in Turkish", 1)
-RESPONSE_TEMPLATE_BRS = {"answers": [dict(RESPONSE_TEMPLATE_ALL["answers"][0], brs_refs=["BRS-12", "Table-49"])],
-                         "need_datasheets": ["U23"]}
+BRS_RULE = (" Some questions depend on the board's requirements specification (BRS). \"brs_context\" gives, for such "
+            "a question (\"by_question\": question id → BRS ids), the BRS requirements selected as relevant to it "
+            "(\"items\": id, section, text, attributes; kind \"table\" / \"figure\" are BRS tables or figures, their "
+            "images are attached after this JSON with labels IMG1, IMG2… listed in \"images\"). For those questions "
+            "compare the board with what these requirements say (connector pinouts against the nets on the connector "
+            "pins, rail voltages, interfaces, signals, parts), name the BRS ids in the reasoning and findings, and put "
+            "the ids you actually used in that answer's \"brs_refs\" (an empty list if they turned out irrelevant: "
+            "then say so and evaluate without them). When you read a value from an image, say so (\"BRS görselinden "
+            "okundu: …\"). A question without BRS items is evaluated normally from the board data; never answer "
+            "\"degerlendirilemedi\" only because there is no BRS requirement. Never invent BRS ids or requirements.")
+
+
+
+def _with_brs_rule(system: str) -> str:
+    return system.replace(" All text values in Turkish", BRS_RULE + " All text values in Turkish", 1)
+
+
 BRS_IMAGE_TOKENS = 1500           # resim başına tahmini girdi
-MAX_BRS_IMAGES = 16
+MAX_BRS_IMAGES = 8                # bir çağrıda en fazla resim
+BRS_MATCH_QUESTIONS = 20          # eşleştirme çağrısında en fazla soru
 
 
 def load_brs(settings):
@@ -3660,134 +3679,180 @@ def load_brs(settings):
         return None, [f"BRS dosyası okunamadı ({Path(path).name}): {type(exc).__name__}: {exc}"]
     if not doc.items:
         return None, doc.notes + ["BRS'de arayüz/fonksiyonel gereksinim bulunamadı; BRS'ye bağımlı sorular "
-                                  "değerlendirilmedi."]
+                                  "BRS'siz değerlendirilecek."]
     return doc, doc.notes
 
 
-def _brs_payload(brs_doc, room_tokens: int, est) -> tuple[dict, list, list[str]]:
-    """BRS girdisi + resimler, bütçeye göre: önce tam, sonra öznitelikler atılır, sonra metinler kısaltılır."""
-    notes: list[str] = []
-    labels = [lb for i in brs_doc.items for lb in i.images]
-    images = [brs_doc.images[lb] for lb in labels if lb in brs_doc.images][:MAX_BRS_IMAGES]
-    if len(labels) > MAX_BRS_IMAGES:
-        notes.append(f"BRS: {len(labels)} resimden ilk {MAX_BRS_IMAGES} tanesi gönderildi.")
-    for attrs, max_text in ((True, None), (False, None), (False, 600), (False, 250)):
-        sent = {lb.label for lb in images}
-        payload = {"document": brs_doc.title or Path(brs_doc.path).name, "sections": brs_doc.sections,
-                   "items": [dict(i.to_model(attrs, max_text), images=[x for x in i.images if x in sent]
-                                  ) if i.images else i.to_model(attrs, max_text) for i in brs_doc.items]}
-        if est(payload) + len(images) * BRS_IMAGE_TOKENS <= room_tokens:
-            if not attrs:
-                notes.append("BRS: bütçe nedeniyle gereksinim öznitelikleri" + (
-                    f" atıldı ve metinler {max_text} karaktere kısaltıldı." if max_text else " atıldı."))
-            return payload, images, notes
-    while images and est(payload) + len(images) * BRS_IMAGE_TOKENS > room_tokens:
-        images.pop()
-    notes.append("BRS: girdi bütçesi yetmedi; metinler 250 karaktere kısaltıldı"
-                 + (f", yalnız {len(images)} resim gönderildi." if labels else "."))
-    return payload, images, notes
-
-
-BRS_RETRIES = 2      # cevapsız BRS soruları en fazla bu kadar kez daha küçük grupla yeniden sorulur
-
-
-def run_brs_stage(view: BoardView, brs_doc, questions: list[Question], client, settings, board,
-                  budget_tokens: int, chars_per_token: float, max_rounds: int, max_output_tokens: int,
-                  rules: dict, rails: list, result: ReviewResult, report, cancelled) -> dict[str, list]:
-    """BRS'ye bağımlı soruları kartın tamamı + BRS ile sorar: soru → [("BRS", cevap)] (cevapta ``brs_refs``)."""
-    out: dict[str, list] = {}
+def match_brs(brs_doc, questions: list[Question], client, budget_tokens: int, chars_per_token: float,
+              max_rounds: int, result: ReviewResult, cancelled=None) -> dict[str, list[str]]:
+    """Model her BRS'ye bağımlı soru için BRS'de ilgili olabilecek maddeleri seçer: soru → BRS kimlikleri."""
+    from .llm.client import JSONParseError, parse_json_response
+    from .tokens import estimate_tokens
+    out: dict[str, list[str]] = {q.qid: [] for q in questions}
     if not questions:
         return out
-    st = _BoardStage(view, settings, board, budget_tokens, chars_per_token, max_output_tokens, rules, rails)
-    if st.base is None:
-        result.notes.append(f"BRS aşaması yapılmadı: kartın bağlantı verisi girdi bütçesine sığmıyor "
-                            f"({len(questions)} BRS'ye bağımlı soru değerlendirilmedi).")
+    index = [i.to_model(False, 240) for i in brs_doc.items]
+    for e in index:
+        e.pop("images", None)
+    room = max(2_000, budget_tokens - 3_000 - BRS_MATCH_QUESTIONS * 250)
+    chunks, cur = [], []                     # BRS dizini bütçeye sığmazsa parçalara bölünür, sonuçlar birleşir
+    for e in index:
+        if cur and estimate_tokens(cur + [e], chars_per_token) > room:
+            chunks.append(cur)
+            cur = []
+        cur.append(e)
+    if cur:
+        chunks.append(cur)
+    answered: set[str] = set()
+    for k in range(0, len(questions), BRS_MATCH_QUESTIONS):
+        batch = questions[k:k + BRS_MATCH_QUESTIONS]
+        for ci, chunk in enumerate(chunks):
+            if cancelled and cancelled():
+                return out
+            task = {"task": "Select the BRS items relevant to each question.",
+                    "questions": [{"id": q.qid, "question": q.text, **({"how_to_check": q.how_to_check}
+                                                                      if q.how_to_check else {})} for q in batch],
+                    "brs_index": chunk}
+            if len(chunks) > 1:
+                task["brs_part"] = f"{ci + 1}/{len(chunks)}"
+            convo = [{"role": "system", "content": SYSTEM_BRS_MATCH},
+                     {"role": "user", "content": json.dumps(task, ensure_ascii=False)}]
+            for _ in range(max(1, max_rounds)):
+                try:
+                    res = client.chat(convo, json_mode=True)
+                    result.calls += 1
+                    obj = parse_json_response(res.content or "")
+                except JSONParseError as exc:
+                    convo = convo + [{"role": "assistant", "content": res.content or ""},
+                                     {"role": "user", "content": f"Invalid JSON ({exc}). Answer ONLY with the JSON."}]
+                    continue
+                except Exception as exc:      # noqa: BLE001 - eşleştirme olmazsa sorular BRS'siz değerlendirilir
+                    result.notes.append(f"BRS eşleştirme hatası ({batch[0].qid}–{batch[-1].qid}): "
+                                        f"{type(exc).__name__}: {exc}")
+                    break
+                items = obj.get("matches") if isinstance(obj, dict) else obj if isinstance(obj, list) else None
+                bad = []
+                for it in items or []:
+                    if not isinstance(it, dict):
+                        continue
+                    qid = str(it.get("id") or "").strip().upper()
+                    if qid not in out:
+                        continue
+                    answered.add(qid)
+                    refs = it.get("brs_refs") or []
+                    for r in refs if isinstance(refs, list) else [refs]:
+                        item = brs_doc.lookup(str(r))
+                        if item is None:
+                            bad.append(str(r))
+                        elif item.rid not in out[qid]:
+                            out[qid].append(item.rid)
+                if bad:
+                    result.notes.append(f"BRS eşleştirme: BRS'de olmayan kimlikler atıldı: {', '.join(bad[:10])}.")
+                break
+    for q in questions:
+        if q.qid not in answered:
+            result.notes.append(f"BRS eşleştirme: {q.qid} için modelden cevap alınamadı; BRS'siz değerlendirilecek.")
+    found = [f"{q} → {', '.join(r)}" for q, r in out.items() if r]
+    none = [q for q, r in out.items() if not r]
+    result.notes.append("BRS eşleştirme (model): " + ("; ".join(found) if found else "hiçbir soruya madde bulunmadı")
+                        + (f". İlgili madde bulunmayan (BRS'siz değerlendirildi): {', '.join(none)}." if none else "."))
+    return out
+
+
+def brs_context(brs_doc, brs_map: dict[str, list[str]], qids: list[str], room_tokens: int, est
+                ) -> tuple[dict | None, list]:
+    """Bir çağrıdaki soruların ilgili BRS maddeleri + resimleri, bütçeye göre (önce öznitelikler, sonra metin
+    kısaltılır, sonra resimler azalır)."""
+    by_q = {q: brs_map[q] for q in qids if brs_map.get(q)}
+    if brs_doc is None or not by_q:
+        return None, []
+    rids = list(dict.fromkeys(r for refs in by_q.values() for r in refs))
+    items = [brs_doc.lookup(r) for r in rids]
+    items = [i for i in items if i is not None]
+    labels = [lb for i in items for lb in i.images if lb in brs_doc.images]
+    images = [brs_doc.images[lb] for lb in labels][:MAX_BRS_IMAGES]
+    note = None
+    for attrs, max_text in ((True, None), (False, None), (False, 600), (False, 250)):
+        sent = {lb.label for lb in images}
+        ctx = {"document": brs_doc.title or Path(brs_doc.path).name, "by_question": by_q,
+               "items": [dict(i.to_model(attrs, max_text), images=[lb for lb in i.images if lb in sent])
+                         if i.images else i.to_model(attrs, max_text) for i in items]}
+        if note:
+            ctx["note"] = note
+        if est(ctx) + len(images) * BRS_IMAGE_TOKENS <= room_tokens:
+            return ctx, images
+        note = "BRS maddeleri bütçe nedeniyle kısaltıldı"
+    while images and est(ctx) + len(images) * BRS_IMAGE_TOKENS > room_tokens:
+        images = images[:-1]
+    sent = {lb.label for lb in images}
+    for it in ctx["items"]:
+        if "images" in it:
+            it["images"] = [lb for lb in it["images"] if lb in sent]
+    return ctx, images
+
+
+def _brs_refs_from(flags: dict, brs_doc) -> dict[str, tuple[list[str], list[str]]]:
+    """Cevaplardaki ``brs_refs``: soru → (BRS'de olan kimlikler, olmayanlar)."""
+    out: dict[str, tuple[list[str], list[str]]] = {}
+    if brs_doc is None:
         return out
-    result.notes.extend(st.notes)
-    # Konnektör pinout'u (BRS tabloları) ile karşılaştırma için konnektör başına pin → net (2026-12-25 senaryo testi:
-    # yalnız net → pinler varken model pini bütün net'lerde aramak zorundaydı).
-    connectors = {}
+    for obj in flags.get("objs") or []:
+        items = obj.get("answers") if isinstance(obj, dict) else obj if isinstance(obj, list) else None
+        for it in items or []:
+            if not isinstance(it, dict) or not isinstance(it.get("brs_refs"), list):
+                continue
+            good, bad = [], []
+            for r in it["brs_refs"]:
+                item = brs_doc.lookup(str(r))
+                if item is None:
+                    bad.append(str(r))
+                elif item.rid not in good:
+                    good.append(item.rid)
+            out[str(it.get("id") or "").strip().upper()] = (good, bad)
+    return out
+
+
+def _with_brs_refs(got: dict, flags: dict, brs_doc) -> dict:
+    """Cevaplara doğrulanmış ``brs_refs`` eklenir; BRS'de olmayan kimlik atılır ve gerekçeye yazılır."""
+    refs = _brs_refs_from(flags, brs_doc)
+    out = {}
+    for qid, ans in got.items():
+        good, bad = refs.get(qid, ([], []))
+        ans = dict(ans, brs_refs=good)
+        if bad:
+            ans["reasoning"] = (ans.get("reasoning") or "") + T(
+                f" [kod: BRS'de olmayan madde kimliği atıldı: {', '.join(bad)}]",
+                f" [code: id not in the BRS removed: {', '.join(bad)}]")
+        out[qid] = ans
+    return out
+
+
+def _board_connectors(view: BoardView) -> dict:
+    """Konnektör başına pin → net (BRS pinout tablolarıyla karşılaştırma için)."""
+    out = {}
     for r in view.sorted(view.refdes):
         if view.cat(r) == "connector":
             pins = {str(p.get("pin")): (p.get("net") or T("bağlantısız", "unconnected"))
                     for p in view.comps[r].get("pins") or []}
-            connectors[r] = dict(sorted(pins.items(), key=lambda kv: natural_key(kv[0])))
-    base = dict(st.base, task="Evaluate the questions with the BRS requirements and the whole board.",
-                board_connectors=connectors)
-    room = budget_tokens - st.base_tokens - 2000 - st.est([_question_entry(q) for q in questions[:st.per_call]])
-    brs_payload, images, bnotes = _brs_payload(brs_doc, room, st.est)
-    result.notes.extend(bnotes)
-    queue = [{"qs": questions[i:i + st.per_call], "keys": set(), "depth": 0}
-             for i in range(0, len(questions), st.per_call)]
-    done = 0
-    while queue:
-        if cancelled and cancelled():
-            result.notes.append("BRS aşaması: kullanıcı durdurdu; kalan sorular değerlendirilmedi.")
-            break
-        call = queue.pop(0)
-        ids = [q.qid for q in call["qs"]]
-        report(done, done + 1 + len(queue), f"BRS: {ids[0]}–{ids[-1]}")
-        done += 1
-        payload = dict(base, questions=[_question_entry(q) for q in call["qs"]], brs=brs_payload,
-                       datasheets=[st.ds(k) for k in sorted(call["keys"])], response_template=RESPONSE_TEMPLATE_BRS)
-        flags, need = {}, []
-        try:
-            got, problem = ask_model(payload, client, view.refdes, max_rounds, system=SYSTEM_REVIEW_BRS,
-                                     flags=flags, need_out=need, images=images)
-        except Exception as exc:          # noqa: BLE001
-            got, problem = {}, f"{type(exc).__name__}: {exc}"
-        result.calls += 1
-        if flags.get("exhausted") and not got and len(call["qs"]) > 1:
-            half = (len(call["qs"]) + 1) // 2
-            queue[:0] = [dict(call, qs=call["qs"][:half]), dict(call, qs=call["qs"][half:])]
-            result.notes.append(f"BRS ({ids[0]}–{ids[-1]}): model çıktı sınırını düşünmeye harcadı; sorular ikiye "
-                                "bölünüp yeniden soruldu.")
-            continue
-        new_keys = {st.ds_key[r.split(".")[0]] for r in need if r.split(".")[0] in st.ds_key} - call["keys"]
-        if new_keys and call["depth"] < STAGE2_DS_ROUNDS:
-            names = sorted({r for k in new_keys for r in st.ds(k).get("refdes") or [k]}, key=natural_key)
-            result.notes.append(f"BRS ({ids[0]}–{ids[-1]}): model datasheet istedi, eklenip yeniden soruldu: "
-                                f"{', '.join(names)}.")
-            queue.insert(0, dict(call, keys=call["keys"] | new_keys, depth=call["depth"] + 1))
-            continue
-        if problem:
-            result.notes.append(f"BRS ({ids[0]}–{ids[-1]}): {problem}")
-        raw_refs: dict[str, list] = {}
-        for obj in flags.get("objs") or []:
-            items = obj.get("answers") if isinstance(obj, dict) else obj if isinstance(obj, list) else None
-            for it in items or []:
-                if isinstance(it, dict) and isinstance(it.get("brs_refs"), list):
-                    raw_refs[str(it.get("id") or "").strip().upper()] = it["brs_refs"]
-        for qid, ans in got.items():
-            refs, bad = [], []
-            for r in raw_refs.get(qid) or []:
-                item = brs_doc.lookup(str(r))
-                if item is None:
-                    bad.append(str(r))
-                elif item.rid not in refs:
-                    refs.append(item.rid)
-            ans = dict(ans, brs_refs=refs)
-            if bad:
-                ans["reasoning"] = (ans.get("reasoning") or "") + T(
-                    f" [kod: BRS'de olmayan madde kimliği atıldı: {', '.join(bad)}]",
-                    f" [code: id not in the BRS removed: {', '.join(bad)}]")
-            out[qid] = [("BRS", ans)]
-        # Cevabı gelmeyen sorular (kullanıcı bildirimi, 2026-12-25: bazı BRS soruları "No model answer" kaldı):
-        # daha küçük gruplarla en fazla iki kez yeniden sorulur; yine gelmezse nedeni sorunun özetine yazılır.
-        missing = [q for q in call["qs"] if q.qid not in got]
-        if not missing:
-            continue
-        reason = problem or T("model bu soruya cevap yazmadı", "the model wrote no answer for this question")
-        if call.get("retry", 0) < BRS_RETRIES and not (cancelled and cancelled()):
-            half = (len(missing) + 1) // 2
-            parts = [missing[:half], missing[half:]] if len(missing) > 1 else [missing]
-            queue[:0] = [dict(call, qs=p, retry=call.get("retry", 0) + 1) for p in parts if p]
-            result.notes.append(f"BRS: {', '.join(q.qid for q in missing)} cevapsız kaldı ({reason}); "
-                                "daha küçük grupla yeniden soruldu.")
-            continue
-        for q in missing:
-            result.unanswered_reasons[q.qid] = reason
+            out[r] = dict(sorted(pins.items(), key=lambda kv: natural_key(kv[0])))
     return out
+
+
+def _attach_brs(payload: dict, brs_doc, brs_map: dict, budget_tokens: int, est, connectors: dict | None = None
+                ) -> tuple[dict, list]:
+    """İsteğe sorularının ilgili BRS maddelerini ekler: (yeni istek, resimler)."""
+    qids = [q["id"] for q in payload.get("questions") or []]
+    room = max(1_500, budget_tokens - est(payload))
+    ctx, images = brs_context(brs_doc, brs_map, qids, room, est)
+    if ctx is None:
+        return payload, []
+    template = dict(payload.get("response_template") or RESPONSE_TEMPLATE_ALL)
+    template["answers"] = [dict((template.get("answers") or RESPONSE_TEMPLATE_ALL["answers"])[0],
+                                brs_refs=["BRS-12", "Table-49"])]
+    out = dict(payload, brs_context=ctx, response_template=template)
+    if connectors:
+        out["board_connectors"] = connectors
+    return out, images
 
 
 def _review_language(fn):
@@ -3811,14 +3876,9 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
     questions = review_questions(settings)
     answers = [Answer(q.qid, q.group, q.text, "model", status=PENDING, source="model", criticality=q.criticality,
                       how_to_check=q.how_to_check, brs=q.brs) for q in questions]
-    # BRS'ye bağımlı sorular BRS dosyasıyla, kartın tamamı üzerinden ayrı aşamada sorulur (kullanıcı kararı,
-    # 2026-12-25); BRS yüklenmediyse modele sorulmaz.
+    # BRS'ye bağımlı sorular (kullanıcı kararı, 2026-12-27): model BRS'de ilgili maddeleri seçer, soru normal akışta
+    # bu maddelerle sorulur; ilgili madde yoksa ya da BRS yüklenmediyse BRS'siz değerlendirilir.
     brs_doc, brs_notes = load_brs(settings)
-    brs_questions = [q for q in questions if q.brs] if brs_doc is not None else []
-    for a in answers:
-        if a.brs and brs_doc is None:
-            a.status, a.summary = UNKNOWN, BRS_MISSING
-    questions = [q for q in questions if not q.brs]
     result = ReviewResult(answers, (doc.get("meta") or {}).get("board_name") or "", source, model_name,
                           list(notes or []) + brs_notes)
     if brs_doc is not None:
@@ -3838,14 +3898,24 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
         result.notes.append(f"Datasheet klasöründen {len(added)} parçaya datasheet eklendi: {', '.join(added[:20])}"
                             + (" …" if len(added) > 20 else ""))
     if any(a.brs for a in answers) and brs_doc is None:
-        result.notes.append(f"{sum(a.brs for a in answers)} BRS'ye bağımlı soru modele sorulmadı (BRS dosyası "
+        result.notes.append(f"{sum(a.brs for a in answers)} BRS'ye bağımlı soru BRS'siz değerlendirildi (BRS dosyası "
                             "yüklenmedi).")
     if client is None:
         mark_unanswered(answers, T("Model seçilmediği için değerlendirilmedi.", "Not evaluated: no model selected."))
         return result
-    requests = build_all_model_requests(view, questions, settings, budget_tokens, chars_per_token,
-                                        max_output_tokens, board)
+    from .tokens import estimate_tokens
+    est = lambda obj: estimate_tokens(obj, chars_per_token)      # noqa: E731
     report = progress or (lambda *_: None)
+    brs_map: dict[str, list[str]] = {}
+    brs_questions = [q for q in questions if q.brs]
+    if brs_doc is not None and brs_questions:
+        report(0, 1, "BRS: ilgili maddeler eşleştiriliyor")
+        brs_map = match_brs(brs_doc, brs_questions, client, budget_tokens, chars_per_token, max_rounds, result,
+                            cancelled)
+    requests = build_all_model_requests(view, questions, settings, budget_tokens, chars_per_token,
+                                        max_output_tokens, board, separate={q for q, r in brs_map.items() if r})
+    for req in requests:
+        req["payload"], req["images"] = _attach_brs(req["payload"], brs_doc, brs_map, budget_tokens, est)
     by_q: dict[str, list[tuple[str, dict]]] = defaultdict(list)
     seen_issues: set = set()
     queue = list(requests)
@@ -3863,8 +3933,10 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
         found: list[dict] = []
         flags: dict = {}
         try:
-            got, problem = ask_model(req["payload"], client, view.refdes, max_rounds, system=SYSTEM_REVIEW_ALL,
-                                     issues_out=found, flags=flags)
+            system = _with_brs_rule(SYSTEM_REVIEW_ALL) if "brs_context" in req["payload"] else SYSTEM_REVIEW_ALL
+            got, problem = ask_model(req["payload"], client, view.refdes, max_rounds, system=system,
+                                     issues_out=found, flags=flags, images=req.get("images"))
+            got = _with_brs_refs(got, flags, brs_doc)
         except Exception as exc:          # noqa: BLE001 - bir isteğin hatası diğerlerini durdurmasın
             got, problem = {}, f"{type(exc).__name__}: {exc}"
         result.calls += 1
@@ -3872,9 +3944,16 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
             # Düşünen model çıktı sınırını düşünmeye harcadı: sorular ikiye bölünüp yeniden sorulur.
             half = (len(asked) + 1) // 2
             first, second = asked[:half], asked[half:]
-            queue[:0] = [{"group": group, "payload": dict(req["payload"], questions=first)},
-                         {"group": group, "payload": dict(req["payload"], questions=second, report_other_issues=False,
-                                                          response_template=RESPONSE_TEMPLATE_ALL)}]
+            base = {k: v for k, v in req["payload"].items() if k not in ("brs_context", "board_connectors")}
+            p1 = dict(base, questions=first)
+            p2 = dict(base, questions=second, report_other_issues=False, response_template=RESPONSE_TEMPLATE_ALL)
+            if "other_issues" not in (base.get("response_template") or {}):
+                p1["response_template"] = RESPONSE_TEMPLATE_ALL
+            split = []
+            for pl in (p1, p2):
+                pl, imgs = _attach_brs(pl, brs_doc, brs_map, budget_tokens, est)
+                split.append({"group": group, "payload": pl, "images": imgs})
+            queue[:0] = split
             result.notes.append(f"{group} ({qs[0]}–{qs[-1]}): model çıktı sınırını düşünmeye harcadı; sorular "
                                 f"ikiye bölünüp yeniden soruldu ({first[0]['id']}–{first[-1]['id']}, "
                                 f"{second[0]['id']}–{second[-1]['id']}).")
@@ -3892,18 +3971,13 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
                                        None if group == CARD else group, it["datasheet_claim"], it["netlist_evidence"],
                                        it["reasoning"], it["severity"], "model", it.get("affects_function"),
                                        it.get("impact", "")))
-    if brs_questions and not (cancelled and cancelled()):
-        brs_report = lambda d, total, msg: report(done + d, done + total, msg)    # noqa: E731
-        by_q.update(run_brs_stage(view, brs_doc, brs_questions, client, settings, board, budget_tokens,
-                                  chars_per_token, max_rounds, max_output_tokens, _review_rules(settings),
-                                  _review_rails(view), result, brs_report, cancelled))
     for a in answers:
         parts = by_q.get(a.qid) or []
         if not parts:
             continue                       # durdurulduysa/cevap yoksa aşağıda işaretlenir
         a.status, all_na = _merge_all(parts)
         if a.brs:
-            a.brs_refs = list(parts[0][1].get("brs_refs") or [])
+            a.brs_refs = list(dict.fromkeys(r for _g, p in parts for r in p.get("brs_refs") or []))
         a.label = worst_label([p["label"] for _g, p in parts if p.get("label") and p["status"] in (BAD, PARTIAL)])
         scopes = [g for g, p in parts if p["status"] != NA]
         if is_en():
@@ -3914,10 +3988,6 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
             a.summary = ("Model: kartta bu soruyla ilgili devre yok (her kapsamda \"uygulanmaz\")." if all_na else
                          f"Model {len(parts)} kapsamda değerlendirdi" + (
                              f" ({len(parts) - len(scopes)} kapsamda uygulanmaz)." if len(scopes) < len(parts) else "."))
-        if a.brs and not all_na:
-            refs = ", ".join(a.brs_refs) or T("yok", "none")
-            a.summary = T(f"BRS ve kartın tamamıyla değerlendirildi; dayanılan BRS maddeleri: {refs}.",
-                          f"Evaluated with the BRS and the whole board; BRS requirements used: {refs}.")
         for group, ans in parts:
             if ans["status"] == NA:
                 continue
@@ -3931,16 +4001,23 @@ def run_all_model_review(doc: dict, settings, board=None, client=None, budget_to
         stage_report = lambda d, total, msg: report(done + d, done + total, msg)    # noqa: E731
         run_board_stage(view, answers, by_q, questions, client, settings, board, budget_tokens, chars_per_token,
                         max_rounds, max_output_tokens, _review_rules(settings), _review_rails(view), result,
-                        stage_report, cancelled)
+                        stage_report, cancelled, brs_doc=brs_doc, brs_map=brs_map)
+    for a in answers:                      # BRS'ye bağımlı sorularda BRS'nin nasıl kullanıldığı özete eklenir
+        if not a.brs:
+            continue
+        if brs_doc is None:
+            extra = T(BRS_NOT_LOADED, "BRS file not loaded; evaluated without the BRS.")
+        elif not brs_map.get(a.qid):
+            extra = T(BRS_NO_MATCH, "No BRS requirement relevant to this question; evaluated without the BRS.")
+        else:
+            refs = ", ".join(a.brs_refs) or T("yok (model ilgisiz buldu)", "none (the model found them irrelevant)")
+            extra = T(f"BRS'de ilgili bulunan maddeler: {', '.join(brs_map[a.qid])}; cevapta dayanılan: {refs}.",
+                      f"BRS requirements found relevant: {', '.join(brs_map[a.qid])}; used in the answer: {refs}.")
+        a.summary = (a.summary + " " if a.summary else "") + extra
     if not (cancelled and cancelled()):
         report(1, 1, "Uyumsuzlukların işlev etkisi")
         assess_impacts(result, client, max_rounds, cancelled)
     report(1, 1, "Tamamlandı")
-    for a in answers:
-        why = result.unanswered_reasons.get(a.qid)
-        if a.status == PENDING and why:
-            a.status = UNKNOWN
-            a.summary = T(f"Model cevabı alınamadı: {why}", f"No model answer: {why}")
     mark_unanswered(answers, T("Model cevabı alınamadı.", "No model answer."))
     return result
 

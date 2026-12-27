@@ -57,94 +57,116 @@ def test_section_double_check(tmp_path):
 
 
 class BrsReviewer(AllReviewer):
+    """Eşleştirme çağrısında ``matches``; BRS maddeli soruları "uygun değil" ve brs_refs ile cevaplar."""
+    def __init__(self, matches=None):
+        super().__init__()
+        self.matches = {"Q02": ["brs-10", "Table-49", "BRS-999"]} if matches is None else matches
+        self.match_tasks, self.brs_calls = [], []
+
     def chat(self, messages, json_mode=True, max_tokens=None):
         content = messages[1]["content"]
-        if isinstance(content, list):                # BRS aşaması: JSON + etiketli resimler
-            self.brs_messages = (messages[0]["content"], content)
+        if isinstance(content, str) and '"brs_index"' in content:          # ilgili BRS maddelerini seçme
+            task = json.loads(content)
+            self.match_tasks.append((messages[0]["content"], task))
+            return FakeResult(json.dumps({"matches": [
+                {"id": q["id"], "brs_refs": self.matches.get(q["id"], []), "reason": "test"}
+                for q in task["questions"]]}))
+        if isinstance(content, list):                # BRS maddeli istek: JSON + etiketli resimler
             task = json.loads(content[0]["text"])
-            return FakeResult(json.dumps({"answers": [
-                {"id": q["id"], "status": "uygun_degil", "reasoning": "BRS görselinden okundu: J1.1 28V olmalı",
-                 "findings": [{"text": "BRS-10: J1 28V hattı yok", "refs": []}], "label": "kritik",
-                 "brs_refs": ["brs-10", "Table-49", "BRS-999"]} for q in task["questions"]]}, ensure_ascii=False))
+            self.brs_calls.append((messages[0]["content"], content, task))
+            res = super().chat([messages[0], dict(messages[1], content=content[0]["text"])] + messages[2:],
+                               json_mode, max_tokens)
+            body = json.loads(res.content)
+            for a in body["answers"]:
+                if a["id"] in task["brs_context"]["by_question"]:
+                    a.update(status="uygun_degil", reasoning="BRS görselinden okundu: J1.1 28V olmalı",
+                             findings=[{"text": "BRS-10: J1 28V hattı yok", "refs": []}], label="kritik",
+                             brs_refs=["brs-10", "Table-49", "BRS-999"])
+            return FakeResult(json.dumps(body, ensure_ascii=False))
         return super().chat(messages, json_mode, max_tokens)
 
 
-def test_brs_questions_asked_with_brs_and_whole_board(analysed, tmp_path):  # noqa: F811
+def _brs_settings(tmp_path, brs=True, n=4, which=(1,)):
     from pcb_analyzer.question_sheet import template_rows
+    rows = template_rows()[:n]
+    for i in which:
+        rows[i] = {**rows[i], "brs": "Evet"}
+    return DesignReviewSettings(question_list=rows, report_language="tr",
+                                brs_file=str(write_brs(tmp_path)) if brs else "")
+
+
+def test_brs_relevant_items_found_by_model_and_sent_with_question(analysed, tmp_path):  # noqa: F811
+    """Kullanıcı kararı (2026-12-27): model BRS'de ilgili maddeleri seçer; soru normal akışta (blok blok) bu
+    maddeler ve resimleriyle sorulur; cevabın dayandığı maddeler raporda yazar."""
     doc, board, _ = analysed
-    rows = template_rows()[:4]
-    rows[1] = {**rows[1], "brs": "Evet"}
-    s = DesignReviewSettings(question_list=rows, report_language="tr", brs_file=str(write_brs(tmp_path)))
+    s = _brs_settings(tmp_path)
     rev = BrsReviewer()
     res = dr.run_all_model_review(doc, s, board, client=rev, budget_tokens=60_000, whole_board=False)
-    sent = {q["id"] for _, task in rev.calls for q in task["questions"]}
-    assert "Q02" not in sent                                        # blok aşamasına gitmez
-    system, parts = rev.brs_messages
-    assert "BRS" in system and "brs_refs" in parts[0]["text"]
-    task = json.loads(parts[0]["text"])
-    assert [q["id"] for q in task["questions"]] == ["Q02"] and "board_netlist" in task
-    assert task["board_connectors"] and all(isinstance(v, dict) for v in task["board_connectors"].values())
-    assert [i["id"] for i in task["brs"]["items"]] == ["BRS-10", "BRS-11", "Table-49", "Table-52", "BRS-20"]
-    assert parts[1] == {"type": "text", "text": "IMG1: J1 Connector Pinout"}
-    assert parts[2]["image_url"]["url"].startswith("data:image/png;base64,")
+    system, task = rev.match_tasks[0]
+    assert system == dr.SYSTEM_BRS_MATCH and [q["id"] for q in task["questions"]] == ["Q02"]
+    assert [i["id"] for i in task["brs_index"]] == ["BRS-10", "BRS-11", "Table-49", "Table-52", "BRS-20"]
+    assert any("BRS'de olmayan kimlikler atıldı: BRS-999" in n for n in res.notes)
+    assert rev.brs_calls                                                # blok blok, BRS maddeleriyle
+    for system, parts, t in rev.brs_calls:
+        assert [q["id"] for q in t["questions"]] == ["Q02"]           # BRS'li soru kendi grubunda
+        assert t["brs_context"]["by_question"] == {"Q02": ["BRS-10", "Table-49"]}
+        assert [i["id"] for i in t["brs_context"]["items"]] == ["BRS-10", "Table-49"]
+        assert "brs_refs" in json.dumps(t["response_template"]) and "brs_context" in system
+        assert parts[1] == {"type": "text", "text": "IMG1: J1 Connector Pinout"}
+        assert parts[2]["image_url"]["url"].startswith("data:image/png;base64,")
+    plain = [t for _, t in rev.calls if "brs_context" not in t]
+    assert plain and all("Q02" not in {q["id"] for q in t["questions"]} for t in plain)
+    assert all("brs_context" not in sysm for sysm, t in rev.calls if "brs_context" not in t)   # kural yalnız BRS'li
     q2 = next(a for a in res.answers if a.qid == "Q02")
     assert q2.status == dr.BAD and q2.brs_refs == ["BRS-10", "Table-49"]       # BRS-999 atıldı
-    assert "BRS-999" in " ".join(q2.model_notes) and "BRS-10" in q2.summary
+    assert "BRS-999" in " ".join(q2.model_notes)
+    assert "BRS'de ilgili bulunan maddeler: BRS-10, Table-49" in q2.summary
     assert res.brs["requirements"] == 3 and res.brs_lines(q2)[0].startswith("BRS-10 – The board shall receive 28V")
     assert "İlgili BRS maddeleri" in dr.markdown(res)
     assert next(r for r in dr.rows(res) if r["qid"] == "Q02")["brs_refs"].startswith("BRS-10 –")
-    assert json.loads(json.dumps(res.to_dict(), ensure_ascii=False))["brs"]["items"]["BRS-20"]
     from pcb_analyzer import pdf_report as pr
     html = pr.report_html(pr.build_report(res, doc, settings=s), {})
     assert "İLGİLİ BRS MADDESİ" in html and "BRS-10 – The board" in html
 
 
-class FlakyBrsReviewer(BrsReviewer):
-    """İlk BRS çağrısı hata verir; sonra Q04'e hiç cevap yazmaz."""
-    def __init__(self):
-        super().__init__()
-        self.brs_calls = []
-
-    def chat(self, messages, json_mode=True, max_tokens=None):
-        content = messages[1]["content"]
-        if isinstance(content, list):
-            task = json.loads(content[0]["text"])
-            self.brs_calls.append([q["id"] for q in task["questions"]])
-            if len(self.brs_calls) == 1:
-                raise TimeoutError("zaman aşımı")
-            task["questions"] = [q for q in task["questions"] if q["id"] != "Q04"]
-            content = [dict(content[0], text=json.dumps(task, ensure_ascii=False))] + content[1:]
-            if not task["questions"]:
-                return FakeResult(json.dumps({"answers": []}))
-            messages = [messages[0], dict(messages[1], content=content)] + messages[2:]
-        return super().chat(messages, json_mode, max_tokens)
-
-
-def test_brs_unanswered_questions_retried_and_reason_written(analysed, tmp_path):  # noqa: F811
-    """Cevapsız BRS soruları daha küçük grupla yeniden sorulur; yine gelmezse nedeni özete yazılır
-    (kullanıcı bildirimi, 2026-12-25: "Değerlendirilemedi" / "No model answer")."""
-    from pcb_analyzer.question_sheet import template_rows
+def test_brs_question_without_relevant_items_evaluated_without_brs(analysed, tmp_path):  # noqa: F811
     doc, board, _ = analysed
-    rows = [{**r, "brs": "Evet"} for r in template_rows()[:4]]
-    s = DesignReviewSettings(question_list=rows, report_language="tr", brs_file=str(write_brs(tmp_path)))
-    rev = FlakyBrsReviewer()
-    res = dr.run_all_model_review(doc, s, board, client=rev, budget_tokens=60_000, whole_board=False)
-    by = {a.qid: a for a in res.answers}
-    assert all(by[q].status == dr.BAD for q in ("Q01", "Q02", "Q03"))      # hata sonrası yeniden soruldu
-    assert by["Q04"].status == dr.UNKNOWN and "Model cevabı alınamadı:" in by["Q04"].summary
-    assert len(rev.brs_calls) > 1 and any("yeniden soruldu" in n for n in res.notes)
+    rev = BrsReviewer(matches={})
+    res = dr.run_all_model_review(doc, _brs_settings(tmp_path), board, client=rev, budget_tokens=60_000,
+                                  whole_board=False)
+    assert rev.match_tasks and not rev.brs_calls
+    assert "Q02" in {q["id"] for _, t in rev.calls for q in t["questions"]}
+    q2 = next(a for a in res.answers if a.qid == "Q02")
+    assert q2.status == dr.OK and dr.BRS_NO_MATCH in q2.summary and not q2.brs_refs
+    assert any("İlgili madde bulunmayan (BRS'siz değerlendirildi): Q02" in n for n in res.notes)
 
 
-def test_brs_missing_file_keeps_old_behaviour(analysed):  # noqa: F811
+def test_brs_missing_file_evaluated_without_brs(analysed):  # noqa: F811
     from pcb_analyzer.question_sheet import template_rows
     doc, board, _ = analysed
     rows = template_rows()[:3]
     rows[1] = {**rows[1], "brs": "Evet"}
-    s = DesignReviewSettings(question_list=rows, brs_file="/yok/brs.htm")
-    res = dr.run_all_model_review(doc, s, board, client=AllReviewer(), budget_tokens=60_000, whole_board=False)
+    s = DesignReviewSettings(question_list=rows, report_language="tr", brs_file="/yok/brs.htm")
+    rev = AllReviewer()
+    res = dr.run_all_model_review(doc, s, board, client=rev, budget_tokens=60_000, whole_board=False)
+    assert "Q02" in {q["id"] for _, t in rev.calls for q in t["questions"]}
     q2 = next(a for a in res.answers if a.qid == "Q02")
-    assert q2.status == dr.UNKNOWN and q2.summary == dr.BRS_MISSING
+    assert q2.status == dr.OK and dr.BRS_NOT_LOADED in q2.summary
     assert any("BRS dosyası bulunamadı" in n for n in res.notes)
+
+
+def test_brs_question_goes_to_board_stage_with_brs(analysed, tmp_path):  # noqa: F811
+    """Uygun değil çıkan BRS sorusu kart geneli aşamasında da ilgili maddeler ve konnektör pin → net ile sorulur."""
+    doc, board, _ = analysed
+    rev = BrsReviewer()
+    res = dr.run_all_model_review(doc, _brs_settings(tmp_path), board, client=rev, budget_tokens=60_000)
+    stage2 = [(sysm, t) for sysm, _p, t in rev.brs_calls if "board_netlist" in t]
+    assert stage2
+    system, t = stage2[0]
+    assert "Q02" in {q["id"] for q in t["questions"]} and t["brs_context"]["by_question"]["Q02"]
+    assert t["board_connectors"] and "SECOND, BOARD-WIDE" in system and "brs_context" in system
+    q2 = next(a for a in res.answers if a.qid == "Q02")
+    assert q2.brs_refs == ["BRS-10", "Table-49"] and "Kart geneli" in q2.summary
 
 
 def test_review_page_brs_selection(tmp_path):
