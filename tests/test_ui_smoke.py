@@ -27,6 +27,7 @@ def window(app, tmp_path, monkeypatch):
     cfg.thresholds.dnp_without_part_number = False   # sentetik kartlarda part_number yok
     from pcb_analyzer.question_sheet import template_rows
     cfg.design_review.question_list = template_rows()   # tasarım kontrolü Excel listesiyle (2026-12-08)
+    cfg.netlist_source = "file"           # mevcut testler hazır netlist.json ile (üretim ayrı testte)
     w = MainWindow(cfg)
     yield w
     w.run_page.unschedule(None)        # başarısız testte açık kalan zamanlama kapanışta onay penceresi açmasın

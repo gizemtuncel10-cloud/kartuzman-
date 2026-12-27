@@ -1,0 +1,550 @@
+[
+  {
+    "part_number": "CRCW",
+    "aliases": [
+      "CRCW0201",
+      "CRCW0402",
+      "CRCW0603",
+      "CRCW0805",
+      "CRCW1206",
+      "CRCW1210",
+      "CRCW2010",
+      "CRCW2512",
+      "CRCWE3"
+    ],
+    "series_prefix": [
+      "CRCW"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Vishay",
+      "parca_numarasi": "CRCW",
+      "komponent_tipi": "Direnç — kalın film (thick film) SMD çip",
+      "tanim": "Vishay CRCW: endüstrinin en yaygın kalın film SMD direnç ailesi; ±%1/±%5 tolerans, 0201-2512 kılıfları.",
+      "urun_ailesi": "CRCW serisi"
+    },
+    "ne_ise_yarar": "Seramik gövde üzerine serigrafi ile sürülen direnç macunu fırınlanır ve lazerle kesilerek değere ayarlanır. Değer parça numarasının içindedir: CRCW0402100RFKED → 100 Ω, CRCW040210K0FKED → 10 kΩ (RKM kodu: harf ondalık ayracıdır). Genel amaçlı pull-up/pull-down, seri sonlandırma ve gerilim bölücülerde kullanılır.",
+    "teknik_ozellikler": {
+      "tolerans": "±%1 (F) / ±%5 (J)",
+      "sicaklik_katsayisi": "±100 ppm/°C",
+      "guc": "kılıfa göre 0.05-1 W",
+      "tip": "kalın film"
+    },
+    "notes": "Değer okuma: 4 karakterlik alan RKM kodudur (100R=100Ω, 10K0=10kΩ, 2K61=2.61kΩ, 1R00=1Ω).",
+    "source": "manuel"
+  },
+  {
+    "part_number": "TNPW",
+    "aliases": [
+      "TNPW0402",
+      "TNPW0603",
+      "TNPW0805",
+      "TNPW1206",
+      "TNPWe3"
+    ],
+    "series_prefix": [
+      "TNPW"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Vishay",
+      "parca_numarasi": "TNPW",
+      "komponent_tipi": "Direnç — ince film (thin film) hassas SMD",
+      "tanim": "Vishay TNPW: ince film hassas direnç; ±%0.1 tolerans ve ±25 ppm/°C sıcaklık kararlılığı — ölçüm/referans devrelerinde.",
+      "urun_ailesi": "TNPW serisi"
+    },
+    "ne_ise_yarar": "Nikel-krom ince film seramik üzerine buharlaştırılır; kalın filme göre çok daha düşük gürültü ve sıcaklık sürüklenmesi verir. ADC referans bölücüleri, akım algılama ve enstrümantasyon yükselteçlerinde tercih edilir. Değer RKM kodundadır (TNPW04021K24BEEA → 1.24 kΩ).",
+    "teknik_ozellikler": {
+      "tolerans": "±%0.1 (B) / ±%0.05",
+      "sicaklik_katsayisi": "±25 ppm/°C",
+      "tip": "ince film",
+      "gurultu": "çok düşük"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "RC0402",
+    "aliases": [
+      "RC0201",
+      "RC0603",
+      "RC0805",
+      "RC1206",
+      "RT0402",
+      "RT0603",
+      "RT0805",
+      "RT1206",
+      "AC0402",
+      "AC0603"
+    ],
+    "series_prefix": [
+      "RC0201",
+      "RC0402",
+      "RC0603",
+      "RC0805",
+      "RC1206",
+      "RT0402",
+      "RT0603",
+      "RT0805",
+      "RT1206",
+      "AC0402",
+      "AC0603",
+      "AC0805"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Yageo",
+      "parca_numarasi": "RC0402",
+      "komponent_tipi": "Direnç — kalın/ince film SMD çip (Yageo)",
+      "tanim": "Yageo RC (kalın film) ve RT (ince film) serileri; CRCW/TNPW'nin yaygın muadilleri.",
+      "urun_ailesi": "RC0402 serisi"
+    },
+    "ne_ise_yarar": "RC serisi genel amaçlı kalın film, RT serisi ±%0.1 ince filmdir. Değer parça numarasında: RC0402FR-0710KL → 10 kΩ, RT0402BRE071K5L → 1.5 kΩ. Aynı kılıf ve değerde CRCW/ERJ ile birebir değiştirilebilir.",
+    "teknik_ozellikler": {
+      "tolerans": "±%1 (F) / ±%0.1 (B)",
+      "tip": "RC=kalın film, RT=ince film"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "ERJ",
+    "aliases": [
+      "ERJ1G",
+      "ERJ2R",
+      "ERJ3G",
+      "ERJ6G",
+      "ERJ8G",
+      "ERJ2GE",
+      "ERJ3GE",
+      "ERJ6GE",
+      "ERJP",
+      "ERJU"
+    ],
+    "series_prefix": [
+      "ERJ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Panasonic",
+      "parca_numarasi": "ERJ",
+      "komponent_tipi": "Direnç — kalın film SMD çip (Panasonic)",
+      "tanim": "Panasonic ERJ ailesi: yaygın kalın film SMD direnç; EIA sayısal değer kodu kullanır.",
+      "urun_ailesi": "ERJ serisi"
+    },
+    "ne_ise_yarar": "Değer EIA kodundadır: ERJ2RKF1002X → 1002 = 100×10² = 10 kΩ (F=%1, 4 haneli); ERJ3GEYJ103V → 103 = 10×10³ = 10 kΩ (J=%5, 3 haneli). ERJP/ERJU alt serileri yüksek güç ve darbe dayanımı sunar.",
+    "teknik_ozellikler": {
+      "tolerans": "±%1 (F) / ±%5 (J)",
+      "kod": "EIA sayısal (son hane çarpan)"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "CPF",
+    "aliases": [
+      "CPF0402",
+      "CPF0603",
+      "CPF0805",
+      "CPF1206",
+      "CPF2010"
+    ],
+    "series_prefix": [
+      "CPF"
+    ],
+    "temel_bilgiler": {
+      "uretici": "TE Connectivity",
+      "parca_numarasi": "CPF",
+      "komponent_tipi": "Direnç — ince film hassas SMD (TE)",
+      "tanim": "TE Connectivity CPF: ince film hassas direnç; ±%0.1'e kadar tolerans, düşük sıcaklık katsayısı.",
+      "urun_ailesi": "CPF serisi"
+    },
+    "ne_ise_yarar": "Değer RKM kodundadır: CPF0402B15RE1 → 15 Ω, CPF0402B210RE1 → 210 Ω. Hassas bölücü ve akım algılama uygulamalarında TNPW ile aynı sınıfta kullanılır.",
+    "teknik_ozellikler": {
+      "tolerans": "±%0.1 (B) / ±%1",
+      "tip": "ince film"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "RK73",
+    "aliases": [
+      "RK73H",
+      "RK73B",
+      "RK73Z",
+      "RG1608",
+      "RG2012",
+      "RR0510"
+    ],
+    "series_prefix": [
+      "RK73",
+      "RG16",
+      "RG20",
+      "RR05"
+    ],
+    "temel_bilgiler": {
+      "uretici": "KOA / Susumu",
+      "parca_numarasi": "RK73",
+      "komponent_tipi": "Direnç — kalın/ince film SMD (KOA, Susumu)",
+      "tanim": "KOA RK73 (kalın film, Z alt serisi 0 Ω jumper) ve Susumu RG (ince film) direnç aileleri.",
+      "urun_ailesi": "RK73 serisi"
+    },
+    "ne_ise_yarar": "Değer EIA 4 haneli koddadır (RK73H1JTTD1002F → 10 kΩ). RK73Z alt serisi **0 Ω jumper**'dır: iki neti kısa devre eder, devre analizinde köprü sayılır.",
+    "teknik_ozellikler": {
+      "tolerans": "±%1 (F) / ±%5 (J)",
+      "ozel": "RK73Z = 0 Ω jumper"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "WSL",
+    "aliases": [
+      "WSL0603",
+      "WSL0805",
+      "WSL1206",
+      "WSL2010",
+      "WSL2512",
+      "WSLP",
+      "CSNL",
+      "CSS2H",
+      "PMR"
+    ],
+    "series_prefix": [
+      "WSL",
+      "WSLP",
+      "CSNL",
+      "CSS2H",
+      "PMR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Vishay / Ohmite",
+      "parca_numarasi": "WSL",
+      "komponent_tipi": "Direnç — akım algılama şönt (metal şerit)",
+      "tanim": "Düşük değerli (mΩ) dört uçlu (Kelvin) akım algılama direnci; güç ölçümü ve akım sınırlama devrelerinde.",
+      "urun_ailesi": "WSL serisi"
+    },
+    "ne_ise_yarar": "Metal şerit gövde çok düşük direnç (1-100 mΩ) ve düşük endüktans verir. Kelvin (4 uçlu) bağlantıda ölçüm uçları akım yolundan ayrıdır; böylece lehim/iz direnci ölçüme karışmaz. INA219/LTC2945 gibi akım monitörleriyle birlikte kullanılır. Analizde 0 Ω köprü sayılmaz — kasıtlı ölçüm elemanıdır.",
+    "teknik_ozellikler": {
+      "deger": "1 mΩ - 100 mΩ",
+      "tolerans": "±%0.5 - ±%1",
+      "tip": "metal şerit şönt"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "NTCG",
+    "aliases": [
+      "NCP15",
+      "NCP18",
+      "NCP21",
+      "NTCS",
+      "NTHS",
+      "ERTJ",
+      "PTS120"
+    ],
+    "series_prefix": [
+      "NTCG",
+      "NCP15",
+      "NCP18",
+      "NCP21",
+      "NTCS",
+      "NTHS",
+      "ERTJ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "TDK / Murata / Vishay / Panasonic",
+      "parca_numarasi": "NTCG",
+      "komponent_tipi": "Termistör — NTC/PTC sıcaklık duyarlı direnç",
+      "tanim": "Sıcaklıkla direnci değişen eleman: NTC ısındıkça direnci düşer, PTC yükselir.",
+      "urun_ailesi": "NTCG serisi"
+    },
+    "ne_ise_yarar": "NTC bir bölücüde kullanılıp ADC ile okunarak sıcaklık ölçülür (B sabiti ile hesaplanır); ayrıca güç girişinde ani akım (inrush) sınırlamada kullanılır. PTC ise aşırı akımda direnci fırlayarak kendi kendini koruyan sigorta (PPTC) görevi görür.",
+    "teknik_ozellikler": {
+      "tip": "NTC (negatif) / PTC (pozitif)",
+      "tipik": "10 kΩ @25°C, B=3380K"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "GRM",
+    "aliases": [
+      "GRM03",
+      "GRM15",
+      "GRM155",
+      "GRM18",
+      "GRM188",
+      "GRM21",
+      "GRM21B",
+      "GRM31",
+      "GRM32",
+      "GCM155",
+      "GCM188",
+      "GCM21",
+      "GRT155",
+      "GJM15"
+    ],
+    "series_prefix": [
+      "GRM",
+      "GCM",
+      "GRT",
+      "GJM"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Murata",
+      "parca_numarasi": "GRM",
+      "komponent_tipi": "Kondansatör — MLCC (çok katmanlı seramik)",
+      "tanim": "Murata GRM/GCM: en yaygın MLCC ailesi; GCM alt serisi otomotiv (AEC-Q200) sınıfıdır.",
+      "urun_ailesi": "GRM serisi"
+    },
+    "ne_ise_yarar": "Seramik dielektrik katmanları ve iç elektrotlar üst üste sinterlenir. Değer EIA koddadır: GRM155R61A105KE15 → 105 = 10×10⁵ pF = 1 µF. Dielektrik kodu (X5R/X7R/C0G) sıcaklık kararlılığını belirler. Besleme decoupling'inde ve filtrelemede kullanılır.",
+    "teknik_ozellikler": {
+      "dielektrik": "C0G/NP0, X5R, X7R, X7S",
+      "kilif": "0201-1210",
+      "not": "X5R/X7R'de DC bias ile kapasite düşer"
+    },
+    "notes": "DC bias etkisi: 6.3 V'luk 10 µF X5R, 5 V altında etkin ~4-5 µF'ye düşebilir — güç filtrelemesinde pay bırakın.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "C0402C",
+    "aliases": [
+      "C0201C",
+      "C0603C",
+      "C0805C",
+      "C1206C",
+      "C1210C",
+      "C1812C",
+      "C1825C",
+      "C2220C",
+      "C3216",
+      "C3225",
+      "C2012",
+      "C1608"
+    ],
+    "series_prefix": [
+      "C0201C",
+      "C0402C",
+      "C0603C",
+      "C0805C",
+      "C1206C",
+      "C1210C",
+      "C1812C",
+      "C1825C",
+      "C2220C",
+      "C1005",
+      "C1608",
+      "C2012",
+      "C3216",
+      "C3225",
+      "C4532"
+    ],
+    "temel_bilgiler": {
+      "uretici": "KEMET / TDK",
+      "parca_numarasi": "C0402C",
+      "komponent_tipi": "Kondansatör — MLCC (KEMET C / TDK C serisi)",
+      "tanim": "KEMET ve TDK'nın C serisi MLCC'leri; kılıf kodu parça numarasının başındadır.",
+      "urun_ailesi": "C0402C serisi"
+    },
+    "ne_ise_yarar": "KEMET biçimi: C0603C103K1RECAUTO → 0603 kılıf, 103 = 10×10³ pF = 10 nF, K = ±%10. TDK biçimi: C3225X7R1C226K → 3225 metrik (1210), X7R, 226 = 22 µF. İkisi de EIA 3 haneli değer kodu kullanır.",
+    "teknik_ozellikler": {
+      "dielektrik": "C0G/NP0, X5R, X7R, X7S, Y5V",
+      "tolerans": "±%5 (J) / ±%10 (K) / ±%20 (M)"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "VJ0402",
+    "aliases": [
+      "VJ0201",
+      "VJ0603",
+      "VJ0805",
+      "VJ1206",
+      "VJ1210",
+      "CL03",
+      "CL05",
+      "CL10",
+      "CL21",
+      "CL31"
+    ],
+    "series_prefix": [
+      "VJ02",
+      "VJ04",
+      "VJ06",
+      "VJ08",
+      "VJ12",
+      "CL03",
+      "CL05",
+      "CL10",
+      "CL21",
+      "CL31"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Vishay / Samsung",
+      "parca_numarasi": "VJ0402",
+      "komponent_tipi": "Kondansatör — MLCC (Vishay VJ / Samsung CL)",
+      "tanim": "Vishay VJ ve Samsung CL serileri; GRM/C serilerinin yaygın muadilleri."
+    },
+    "ne_ise_yarar": "Değer EIA 3 haneli koddadır: VJ0402A220FXAAP → 220 = 22 pF (A = C0G), CL10B104KB8NNNC → 104 = 100 nF (B = X7R). Aynı kılıf/dielektrik/değerde diğer MLCC aileleriyle değiştirilebilir.",
+    "teknik_ozellikler": {
+      "dielektrik": "C0G (A) / X7R (B) / X5R",
+      "kilif": "0201-1210"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "KGM",
+    "aliases": [
+      "KGM15",
+      "KGM21",
+      "KGM31",
+      "KGM05",
+      "08055C",
+      "08056C",
+      "0805ZC",
+      "06035C",
+      "12065C",
+      "1206ZC"
+    ],
+    "series_prefix": [
+      "KGM",
+      "04026",
+      "0402Z",
+      "0402Y",
+      "06035",
+      "0603Z",
+      "0603Y",
+      "0603C",
+      "08055",
+      "08056",
+      "0805Z",
+      "0805Y",
+      "12065",
+      "1206Z",
+      "1206Y",
+      "12105"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Kyocera AVX",
+      "parca_numarasi": "KGM",
+      "komponent_tipi": "Kondansatör — MLCC (Kyocera AVX)",
+      "tanim": "Kyocera AVX MLCC'leri: KGM serisi ve kılıf-önekli klasik AVX kodlaması.",
+      "urun_ailesi": "KGM serisi"
+    },
+    "ne_ise_yarar": "KGM15AR71H223JT → 223 = 22 nF; klasik AVX biçimi 08056C106KAT2A → 0805 kılıf, 106 = 10 µF. Her ikisinde de son üç rakam EIA değer kodudur (ilk iki hane anlamlı, üçüncü çarpan).",
+    "teknik_ozellikler": {
+      "dielektrik": "C0G, X5R, X7R",
+      "kilif": "0201-1210"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "T520",
+    "aliases": [
+      "T491",
+      "T494",
+      "T495",
+      "T520",
+      "T521",
+      "T525",
+      "TAJ",
+      "TPS",
+      "TPSA",
+      "TPSB",
+      "TPSC",
+      "TPSD",
+      "593D",
+      "597D",
+      "TAJA",
+      "TAJB"
+    ],
+    "series_prefix": [
+      "T491",
+      "T494",
+      "T495",
+      "T520",
+      "T521",
+      "T525",
+      "TAJ",
+      "TPS",
+      "593D",
+      "597D"
+    ],
+    "temel_bilgiler": {
+      "uretici": "KEMET / AVX / Vishay",
+      "parca_numarasi": "T520",
+      "komponent_tipi": "Kondansatör — tantal (katı elektrolit)",
+      "tanim": "Tantal kondansatör: küçük hacimde yüksek kapasite; MLCC'nin aksine DC bias ile kapasite kaybı yoktur.",
+      "urun_ailesi": "T520 serisi"
+    },
+    "ne_ise_yarar": "Tantal anot üzerinde oluşturulan oksit dielektrik ve katı MnO₂/polimer katot kullanılır. **Polariteye duyarlıdır** — ters bağlanırsa kısa devre olup yanabilir. Güç rayı toplu (bulk) filtrelemede, LDO giriş/çıkışında kullanılır. T52x/polimer seriler düşük ESR sunar.",
+    "teknik_ozellikler": {
+      "kapasite": "0.1-1000 µF",
+      "gerilim_kurali": "çalışma geriliminin ≥2 katı seçilmeli",
+      "polarite": "VAR (+ ucu işaretli)"
+    },
+    "notes": "Derating kritik: 10 V rayda en az 20-25 V'luk tantal seçin; aksi halde arıza riski yüksektir.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "EEE",
+    "aliases": [
+      "EEEFK",
+      "EEEHA",
+      "EEV",
+      "UWT",
+      "UWX",
+      "EMVA",
+      "ECAS",
+      "PCE"
+    ],
+    "series_prefix": [
+      "EEE",
+      "EEV",
+      "UWT",
+      "UWX",
+      "EMVA",
+      "ECAS",
+      "PCE"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Panasonic / Nichicon / United Chemi-Con",
+      "parca_numarasi": "EEE",
+      "komponent_tipi": "Kondansatör — alüminyum elektrolitik",
+      "tanim": "Yüksek kapasiteli, polariteli elektrolitik kondansatör; güç girişi ve toplu enerji depolamada.",
+      "urun_ailesi": "EEE serisi"
+    },
+    "ne_ise_yarar": "Alüminyum folyo üzerindeki oksit dielektrik ve sıvı/polimer elektrolit kullanılır. Yüksek kapasite/hacim oranı verir ama ESR yüksektir ve elektrolit zamanla kurur (ömür sıcaklıkla üstel azalır). **Polariteye duyarlıdır.** DC/DC giriş-çıkış toplu filtrelemede MLCC ile birlikte kullanılır.",
+    "teknik_ozellikler": {
+      "kapasite": "1 µF - 10 mF",
+      "omur": "1000-10000 saat @105°C",
+      "polarite": "VAR"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "B32529",
+    "aliases": [
+      "B3252",
+      "B32559",
+      "ECWF",
+      "ECQE",
+      "R82",
+      "MKT",
+      "MKP",
+      "PHE"
+    ],
+    "series_prefix": [
+      "B325",
+      "ECWF",
+      "ECQE",
+      "R82",
+      "PHE"
+    ],
+    "temel_bilgiler": {
+      "uretici": "TDK/EPCOS / Panasonic / KEMET",
+      "parca_numarasi": "B32529",
+      "komponent_tipi": "Kondansatör — film (PET/PP)",
+      "tanim": "Polyester/polipropilen film kondansatör: kutupsuz, düşük kayıplı, yüksek gerilim ve AC dayanımlı."
+    },
+    "ne_ise_yarar": "Metalize plastik film sarılarak üretilir; kendi kendini onarma (self-healing) özelliği vardır. Kutupsuz olduğu için AC hatlarında, snubber devrelerinde ve hassas analog filtrelerde kullanılır. Sıcaklık/gerilim ile kapasite kayması MLCC'ye göre çok düşüktür.",
+    "teknik_ozellikler": {
+      "kapasite": "1 nF - 10 µF",
+      "gerilim": "50 V - 1000 V+",
+      "polarite": "YOK (kutupsuz)"
+    },
+    "source": "manuel"
+  }
+]

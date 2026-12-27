@@ -23,7 +23,7 @@ a = Analysis(
     binaries=collect_dynamic_libs("pypdfium2_raw"),
     datas=collect_data_files("pcb_analyzer") + collect_data_files("pypdfium2_raw") + collect_data_files("pypdfium2"),
     hiddenimports=collect_submodules("pcb_analyzer") + collect_submodules("keyring.backends") + ["truststore"]
-    + collect_submodules("pypdfium2") + collect_submodules("pypdfium2_raw"),
+    + collect_submodules("pypdfium2") + collect_submodules("pypdfium2_raw") + collect_submodules("openpyxl"),
     excludes=QT_EXCLUDES + ["tkinter", "pytest", "matplotlib", "numpy", "scipy", "pandas", "IPython"],
     noarchive=False,
 )

@@ -1,0 +1,70 @@
+{
+  "part_number": "BL4054B-42TPRN",
+  "aliases": [
+    "BL4054B",
+    "BL4054",
+    "LTC4054"
+  ],
+  "temel_bilgiler": {
+    "uretici": "Belling (BL)",
+    "parca_numarasi": "BL4054B-42TPRN",
+    "komponent_tipi": "Tek hücre Li-Ion/Li-Po şarj entegresi (lineer)",
+    "tanim": "Tek hücre Li-Ion/Li-Po pil için 4.2 V sabit gerilim / sabit akım lineer şarj entegresi, SOT-23-5 (LTC4054 muadili)."
+  },
+  "ne_ise_yarar": "USB 5 V girişinden (VCC) pili önce sabit akımla (CC), 4.2 V'a yaklaşınca sabit gerilimle (CV) şarj eder. Şarj akımı PROG pinine bağlanan dirençle ayarlanır: I_sarj ≈ 1000 V / R_PROG (ör. 1.5k → ~667 mA, 2k → ~500 mA). CHRG/STAT çıkışı open-drain'dir: şarj sürerken LOW (LED yanar), bitince yüksek empedans (LED söner). Akım C/10'a düşünce şarj sonlanır; termal koruma akımı otomatik kısar.",
+  "teknik_ozellikler": {
+    "sarj_gerilimi": "4.2 V ±%1",
+    "akim": "PROG ile ayarlanır (maks ~800 mA)",
+    "giris": "4.25-6.5 V",
+    "kilif": "SOT-23-5",
+    "Önerilen besleme gerilimi": "VCC (şarj girişi): 5 V",
+    "Çıkış gerilimi": "4.2 V",
+    "Çıkış akımı": "800 mA (azami)"
+  },
+  "pinler": [
+    {
+      "pin": "1",
+      "ad": "CHRG/STAT",
+      "gorev": "Open-drain durum çıkışı — şarjda LOW"
+    },
+    {
+      "pin": "2",
+      "ad": "GND",
+      "tip": "power_in"
+    },
+    {
+      "pin": "3",
+      "ad": "BAT",
+      "gorev": "Pil ucu, 4.2 V CV"
+    },
+    {
+      "pin": "4",
+      "ad": "VCC",
+      "tip": "power_in",
+      "gorev": "Giriş, 4.25-6.5 V, tipik USB 5 V"
+    },
+    {
+      "pin": "5",
+      "ad": "PROG",
+      "gorev": "Şarj akımı ayar direnci → GND"
+    }
+  ],
+  "electrical": {
+    "supply": [
+      {
+        "name": "VCC (şarj girişi)",
+        "v_min": 4.5,
+        "v_typ": 5.0,
+        "v_max": 6.5,
+        "i_typ_ma": 500,
+        "i_max_ma": 800,
+        "note": "şarj akımı PROG direnciyle ayarlanır; giriş akımı buna eşittir"
+      }
+    ],
+    "i_out_max_ma": 800,
+    "v_out": 4.2
+  },
+  "notes": "Kart açıkken beklenen: VCC=5 V, BAT=pil gerilimi (3.0-4.2 V), şarj yokken CHRG pini pull-up'landığı gerilimde (LED zinciri üzerinden ~besleme), şarjdayken ≈0 V (LED yanar). PROG pini şarjda ≈1 V.",
+  "datasheet": "BL4054B / LTC4054 datasheet",
+  "source": "manuel"
+}

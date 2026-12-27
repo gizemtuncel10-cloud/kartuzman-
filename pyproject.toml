@@ -16,6 +16,7 @@ dependencies = [
     "keyring>=24",
     "truststore>=0.9",
     "pypdfium2>=4.30",
+    "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]
@@ -29,7 +30,7 @@ pcb-analyzer-cli = "pcb_analyzer.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-pcb_analyzer = ["schema/*.json", "ui/assets/*.svg"]
+pcb_analyzer = ["schema/*.json", "ui/assets/*.svg", "netlist_gen/sample_data/ic_bilgi/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

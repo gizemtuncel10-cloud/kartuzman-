@@ -1,0 +1,601 @@
+[
+  {
+    "part_number": "CY2308",
+    "aliases": [
+      "CY2308ZXI-1H",
+      "CY2308SXI-1",
+      "CY2308ZXI-1"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Cypress (Infineon)",
+      "parca_numarasi": "CY2308",
+      "komponent_tipi": "Sıfır gecikmeli saat tamponu (zero-delay buffer, 8 çıkış)",
+      "tanim": "PLL tabanlı 8 çıkışlı saat çoğaltıcı: giriş saatini faz hizalı (sıfır gecikmeli) sekiz kopyaya dağıtır."
+    },
+    "ne_ise_yarar": "Dahili PLL, geri besleme çıkışını (FBK) giriş saatiyle faza kilitler; böylece tüm çıkışlar girişle hizalı olur (tampon gecikmesi PLL tarafından yutulur). Seçim pinleriyle 1x/2x oranları ve çıkış bankaları ayarlanır. Aynı saatin birden çok yonga tarafından faz uyumlu kullanılması gereken yerlerde (SDRAM, FPGA) kullanılır.",
+    "teknik_ozellikler": {
+      "cikis": "8 (2 banka)",
+      "aralik": "10-133+ MHz",
+      "tip": "zero-delay PLL buffer",
+      "besleme": "3.3 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 40 mA, azami 85 mA",
+      "Pin başına azami çıkış akımı": "24 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 3.135,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 40,
+          "i_max_ma": 85,
+          "note": "çıkış sayısı ve frekansla artar"
+        }
+      ],
+      "logic": {
+        "note": "LVTTL/LVCMOS çıkış"
+      },
+      "io_current_max_ma": 24
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "SI53303",
+    "aliases": [
+      "SI53303-B-GM"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Silicon Labs (Skyworks)",
+      "parca_numarasi": "SI53303",
+      "komponent_tipi": "Düşük jitterlı saat dağıtım tamponu (10 çıkış)",
+      "tanim": "725 MHz'e kadar düşük eklemeli-jitterlı saat fan-out tamponu; LVPECL/LVDS/LVCMOS format seçenekli 10 çıkış."
+    },
+    "ne_ise_yarar": "Diferansiyel (veya tek uçlu) giriş saatini format çevirisiyle çok sayıda çıkışa dağıtır; PLL içermediği için giriş jitter'ına neredeyse hiç jitter eklemez. Çıkış standardı ve etkinleştirme pin/strap ile seçilir. Yüksek hızlı ADC/DAC ve SerDes saat ağaçlarında kullanılır.",
+    "teknik_ozellikler": {
+      "cikis": "10",
+      "frekans": "725 MHz'e kadar",
+      "format": "LVPECL / LVDS / LVCMOS",
+      "jitter": "çok düşük (fan-out buffer)",
+      "Besleme gerilimi aralığı": "VDD: 2.375-3.63 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 120 mA, azami 190 mA",
+      "Pin başına azami çıkış akımı": "30 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.375,
+          "v_typ": 3.3,
+          "v_max": 3.63,
+          "i_typ_ma": 120,
+          "i_max_ma": 190,
+          "note": "10 çıkışlı tampon — akım bütçesinde önemli yük"
+        }
+      ],
+      "io_current_max_ma": 30
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "SI5351A",
+    "aliases": [
+      "SI5351A-B-GT",
+      "SI5351A-B-GTR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Silicon Labs (Skyworks)",
+      "parca_numarasi": "SI5351A",
+      "komponent_tipi": "I2C programlanabilir saat üreteci",
+      "tanim": "Tek kristalden (25/27 MHz) I2C ile programlanan 3-8 bağımsız çıkışlı saat üreteci (2.5 kHz - 200 MHz)."
+    },
+    "ne_ise_yarar": "Kristal osilatör iki dahili PLL'i besler; her çıkış, PLL'den kesirli MultiSynth bölücüyle istenen frekansa bölünür — birbirinden ilişkisiz frekanslar aynı anda üretilebilir. Tüm yapılandırma I2C kayıtlarıyla çalışma anında değiştirilir.",
+    "teknik_ozellikler": {
+      "cikis": "3 (A sürümü) - 8",
+      "aralik": "2.5 kHz - 200 MHz",
+      "arayuz": "I2C",
+      "besleme": "2.5-3.3 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V · VDDO (çıkış tarafı): 3.3 V",
+      "Besleme akımı": "VDD: tipik 40 mA, azami 100 mA · VDDO (çıkış tarafı): 10 mA",
+      "Pin başına azami çıkış akımı": "8 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.5,
+          "v_typ": 3.3,
+          "v_max": 3.63,
+          "i_typ_ma": 40,
+          "i_max_ma": 100,
+          "note": "etkin çıkış sayısına göre 20-100 mA"
+        },
+        {
+          "name": "VDDO (çıkış tarafı)",
+          "v_min": 1.8,
+          "v_typ": 3.3,
+          "v_max": 3.63,
+          "i_typ_ma": 10
+        }
+      ],
+      "io_current_max_ma": 8,
+      "note": "I2C adresi 0x60; her çıkış sürücüsünün gücü yazmaçla ayarlanır"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "CDCE925",
+    "aliases": [
+      "CDCE925PWR",
+      "CDCE925PW"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "CDCE925",
+      "komponent_tipi": "Programlanabilir PLL saat üreteci (2 PLL, 5 çıkış)",
+      "tanim": "Kristal girişli, iki kesirli PLL'li ve beş LVCMOS çıkışlı programlanabilir saat üreteci; ayarlar I2C ile EEPROM'a kalıcı yazılır."
+    },
+    "ne_ise_yarar": "Giriş kristali/saat referansından iki bağımsız PLL farklı frekanslar sentezler; her çıkışa bölücü atanır. Konfigürasyon I2C'den yapılır ve dahili EEPROM'a yazılınca açılışta kendiliğinden yüklenir (host gerekmez). SSC (spread spectrum) desteğiyle EMI azaltılabilir.",
+    "teknik_ozellikler": {
+      "cikis": "5 LVCMOS",
+      "pll": "2 (kesirli)",
+      "aralik": "230 MHz'e kadar",
+      "arayuz": "I2C + EEPROM",
+      "Besleme gerilimi aralığı": "VDD: 2.3-3.6 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 45 mA, azami 90 mA",
+      "Pin başına azami çıkış akımı": "24 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.3,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 45,
+          "i_max_ma": 90
+        }
+      ],
+      "io_current_max_ma": 24
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "DSC6101",
+    "aliases": [
+      "DSC6101CI1B-010.0000"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip",
+      "parca_numarasi": "DSC6101",
+      "komponent_tipi": "MEMS osilatör (LVCMOS)",
+      "tanim": "MEMS tabanlı, fabrikada frekansı programlanan LVCMOS saat osilatörü; kristallere göre şok/titreşime çok daha dayanıklı."
+    },
+    "ne_ise_yarar": "Silisyum MEMS rezonatörün çıkışı dahili kesirli PLL ile sipariş edilen frekansa sentezlenir (parça numarasının son alanı frekanstır, ör. -010.0000 = 10 MHz). Kuvars kristalin aksine mikrofonik/şok hassasiyeti düşüktür; ST (standby/OE) pini çıkışı durdurur.",
+    "teknik_ozellikler": {
+      "cikis": "LVCMOS",
+      "aralik": "1-100+ MHz (sipariş kodlu)",
+      "stabilite": "±10-50 ppm sürüme göre",
+      "besleme": "1.8-3.3 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 4 mA, azami 6 mA",
+      "Pin başına azami çıkış akımı": "24 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 1.8,
+          "v_typ": 3.3,
+          "v_max": 3.63,
+          "i_typ_ma": 4.0,
+          "i_max_ma": 6.0,
+          "note": "MEMS osilatör — kristal+yük devresi gerekmez"
+        }
+      ],
+      "io_current_max_ma": 24,
+      "note": "besleme ucuna 100 nF şart; çıkış LVCMOS"
+    },
+    "notes": "Kart üzerinde 10 MHz XO olarak geçen MEMS osilatör bu aileden olabilir; kesin sürüm için parça kodunun son alanına bakın.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "LTC6993",
+    "aliases": [
+      "LTC6993HS6-1#TRMPBF",
+      "LTC6993CS6-1",
+      "LTC6993CS6-2"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Linear Technology (Analog Devices)",
+      "parca_numarasi": "LTC6993",
+      "komponent_tipi": "TimerBlox tek atımlı darbe üreteci (monostable)",
+      "tanim": "Tetiklenince süresi dirençle ayarlanan tek darbe üreten TimerBlox entegresi (1 us - 33.6 s); -1/-2… sürümleri tetik/çıkış polaritesini belirler."
+    },
+    "ne_ise_yarar": "SET pinindeki direnç dahili osilatörün periyodunu, DIV pini bölme oranını belirler; TRIG kenarı gelince OUT, R_SET×N ile tanımlı süre boyunca aktif kalır. Yeniden tetiklenebilir/tetiklenemez davranış sürüme bağlıdır. Watchdog benzeri zamanlama ve darbe genişletmede kullanılır.",
+    "teknik_ozellikler": {
+      "darbe": "1 us - 33.6 s (RSET+DIV)",
+      "kilif": "SOT23-6 (S6)",
+      "besleme": "2.25-5.5 V",
+      "Önerilen besleme gerilimi": "V+: 3.3 V",
+      "Besleme akımı": "V+: tipik 0.1 mA, azami 0.5 mA",
+      "Pin başına azami çıkış akımı": "20 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "V+",
+          "v_min": 2.25,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.1,
+          "i_max_ma": 0.5
+        }
+      ],
+      "io_current_max_ma": 20,
+      "note": "darbe süresi tek dirençle (RSET) belirlenir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "AD7888",
+    "aliases": [
+      "AD7888ARZ",
+      "AD7888AR",
+      "AD7888ARUZ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "AD7888",
+      "komponent_tipi": "SPI ADC (12-bit, 8 kanal, 125 kSPS)",
+      "tanim": "Mikro güçlü 8 kanallı 12-bit SAR ADC; SPI arayüzlü, 2.7-5.25 V beslemeli, 16-pin TSSOP/SOIC."
+    },
+    "ne_ise_yarar": "Kontrol sözcüğünde seçilen kanal, dahili çoklayıcı üzerinden SAR çekirdeğine bağlanır; dönüşüm SCLK ile eşzamanlı yürür ve 12-bit sonuç aynı SPI çerçevesinde okunur. Dahili 2.5 V referans kullanılabilir ya da REFIN'e harici referans verilir; otomatik güç kapatma ile uyku akımı çok düşer.",
+    "teknik_ozellikler": {
+      "cozunurluk": "12 bit",
+      "kanal": "8 (tek uçlu)",
+      "hiz": "125 kSPS",
+      "arayuz": "SPI",
+      "besleme": "2.7-5.25 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 0.6 mA, azami 1.2 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.25,
+          "i_typ_ma": 0.6,
+          "i_max_ma": 1.2,
+          "note": "tam hızda ~600 µA; kapanma modunda 1 µA"
+        }
+      ],
+      "note": "referans dahili 2.5 V ya da harici REF pininden"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "AD7923",
+    "aliases": [
+      "AD7923BRUZ",
+      "AD7923BRU",
+      "AD7923WBRUZ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "AD7923",
+      "komponent_tipi": "SPI ADC (12-bit, 4 kanal, 200 kSPS)",
+      "tanim": "4 kanallı 12-bit SAR ADC, 200 kSPS; kanal adresi sonuçla birlikte döner, sıralı tarama modu vardır."
+    },
+    "ne_ise_yarar": "Yazılan kontrol sözcüğü kanal ve aralığı (0-VREF / 0-2×VREF) seçer; SAR dönüşümü CS düşüşüyle başlar, 16-bit çerçevede kanal kimliği + 12-bit veri okunur. Sequencer modu kanalları otomatik sırayla tarar. VDRIVE pini SPI lojiğini 1.8-3.3 V sistemlere uyarlar.",
+    "teknik_ozellikler": {
+      "cozunurluk": "12 bit",
+      "kanal": "4",
+      "hiz": "200 kSPS",
+      "arayuz": "SPI",
+      "kilif": "TSSOP-16",
+      "Besleme gerilimi aralığı": "VDD: 2.7-5.25 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 2.5 mA, azami 4 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.25,
+          "i_typ_ma": 2.5,
+          "i_max_ma": 4.0
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "AD9201",
+    "aliases": [
+      "AD9201ARSZ",
+      "AD9201ARS"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "AD9201",
+      "komponent_tipi": "Çift kanallı hızlı ADC (10-bit, 20 MSPS)",
+      "tanim": "Aynı anda örnekleyen çift (I/Q) 10-bit, 20 MSPS boru hatlı ADC — kuadratür alıcı/görüntüleme ön uçları için."
+    },
+    "ne_ise_yarar": "İki ADC çekirdeği ortak saatle eşzamanlı örnekler (I/Q faz dengesi korunur); sonuçlar 10-bit paralel çıkıştan kanal seçme (SELECT) ile multiplekslenerek okunur. Dahili referans ve giriş tamponlarıyla tek 3-5 V beslemeden çalışır.",
+    "teknik_ozellikler": {
+      "cozunurluk": "10 bit ×2",
+      "hiz": "20 MSPS (eşzamanlı)",
+      "cikis": "10-bit paralel (mux)",
+      "besleme": "2.7-5.5 V",
+      "Önerilen besleme gerilimi": "AVDD (analog): 3 V · DVDD (dijital): 3 V",
+      "Besleme akımı": "AVDD (analog): tipik 40 mA, azami 55 mA · DVDD (dijital): tipik 15 mA, azami 25 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "AVDD (analog)",
+          "v_min": 2.7,
+          "v_typ": 3.0,
+          "v_max": 5.5,
+          "i_typ_ma": 40,
+          "i_max_ma": 55
+        },
+        {
+          "name": "DVDD (dijital)",
+          "v_min": 2.7,
+          "v_typ": 3.0,
+          "v_max": 5.5,
+          "i_typ_ma": 15,
+          "i_max_ma": 25
+        }
+      ],
+      "note": "analog ve dijital besleme AYRI filtrelenmeli; ortak nokta tek yerde"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "ADS1115",
+    "aliases": [
+      "ADS1115IDGSR",
+      "ADS1115IDGST"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "ADS1115",
+      "komponent_tipi": "I2C delta-sigma ADC (16-bit, 4 kanal)",
+      "tanim": "16-bit, 860 SPS delta-sigma ADC: 4 tek uçlu / 2 diferansiyel kanal, dahili PGA ve referans, I2C arayüz."
+    },
+    "ne_ise_yarar": "Giriş çoklayıcıdan seçilen işaret, programlanabilir kazanç yükselteci (±256 mV … ±6.144 V) üzerinden delta-sigma modülatöre gider; sonuç Conversion kaydından I2C ile okunur. Tek-atım modunda dönüşüm başına uyanır; karşılaştırıcı eşiğiyle ALERT pini kesme üretir.",
+    "teknik_ozellikler": {
+      "cozunurluk": "16 bit",
+      "hiz": "8-860 SPS",
+      "kanal": "4 SE / 2 diff",
+      "arayuz": "I2C",
+      "pga": "±0.256-±6.144 V",
+      "Besleme gerilimi aralığı": "VDD: 2-5.5 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 0.15 mA, azami 0.2 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.0,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.15,
+          "i_max_ma": 0.2
+        }
+      ],
+      "note": "sürekli dönüşümde ~150 µA"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "AD7606",
+    "aliases": [
+      "AD7606BSTZ",
+      "AD7606-4",
+      "AD7606-6"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "AD7606",
+      "komponent_tipi": "Eşzamanlı örnekleyen ADC (16-bit, 8 kanal)",
+      "tanim": "8 kanalı aynı anda örnekleyen 16-bit SAR DAS: ±10/±5 V girişler, dahili yükselteç-filtre-referans; paralel veya seri okuma."
+    },
+    "ne_ise_yarar": "CONVST kenarıyla 8 tut-örnekle devresi aynı anda kilitlenir, kanallar sırayla SAR ile çevrilir; sonuçlar paralel bus ya da SPI'dan okunur. Girişler yüksek empedanslı ve ±16.5 V toleranslıdır — sinyal koşullamasız doğrudan endüstriyel seviyeler bağlanır. Enerji analizörü, koruma rölesi ve çok kanallı ölçümde standarttır.",
+    "teknik_ozellikler": {
+      "cozunurluk": "16 bit",
+      "kanal": "8 (eşzamanlı)",
+      "hiz": "200 kSPS/kanal",
+      "giris": "±5/±10 V",
+      "besleme": "5 V (VDRIVE 1.8-5 V)",
+      "Önerilen besleme gerilimi": "AVCC (analog): 5 V · VDRIVE (arayüz): 3.3 V",
+      "Besleme akımı": "AVCC (analog): tipik 30 mA, azami 45 mA · VDRIVE (arayüz): tipik 2 mA, azami 5 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "AVCC (analog)",
+          "v_min": 4.75,
+          "v_typ": 5.0,
+          "v_max": 5.25,
+          "i_typ_ma": 30,
+          "i_max_ma": 45
+        },
+        {
+          "name": "VDRIVE (arayüz)",
+          "v_min": 2.3,
+          "v_typ": 3.3,
+          "v_max": 5.25,
+          "i_typ_ma": 2,
+          "i_max_ma": 5,
+          "note": "MCU I/O gerilimine bağlanır — seviye uyumunu bu belirler"
+        }
+      ],
+      "note": "±10 V / ±5 V giriş aralığı; tek 5 V beslemeyle çalışır"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MCP4921",
+    "aliases": [
+      "MCP4921-E/SN",
+      "MCP4921T-E/SN",
+      "MCP4922"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip",
+      "parca_numarasi": "MCP4921",
+      "komponent_tipi": "SPI DAC (12-bit, 1 kanal)",
+      "tanim": "12-bit SPI DAC; harici referanslı, tamponlu çıkış, LDAC ile eşzamanlı güncelleme (MCP4922 = 2 kanal)."
+    },
+    "ne_ise_yarar": "16-bit SPI sözcüğü (komut + 12-bit veri) yazılır; LDAC düşürülünce çıkış kaydı güncellenir ve VOUT = VREF×D/4096×kazanç olur. Çıkış rail-to-rail op-amp ile tamponludur; SHDN ile çıkış yüksek empedansa alınır.",
+    "teknik_ozellikler": {
+      "cozunurluk": "12 bit",
+      "arayuz": "SPI (20 MHz)",
+      "yerlesme": "~4.5 us",
+      "besleme": "2.7-5.5 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 0.175 mA, azami 0.4 mA",
+      "Pin başına azami çıkış akımı": "15 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.175,
+          "i_max_ma": 0.4
+        }
+      ],
+      "io_current_max_ma": 15,
+      "note": "çıkış tamponu rail-to-rail; VREF girişi harici"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "DAC8563",
+    "aliases": [
+      "DAC8563SDGSR",
+      "DAC8563TDGSR",
+      "DAC8562"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "DAC8563",
+      "komponent_tipi": "SPI DAC (16-bit, 2 kanal, dahili referans)",
+      "tanim": "Çift kanallı 16-bit DAC: dahili 2.5 V hassas referans, tamponlu rail-to-rail çıkışlar, SPI arayüz."
+    },
+    "ne_ise_yarar": "24-bit SPI çerçevesiyle kanal kaydına veri yazılır; LDAC ile iki kanal aynı anda güncellenebilir. Dahili referans (±5 ppm/°C sınıfı) harici bileşen gerektirmez; açılışta çıkışlar sıfır/orta skalaya tanımlı kalkar. Hassas analog kontrol (offset/kazanç ayarı, sinyal üretimi) için kullanılır.",
+    "teknik_ozellikler": {
+      "cozunurluk": "16 bit ×2",
+      "referans": "dahili 2.5 V",
+      "arayuz": "SPI (50 MHz)",
+      "besleme": "2.7-5.5 V",
+      "Önerilen besleme gerilimi": "AVDD: 5 V",
+      "Besleme akımı": "AVDD: tipik 1 mA, azami 1.7 mA",
+      "Pin başına azami çıkış akımı": "20 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "AVDD",
+          "v_min": 2.7,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 1.0,
+          "i_max_ma": 1.7,
+          "note": "dahili 2.5 V referans açıkken"
+        }
+      ],
+      "io_current_max_ma": 20
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "AD5668",
+    "aliases": [
+      "AD5668ARUZ-2",
+      "AD5668BRUZ-2",
+      "AD5668ARUZ-1"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "AD5668",
+      "komponent_tipi": "SPI DAC (16-bit, 8 kanal)",
+      "tanim": "8 kanallı 16-bit DAC, dahili 1.25/2.5 V referanslı; çok noktalı bias/trim gerilimlerini tek çiple üretir."
+    },
+    "ne_ise_yarar": "32-bit SPI komutlarıyla kanal kayıtlarına yazılır; LDAC ile kanallar tek anda güncellenir, power-down modları kanal başına seçilir. Dahili referans komutla açılır. FPGA/RF kartlarında çok sayıda ayar gerilimi (VCXO trim, bias) üretmekte yaygındır.",
+    "teknik_ozellikler": {
+      "cozunurluk": "16 bit ×8",
+      "referans": "dahili (1.25/2.5 V)",
+      "arayuz": "SPI",
+      "besleme": "2.7-5.5 V",
+      "Önerilen besleme gerilimi": "AVDD: 3.3 V",
+      "Besleme akımı": "AVDD: tipik 1.3 mA, azami 2.2 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "AVDD",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 1.3,
+          "i_max_ma": 2.2
+        }
+      ],
+      "note": "dahili referans 2.5 V (kapatılabilir); 8 kanal"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "AD9708",
+    "aliases": [
+      "AD9708ARZ",
+      "AD9708ARUZ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "AD9708",
+      "komponent_tipi": "Hızlı DAC (8-bit, 125 MSPS, TxDAC)",
+      "tanim": "8-bit, 125 MSPS akım çıkışlı hızlı DAC (TxDAC ailesi); dalga formu üretimi ve haberleşme vericilerinde kullanılır."
+    },
+    "ne_ise_yarar": "Paralel 8-bit veri her saat kenarında örneklenir ve eşlenik diferansiyel akım çıkışlarına (IOUTA/IOUTB) çevrilir; çıkış akımı FSADJ direnciyle 2-20 mA arası ayarlanır. Akım çıkışları dirençle/trafoyla gerilime dönüştürülür; ardından alçak geçiren rekonstrüksiyon filtresi konur.",
+    "teknik_ozellikler": {
+      "cozunurluk": "8 bit",
+      "hiz": "125 MSPS",
+      "cikis": "diferansiyel akım (2-20 mA)",
+      "besleme": "2.7-5.5 V",
+      "Önerilen besleme gerilimi": "AVDD: 3.3 V",
+      "Besleme akımı": "AVDD: tipik 32 mA, azami 45 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "AVDD",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 32,
+          "i_max_ma": 45,
+          "note": "tam ölçek çıkış akımı FSADJ direnciyle 2-20 mA arası ayarlanır"
+        }
+      ],
+      "note": "akım çıkışlı DAC — çıkışa yük direnci ya da transformatör bağlanır"
+    },
+    "source": "manuel"
+  }
+]

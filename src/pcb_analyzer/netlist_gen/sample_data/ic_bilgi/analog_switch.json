@@ -1,0 +1,91 @@
+[
+  {
+    "part_number": "DG449",
+    "aliases": [
+      "DG449DS-T1-E3",
+      "DG449DY-T1-E3",
+      "DG449DS",
+      "DG449EDS"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Vishay Siliconix",
+      "parca_numarasi": "DG449",
+      "komponent_tipi": "Analog anahtar (tek SPDT)",
+      "tanim": "Tek SPDT (tek kutuplu, çift konumlu) hassas CMOS analog anahtar; bir ortak ucu lojik kontrolle iki kanaldan birine yönlendirir (~155 ns)."
+    },
+    "ne_ise_yarar": "Lojik seviyeli IN kontrol girişi, düşük on-dirençli CMOS geçiş kapılarını sürerek ortak ucu (D) iki kanaldan birine (S1/S2) bağlar. Ray-ray analog sinyal geçirir, düşük yük enjeksiyonu ve ~155 ns anahtarlama süresiyle çalışır; tek veya çift beslemeyle analog sinyal yönlendirme/multiplekslemede kullanılır.",
+    "teknik_ozellikler": {
+      "yapi": "tek SPDT",
+      "anahtarlama": "~155 ns",
+      "kontrol": "lojik (CMOS/TTL uyumlu)",
+      "besleme": "tek/çift",
+      "Önerilen besleme gerilimi": "V+: 5 V",
+      "Besleme akımı": "V+: tipik 0.001 mA, azami 0.01 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 2.4 V · VIL maks 0.8 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "V+",
+          "v_min": 2.7,
+          "v_typ": 5.0,
+          "v_max": 12.0,
+          "i_typ_ma": 0.001,
+          "i_max_ma": 0.01,
+          "note": "tek besleme 2.7-12 V ya da ±5 V simetrik"
+        }
+      ],
+      "logic": {
+        "vih_min": 2.4,
+        "vil_max": 0.8
+      },
+      "note": "RON ~10 Ω; anahtarlanan sinyal besleme raylarını aşamaz"
+    },
+    "notes": "Kartlarda 30004251 'ASW(SING,SPDT,155NS)' olarak geçer; ADG619 ile işlev muadilidir.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "ADG619",
+    "aliases": [
+      "ADG619BRTZ-500RL7",
+      "ADG619BRTZ",
+      "ADG619BRT",
+      "ADG619BRJZ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "ADG619",
+      "komponent_tipi": "Analog anahtar (tek SPDT)",
+      "tanim": "1.8-5.5 V beslemeli, düşük on-dirençli tek SPDT CMOS analog anahtar; DG449 ile işlev/pin muadili (~155 ns)."
+    },
+    "ne_ise_yarar": "IN lojik girişi, ortak D ucunu S1/S2 kanallarından birine bağlar; geniş besleme aralığında ray-ray analog sinyali düşük on-direnç ve düşük yük enjeksiyonuyla geçirir. Hassas sinyal yönlendirme ve kanal seçme uygulamalarında kullanılır; TSOT/SC70 kılıflıdır.",
+    "teknik_ozellikler": {
+      "yapi": "tek SPDT",
+      "besleme": "1.8-5.5 V",
+      "kontrol": "lojik (tek dijital giriş)",
+      "kilif": "TSOT-6 / SC70 (BRTZ)",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 0.001 mA, azami 0.01 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 1.4 V · VIL maks 0.5 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 1.8,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.001,
+          "i_max_ma": 0.01
+        }
+      ],
+      "logic": {
+        "vih_min": 1.4,
+        "vil_max": 0.5
+      },
+      "note": "RON ~2.5 Ω @ 3 V; giriş sinyali GND ile VDD arasında kalmalı"
+    },
+    "notes": "Kartlarda 30001092 'ASW(SING,SPDT,155NS)' olarak geçer; DG449 ile alternatiftir.",
+    "source": "manuel"
+  }
+]

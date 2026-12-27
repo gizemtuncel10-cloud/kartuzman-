@@ -1,0 +1,2345 @@
+[
+  {
+    "part_number": "LM358",
+    "aliases": [
+      "LM358N",
+      "LM358DR",
+      "LM358P",
+      "LM358ADR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "LM358",
+      "komponent_tipi": "Çift işlemsel yükselteç (genel amaçlı)",
+      "tanim": "Tek beslemeyle (3-32 V) çalışabilen, girişleri toprağa kadar inen iki kanallı genel amaçlı işlemsel yükselteç."
+    },
+    "ne_ise_yarar": "Her kanal PNP giriş katlı bir op-amp'tır; giriş ortak mod aralığı negatif besleme rayını (GND) kapsar, bu yüzden tek beslemeli sensör devrelerinde ek negatif kaynak gerekmez. Kazanç, dışarıdan bağlanan geri besleme dirençleriyle belirlenir. Düşük hızlıdır (≈1 MHz GBW); sensör yükseltme, aktif filtre ve gerilim izleyici gibi genel analog işlerde kullanılır.",
+    "teknik_ozellikler": {
+      "besleme": "3-32 V (tek) / ±1.5-16 V",
+      "kanal": "2",
+      "band_genisligi": "≈1 MHz GBW",
+      "giris_ofseti": "2 mV tipik",
+      "kilif": "DIP-8 / SOIC-8",
+      "Önerilen besleme gerilimi": "VCC (V+): 5 V",
+      "Besleme akımı": "VCC (V+): tipik 0.7 mA, azami 1.2 mA",
+      "Pin başına azami çıkış akımı": "40 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "OUT1",
+        "tip": "output",
+        "elektriksel": "azami 40 mA"
+      },
+      {
+        "pin": "2",
+        "ad": "IN1-",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "3",
+        "ad": "IN1+",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "4",
+        "ad": "GND",
+        "tip": "power_in",
+        "gorev": "V-"
+      },
+      {
+        "pin": "5",
+        "ad": "IN2+",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "6",
+        "ad": "IN2-",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "7",
+        "ad": "OUT2",
+        "tip": "output",
+        "elektriksel": "azami 40 mA"
+      },
+      {
+        "pin": "8",
+        "ad": "VCC",
+        "tip": "power_in",
+        "gorev": "V+",
+        "elektriksel": "azami 32 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (V+)",
+          "pins": [
+            "8"
+          ],
+          "v_min": 3.0,
+          "v_typ": 5.0,
+          "v_max": 32.0,
+          "i_typ_ma": 0.7,
+          "i_max_ma": 1.2,
+          "note": "tek besleme 3-32 V ya da ±1.5…±16 V simetrik"
+        }
+      ],
+      "ground_pins": [
+        "4"
+      ],
+      "io_current_max_ma": 40,
+      "pins": {
+        "1": {
+          "type": "output",
+          "i_max_ma": 40
+        },
+        "2": {
+          "type": "analog"
+        },
+        "3": {
+          "type": "analog"
+        },
+        "4": {
+          "type": "gnd"
+        },
+        "5": {
+          "type": "analog"
+        },
+        "6": {
+          "type": "analog"
+        },
+        "7": {
+          "type": "output",
+          "i_max_ma": 40
+        },
+        "8": {
+          "type": "power_in",
+          "v_max": 32.0
+        }
+      },
+      "note": "girişler negatif rayı kapsar (rail-to-rail DEĞİL, çıkış V+'a ~1.5 V yaklaşır)"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LM324",
+    "aliases": [
+      "LM324N",
+      "LM324DR",
+      "LM324PWR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "LM324",
+      "komponent_tipi": "Dörtlü işlemsel yükselteç (genel amaçlı)",
+      "tanim": "LM358 ile aynı çekirdeğe sahip, tek beslemeli (3-32 V) dört kanallı genel amaçlı işlemsel yükselteç."
+    },
+    "ne_ise_yarar": "Dört bağımsız op-amp ortak besleme pinlerini paylaşır; PNP giriş katı sayesinde giriş ortak modu GND'ye kadar iner ve tek beslemeyle çalışır. Kanal başına tüketim düşüktür (toplam ≈0.7 mA), bu da çok kanallı sensör koşullandırma ve karşılaştırma devrelerinde tek yongayla dört işlem yapılmasını sağlar. Hız sınırlıdır (≈1 MHz GBW), çıkış rail-to-rail değildir.",
+    "teknik_ozellikler": {
+      "besleme": "3-32 V (tek) / ±1.5-16 V",
+      "kanal": "4",
+      "band_genisligi": "≈1 MHz GBW",
+      "kilif": "DIP-14 / SOIC-14 / TSSOP-14",
+      "Önerilen besleme gerilimi": "VCC (V+): 5 V",
+      "Besleme akımı": "VCC (V+): tipik 0.7 mA, azami 1.2 mA",
+      "Pin başına azami çıkış akımı": "40 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "OUT1",
+        "tip": "output",
+        "elektriksel": "azami 40 mA"
+      },
+      {
+        "pin": "2",
+        "ad": "IN1-"
+      },
+      {
+        "pin": "3",
+        "ad": "IN1+"
+      },
+      {
+        "pin": "4",
+        "ad": "VCC",
+        "tip": "power_in",
+        "gorev": "V+",
+        "elektriksel": "azami 32 V"
+      },
+      {
+        "pin": "5",
+        "ad": "IN2+"
+      },
+      {
+        "pin": "6",
+        "ad": "IN2-"
+      },
+      {
+        "pin": "7",
+        "ad": "OUT2",
+        "tip": "output",
+        "elektriksel": "azami 40 mA"
+      },
+      {
+        "pin": "8",
+        "ad": "OUT3",
+        "tip": "output",
+        "elektriksel": "azami 40 mA"
+      },
+      {
+        "pin": "9",
+        "ad": "IN3-"
+      },
+      {
+        "pin": "10",
+        "ad": "IN3+"
+      },
+      {
+        "pin": "11",
+        "ad": "GND",
+        "tip": "power_in",
+        "gorev": "V-"
+      },
+      {
+        "pin": "12",
+        "ad": "IN4+"
+      },
+      {
+        "pin": "13",
+        "ad": "IN4-"
+      },
+      {
+        "pin": "14",
+        "ad": "OUT4",
+        "tip": "output",
+        "elektriksel": "azami 40 mA"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (V+)",
+          "pins": [
+            "4"
+          ],
+          "v_min": 3.0,
+          "v_typ": 5.0,
+          "v_max": 32.0,
+          "i_typ_ma": 0.7,
+          "i_max_ma": 1.2
+        }
+      ],
+      "ground_pins": [
+        "11"
+      ],
+      "io_current_max_ma": 40,
+      "pins": {
+        "1": {
+          "type": "output",
+          "i_max_ma": 40
+        },
+        "4": {
+          "type": "power_in",
+          "v_max": 32.0
+        },
+        "7": {
+          "type": "output",
+          "i_max_ma": 40
+        },
+        "8": {
+          "type": "output",
+          "i_max_ma": 40
+        },
+        "11": {
+          "type": "gnd"
+        },
+        "14": {
+          "type": "output",
+          "i_max_ma": 40
+        }
+      }
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TL072",
+    "aliases": [
+      "TL072CP",
+      "TL072CDR",
+      "TL072IDR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TL072",
+      "komponent_tipi": "Çift işlemsel yükselteç (JFET girişli, düşük gürültü)",
+      "tanim": "JFET giriş katlı, düşük gürültülü ve yüksek giriş empedanslı iki kanallı işlemsel yükselteç; ses ve yüksek empedanslı sensör devrelerinin klasiğidir."
+    },
+    "ne_ise_yarar": "Giriş katında JFET transistörler kullanıldığı için giriş kutuplama akımı pikoamper mertebesindedir; yüksek empedanslı kaynaklar (piezo, pH probu, ses potansiyometreleri) yüklenmeden yükseltilir. Bipolar çıkış katı 13 V/µs yükselme hızı ve 3 MHz GBW sağlar. Çift beslemeyle (tipik ±15 V) çalışır; giriş/çıkış raylara kadar inmez.",
+    "teknik_ozellikler": {
+      "besleme": "±3.5-18 V (7-36 V toplam)",
+      "kanal": "2",
+      "band_genisligi": "3 MHz GBW",
+      "yukselme_hizi": "13 V/µs",
+      "giris_akimi": "pA mertebesi (JFET)",
+      "Önerilen besleme gerilimi": "V+: 15 V",
+      "Besleme akımı": "V+: tipik 2.5 mA, azami 5.6 mA",
+      "Pin başına azami çıkış akımı": "20 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "OUT1",
+        "tip": "output",
+        "elektriksel": "azami 20 mA"
+      },
+      {
+        "pin": "2",
+        "ad": "IN1-",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "3",
+        "ad": "IN1+",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "4",
+        "ad": "V-",
+        "tip": "power_in",
+        "elektriksel": "V− (negatif ray)"
+      },
+      {
+        "pin": "5",
+        "ad": "IN2+",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "6",
+        "ad": "IN2-",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "7",
+        "ad": "OUT2",
+        "tip": "output",
+        "elektriksel": "azami 20 mA"
+      },
+      {
+        "pin": "8",
+        "ad": "V+",
+        "tip": "power_in",
+        "elektriksel": "azami 36 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "V+",
+          "pins": [
+            "8"
+          ],
+          "v_min": 7.0,
+          "v_typ": 15.0,
+          "v_max": 36.0,
+          "i_typ_ma": 2.5,
+          "i_max_ma": 5.6,
+          "note": "tipik ±15 V simetrik; toplam besleme 7-36 V"
+        }
+      ],
+      "ground_pins": [
+        "4"
+      ],
+      "io_current_max_ma": 20,
+      "pins": {
+        "1": {
+          "type": "output",
+          "i_max_ma": 20
+        },
+        "2": {
+          "type": "analog"
+        },
+        "3": {
+          "type": "analog"
+        },
+        "4": {
+          "type": "power_in",
+          "note": "V− (negatif ray)"
+        },
+        "5": {
+          "type": "analog"
+        },
+        "6": {
+          "type": "analog"
+        },
+        "7": {
+          "type": "output",
+          "i_max_ma": 20
+        },
+        "8": {
+          "type": "power_in",
+          "v_max": 36.0
+        }
+      },
+      "note": "JFET girişli: giriş kaçak akımı pA mertebesinde; tek beslemede giriş ortak modu V−'yi kapsamaz"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "OP07",
+    "aliases": [
+      "OP07CP",
+      "OP07CDR",
+      "OP07DP"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices / Texas Instruments",
+      "parca_numarasi": "OP07",
+      "komponent_tipi": "Hassas işlemsel yükselteç (ultra düşük ofset)",
+      "tanim": "Mikrovolt mertebesinde giriş ofseti ve çok düşük ofset kayması olan, kırpma (trim) pinli hassas bipolar işlemsel yükselteç."
+    },
+    "ne_ise_yarar": "Bipolar giriş katı üretimde lazerle dengelendiğinden giriş ofset gerilimi tipik olarak on mikrovoltlar seviyesindedir ve sıcaklıkla kayması çok azdır; 1-8 pinleri arasına bağlanan potansiyometreyle kalan ofset sıfırlanabilir. Dahili frekans kompanzasyonu birim kazançta kararlılık sağlar. Termokupl, yük hücresi ve köprü sensörleri gibi DC hassasiyeti kritik ölçümlerde kullanılır.",
+    "teknik_ozellikler": {
+      "besleme": "±3-18 V",
+      "giris_ofseti": "≈60 µV tipik (C sınıfı)",
+      "ofset_kaymasi": "≈0.5 µV/°C tipik",
+      "band_genisligi": "0.6 MHz GBW",
+      "Önerilen besleme gerilimi": "V+: 15 V",
+      "Besleme akımı": "V+: tipik 2.7 mA, azami 4 mA",
+      "Pin başına azami çıkış akımı": "20 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "VOS TRIM",
+        "tip": "unspecified",
+        "elektriksel": "ofset ayarı"
+      },
+      {
+        "pin": "2",
+        "ad": "IN-",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "3",
+        "ad": "IN+",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "4",
+        "ad": "V-",
+        "tip": "power_in",
+        "elektriksel": "V−"
+      },
+      {
+        "pin": "5",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "6",
+        "ad": "OUT",
+        "tip": "output",
+        "elektriksel": "azami 20 mA"
+      },
+      {
+        "pin": "7",
+        "ad": "V+",
+        "tip": "power_in",
+        "elektriksel": "azami 22 V"
+      },
+      {
+        "pin": "8",
+        "ad": "VOS TRIM",
+        "tip": "unspecified",
+        "elektriksel": "ofset ayarı"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "V+",
+          "pins": [
+            "7"
+          ],
+          "v_min": 3.0,
+          "v_typ": 15.0,
+          "v_max": 22.0,
+          "i_typ_ma": 2.7,
+          "i_max_ma": 4.0,
+          "note": "tipik ±15 V; toplam besleme ≤44 V"
+        }
+      ],
+      "ground_pins": [
+        "4"
+      ],
+      "io_current_max_ma": 20,
+      "pins": {
+        "1": {
+          "type": "analog",
+          "note": "ofset ayarı"
+        },
+        "2": {
+          "type": "analog"
+        },
+        "3": {
+          "type": "analog"
+        },
+        "4": {
+          "type": "power_in",
+          "note": "V−"
+        },
+        "6": {
+          "type": "output",
+          "i_max_ma": 20
+        },
+        "7": {
+          "type": "power_in",
+          "v_max": 22.0
+        },
+        "8": {
+          "type": "analog",
+          "note": "ofset ayarı"
+        }
+      }
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "AD620",
+    "aliases": [
+      "AD620AN",
+      "AD620ARZ",
+      "AD620BRZ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "AD620",
+      "komponent_tipi": "Enstrümantasyon yükselteci (tek dirençle kazanç ayarı)",
+      "tanim": "Kazancı tek harici dirençle 1-10000 arasında ayarlanan, yüksek CMRR'li üç op-amp'lı enstrümantasyon yükselteci."
+    },
+    "ne_ise_yarar": "Klasik üç op-amp'lı enstrümantasyon topolojisinin tümleşik halidir: iki giriş tamponu diferansiyel sinyali yükseltir, çıkış katı ortak modu bastırarak REF pinine göre tek uçlu çıkış üretir. Kazanç G = 1 + 49.4 kΩ / RG formülüyle 1-8 pinleri arasındaki dirençle belirlenir. Yüksek CMRR'i sayesinde köprü sensörleri (yük hücresi, basınç) ve EKG gibi küçük diferansiyel sinyallerin gürültülü ortak mod üzerinden ölçümünde kullanılır.",
+    "teknik_ozellikler": {
+      "besleme": "±2.3-18 V",
+      "kazanc": "1-10000 (RG ile)",
+      "cmrr": "≥100 dB (G=10)",
+      "giris_ofseti": "≤125 µV (A sınıfı)",
+      "akim": "1.3 mA maks",
+      "Önerilen besleme gerilimi": "+VS: 15 V",
+      "Pin başına azami çıkış akımı": "18 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "RG",
+        "tip": "unspecified",
+        "elektriksel": "RG — kazanç direnci (G = 1 + 49.4k/RG)"
+      },
+      {
+        "pin": "2",
+        "ad": "IN-",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "3",
+        "ad": "IN+",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "4",
+        "ad": "-VS",
+        "tip": "power_in",
+        "elektriksel": "−VS (negatif ray)"
+      },
+      {
+        "pin": "5",
+        "ad": "REF",
+        "tip": "unspecified",
+        "elektriksel": "REF — çıkış referansı, düşük empedanstan sürülmeli"
+      },
+      {
+        "pin": "6",
+        "ad": "OUT",
+        "tip": "output",
+        "elektriksel": "azami 18 mA"
+      },
+      {
+        "pin": "7",
+        "ad": "+VS",
+        "tip": "power_in",
+        "elektriksel": "azami 18 V"
+      },
+      {
+        "pin": "8",
+        "ad": "RG",
+        "tip": "unspecified",
+        "elektriksel": "RG"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "+VS",
+          "pins": [
+            "7"
+          ],
+          "v_min": 2.3,
+          "v_typ": 15.0,
+          "v_max": 18.0,
+          "i_typ_ma": 0.9,
+          "i_max_ma": 1.3,
+          "note": "±2.3…±18 V; tek beslemede 4.6-36 V"
+        }
+      ],
+      "ground_pins": [],
+      "io_current_max_ma": 18,
+      "pins": {
+        "1": {
+          "type": "analog",
+          "note": "RG — kazanç direnci (G = 1 + 49.4k/RG)"
+        },
+        "2": {
+          "type": "analog"
+        },
+        "3": {
+          "type": "analog"
+        },
+        "4": {
+          "type": "power_in",
+          "note": "−VS (negatif ray)"
+        },
+        "5": {
+          "type": "analog",
+          "note": "REF — çıkış referansı, düşük empedanstan sürülmeli"
+        },
+        "6": {
+          "type": "output",
+          "i_max_ma": 18
+        },
+        "7": {
+          "type": "power_in",
+          "v_max": 18.0
+        },
+        "8": {
+          "type": "analog",
+          "note": "RG"
+        }
+      }
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LM393",
+    "aliases": [
+      "LM393N",
+      "LM393DR",
+      "LM393P"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "LM393",
+      "komponent_tipi": "Çift gerilim komparatörü (açık kolektör çıkışlı)",
+      "tanim": "Tek beslemeyle (2-36 V) çalışan, açık kolektör çıkışlı iki kanallı gerilim komparatörü."
+    },
+    "ne_ise_yarar": "Her kanal, + girişi - girişten yüksekse çıkış transistörünü kesime, düşükse iletime sokan bir fark yükseltecidir; çıkış açık kolektör olduğundan harici pull-up direnci gerekir ve bu sayede farklı lojik seviyelerine veya wired-AND bağlantısına doğrudan uyarlanır. Giriş ortak modu GND'yi kapsar. Eşik karşılaştırma, sıfır geçiş algılama ve sensör çıkışını lojiğe çevirme işlerinde kullanılır; histerezis istenirse pozitif geri besleme dışarıdan eklenir.",
+    "teknik_ozellikler": {
+      "besleme": "2-36 V (tek)",
+      "kanal": "2",
+      "cikis": "açık kolektör",
+      "tepki_suresi": "≈1.3 µs",
+      "giris_ofseti": "≤5 mV",
+      "Önerilen besleme gerilimi": "VCC: 5 V",
+      "Besleme akımı": "VCC: tipik 0.8 mA, azami 2.5 mA",
+      "Pin başına azami çıkış akımı": "16 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "OUT1",
+        "tip": "open_collector",
+        "elektriksel": "azami 16 mA · pull-up gerekir"
+      },
+      {
+        "pin": "2",
+        "ad": "IN1-",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "3",
+        "ad": "IN1+",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "4",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "5",
+        "ad": "IN2+",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "6",
+        "ad": "IN2-",
+        "tip": "unspecified"
+      },
+      {
+        "pin": "7",
+        "ad": "OUT2",
+        "tip": "open_collector",
+        "elektriksel": "azami 16 mA · pull-up gerekir"
+      },
+      {
+        "pin": "8",
+        "ad": "VCC",
+        "tip": "power_in",
+        "elektriksel": "azami 36 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "pins": [
+            "8"
+          ],
+          "v_min": 2.0,
+          "v_typ": 5.0,
+          "v_max": 36.0,
+          "i_typ_ma": 0.8,
+          "i_max_ma": 2.5
+        }
+      ],
+      "ground_pins": [
+        "4"
+      ],
+      "io_current_max_ma": 16,
+      "pins": {
+        "1": {
+          "type": "open_collector",
+          "i_max_ma": 16,
+          "note": "pull-up gerekir"
+        },
+        "2": {
+          "type": "analog"
+        },
+        "3": {
+          "type": "analog"
+        },
+        "4": {
+          "type": "gnd"
+        },
+        "5": {
+          "type": "analog"
+        },
+        "6": {
+          "type": "analog"
+        },
+        "7": {
+          "type": "open_collector",
+          "i_max_ma": 16,
+          "note": "pull-up gerekir"
+        },
+        "8": {
+          "type": "power_in",
+          "v_max": 36.0
+        }
+      },
+      "note": "açık kollektör çıkış: pull-up olmadan çıkış hep LOW görünür"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LM339",
+    "aliases": [
+      "LM339N",
+      "LM339DR",
+      "LM339PWR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "LM339",
+      "komponent_tipi": "Dörtlü gerilim komparatörü (açık kolektör çıkışlı)",
+      "tanim": "LM393 ile aynı karşılaştırıcı çekirdeğinin dört kanallı, açık kolektör çıkışlı sürümü."
+    },
+    "ne_ise_yarar": "Dört bağımsız komparatör ortak besleme pinlerini paylaşır; her çıkış açık kolektör olduğundan pull-up dirençle istenen lojik seviyesine çekilir ve birden çok çıkış aynı hatta VEYA'lanabilir (wired-AND). Tek beslemeyle 2-36 V arasında çalışır, girişler GND'ye kadar iner. Pencere komparatörü, çok eşikli seviye izleme ve buton/sensör arabirimlerinde kullanılır.",
+    "teknik_ozellikler": {
+      "besleme": "2-36 V (tek)",
+      "kanal": "4",
+      "cikis": "açık kolektör",
+      "tepki_suresi": "≈1.3 µs",
+      "Önerilen besleme gerilimi": "VCC: 5 V",
+      "Besleme akımı": "VCC: tipik 0.8 mA, azami 2.5 mA",
+      "Pin başına azami çıkış akımı": "16 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "OUT2",
+        "tip": "open_collector",
+        "elektriksel": "azami 16 mA"
+      },
+      {
+        "pin": "2",
+        "ad": "OUT1",
+        "tip": "open_collector",
+        "elektriksel": "azami 16 mA"
+      },
+      {
+        "pin": "3",
+        "ad": "VCC",
+        "tip": "power_in",
+        "elektriksel": "azami 36 V"
+      },
+      {
+        "pin": "4",
+        "ad": "IN1-"
+      },
+      {
+        "pin": "5",
+        "ad": "IN1+"
+      },
+      {
+        "pin": "6",
+        "ad": "IN2-"
+      },
+      {
+        "pin": "7",
+        "ad": "IN2+"
+      },
+      {
+        "pin": "8",
+        "ad": "IN3-"
+      },
+      {
+        "pin": "9",
+        "ad": "IN3+"
+      },
+      {
+        "pin": "10",
+        "ad": "IN4-"
+      },
+      {
+        "pin": "11",
+        "ad": "IN4+"
+      },
+      {
+        "pin": "12",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "13",
+        "ad": "OUT4",
+        "tip": "open_collector",
+        "elektriksel": "azami 16 mA"
+      },
+      {
+        "pin": "14",
+        "ad": "OUT3",
+        "tip": "open_collector",
+        "elektriksel": "azami 16 mA"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "pins": [
+            "3"
+          ],
+          "v_min": 2.0,
+          "v_typ": 5.0,
+          "v_max": 36.0,
+          "i_typ_ma": 0.8,
+          "i_max_ma": 2.5
+        }
+      ],
+      "ground_pins": [
+        "12"
+      ],
+      "io_current_max_ma": 16,
+      "pins": {
+        "1": {
+          "type": "open_collector",
+          "i_max_ma": 16
+        },
+        "2": {
+          "type": "open_collector",
+          "i_max_ma": 16
+        },
+        "3": {
+          "type": "power_in",
+          "v_max": 36.0
+        },
+        "12": {
+          "type": "gnd"
+        },
+        "13": {
+          "type": "open_collector",
+          "i_max_ma": 16
+        },
+        "14": {
+          "type": "open_collector",
+          "i_max_ma": 16
+        }
+      },
+      "note": "dört çıkış da açık kollektör — her birine pull-up gerekir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TL431",
+    "aliases": [
+      "TL431ACLPR",
+      "TL431AIDBZR",
+      "TL431BCDBZR",
+      "TL431LP"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TL431",
+      "komponent_tipi": "Ayarlanabilir hassas şönt gerilim referansı",
+      "tanim": "REF pinindeki gerilimi dahili 2.495 V bant aralığı referansıyla karşılaştırıp katot akımını ayarlayan, 2.5-36 V arasında programlanabilir üç uçlu şönt referans."
+    },
+    "ne_ise_yarar": "Dahili bant aralığı referansı ve hata yükselteci, REF pinini 2.495 V'ta tutacak şekilde katot-anot arasındaki akımı ayarlar; katot gerilimi iki dirençlik bölücüyle Vka = 2.495 × (1 + R1/R2) olarak programlanır. Zener gibi şönt (paralel) bağlanır ama çok daha hassas ve az sıcaklık kaymalıdır. En yaygın kullanımı, izoleli SMPS'lerde optokuplör üzerinden geri besleme hata yükselteci olmasıdır; kılıfa göre (TO-92 / SOT-23) pin dizilimi değiştiğinden pinout için paket datasheet'ine bakılmalıdır.",
+    "teknik_ozellikler": {
+      "referans": "2.495 V (ayar: 2.5-36 V)",
+      "tolerans": "%0.5 (B) / %1 (A) / %2",
+      "katot_akimi": "1-100 mA",
+      "kilif": "TO-92 / SOT-23 / SOIC-8",
+      "Besleme gerilimi aralığı": "Katot (şönt): 2.5-36 V",
+      "Besleme akımı": "Katot (şönt): tipik 1 mA, azami 100 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "Katot (şönt)",
+          "v_min": 2.5,
+          "v_max": 36.0,
+          "i_typ_ma": 1,
+          "i_max_ma": 100
+        }
+      ],
+      "note": "şönt referans: çalışması için en az 1 mA katot akımı gerekir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "REF3033",
+    "aliases": [
+      "REF3033AIDBZR",
+      "REF3033AIDBZT"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "REF3033",
+      "komponent_tipi": "3.3 V hassas seri gerilim referansı",
+      "tanim": "42 µA tüketimli, SOT-23-3 kılıflı 3.3 V çıkışlı hassas seri (üç uçlu) bant aralığı gerilim referansı."
+    },
+    "ne_ise_yarar": "Dahili bant aralığı çekirdeği ve seri regülasyon katı, giriş gerilimi çıkışın çok az üzerindeyken bile kararlı 3.3 V üretir; şönt referansların aksine sabit ön direnç akımı gerekmez, akımı yükle orantılıdır. Çok düşük sükunet akımı (≈42 µA) pilli sistemlere uygundur. ADC/DAC referans girişlerini beslemek için kullanılır; çıkışı kapasitif yüke doğrudan sürebilir.",
+    "teknik_ozellikler": {
+      "cikis": "3.3 V ±%0.2",
+      "sicaklik_katsayisi": "≤50 ppm/°C",
+      "sukunet_akimi": "≈42 µA",
+      "cikis_akimi": "±25 mA",
+      "kilif": "SOT-23-3",
+      "Besleme gerilimi aralığı": "VIN: 3.3-15 V",
+      "Önerilen besleme gerilimi": "VIN: 5 V",
+      "Besleme akımı": "VIN: 0.05 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "VIN",
+        "tip": "power_in"
+      },
+      {
+        "pin": "2",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "3",
+        "ad": "VOUT",
+        "tip": "power_out"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "v_min": 3.3,
+          "v_typ": 5.0,
+          "v_max": 15.0,
+          "i_typ_ma": 0.05
+        }
+      ],
+      "i_out_max_ma": 25,
+      "v_out": 3.3
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "DS3231",
+    "aliases": [
+      "DS3231SN",
+      "DS3231S",
+      "DS3231M"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Maxim Integrated (Analog Devices)",
+      "parca_numarasi": "DS3231",
+      "komponent_tipi": "Yüksek doğruluklu I2C gerçek zaman saati (TCXO'lu RTC)",
+      "tanim": "Sıcaklık kompanzeli kristal osilatörü (TCXO) yonga içinde barındıran, ±2 ppm doğruluklu, pil destekli I2C gerçek zaman saati."
+    },
+    "ne_ise_yarar": "32.768 kHz kristal ve sıcaklık sensörü aynı kılıf içindedir; yonga sıcaklığı periyodik ölçüp kristalin yük kapasitansını dijital olarak ayarlayarak frekans kaymasını kompanze eder — bu sayede harici kristalli RTC'lerden çok daha doğrudur (0-40 °C'de ±2 ppm ≈ yılda ±1 dakika). Ana besleme kesilince VBAT pinindeki pilden zaman tutmaya devam eder. I2C (adres 0x68) üzerinden saat/takvim, iki alarm, 32 kHz çıkışı ve sıcaklık okuması sunar; INT/SQW pini alarm kesmesi veya kare dalga üretir.",
+    "teknik_ozellikler": {
+      "dogruluk": "±2 ppm (0-40 °C)",
+      "arayuz": "I2C 400 kHz (adres 0x68)",
+      "besleme": "2.3-5.5 V + VBAT",
+      "ozellik": "2 alarm, 32 kHz çıkış, sıcaklık okuma",
+      "kilif": "SO-16",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V · VBAT: 3 V",
+      "Besleme akımı": "VCC: tipik 0.11 mA, azami 0.2 mA · VBAT: 0.003 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "32kHz"
+      },
+      {
+        "pin": "2",
+        "ad": "VCC",
+        "tip": "power_in"
+      },
+      {
+        "pin": "3",
+        "ad": "INT#/SQW"
+      },
+      {
+        "pin": "4",
+        "ad": "RST#"
+      },
+      {
+        "pin": "5",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "6",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "7",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "8",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "9",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "10",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "11",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "12",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "13",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "14",
+        "ad": "VBAT",
+        "tip": "power_in"
+      },
+      {
+        "pin": "15",
+        "ad": "SDA"
+      },
+      {
+        "pin": "16",
+        "ad": "SCL"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 2.3,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.11,
+          "i_max_ma": 0.2
+        },
+        {
+          "name": "VBAT",
+          "v_min": 2.3,
+          "v_typ": 3.0,
+          "v_max": 5.5,
+          "i_typ_ma": 0.003
+        }
+      ],
+      "note": "pil modunda ~3 µA (TCXO açık)"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "PCF8563",
+    "aliases": [
+      "PCF8563T",
+      "PCF8563TS",
+      "PCF8563P"
+    ],
+    "temel_bilgiler": {
+      "uretici": "NXP Semiconductors",
+      "parca_numarasi": "PCF8563",
+      "komponent_tipi": "Düşük güçlü I2C gerçek zaman saati (RTC)",
+      "tanim": "Harici 32.768 kHz kristalle çalışan, 3 V'ta tipik 0.25 µA tüketen düşük güçlü I2C gerçek zaman saati/takvimi."
+    },
+    "ne_ise_yarar": "OSCI/OSCO pinlerine bağlanan 32.768 kHz kristal dahili osilatörü sürer; sayaç zinciri saniyeden yıla kadar takvimi BCD kayıtlarında tutar. I2C (adres 0x51) üzerinden okunur/yazılır; alarm ve zamanlayıcı kesmeleri INT pininden verilir, CLKOUT pini programlanabilir frekans (32.768 kHz / 1024 / 32 / 1 Hz) üretir. Çok düşük tüketimi sayesinde küçük bir pil veya süperkapasitörle yıllarca zaman tutar.",
+    "teknik_ozellikler": {
+      "besleme": "1.0-5.5 V",
+      "tuketim": "≈0.25 µA (3 V)",
+      "arayuz": "I2C 400 kHz (adres 0x51)",
+      "ozellik": "alarm, zamanlayıcı, CLKOUT",
+      "kilif": "SO-8 / TSSOP-8 / DIP-8",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 0.00025 mA, azami 0.001 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "OSCI"
+      },
+      {
+        "pin": "2",
+        "ad": "OSCO"
+      },
+      {
+        "pin": "3",
+        "ad": "INT#",
+        "tip": "open_collector",
+        "elektriksel": "INT# — pull-up gerekir"
+      },
+      {
+        "pin": "4",
+        "ad": "VSS",
+        "tip": "power_in"
+      },
+      {
+        "pin": "5",
+        "ad": "SDA",
+        "tip": "open_collector",
+        "elektriksel": "I2C SDA — pull-up gerekir"
+      },
+      {
+        "pin": "6",
+        "ad": "SCL",
+        "tip": "input",
+        "elektriksel": "I2C SCL"
+      },
+      {
+        "pin": "7",
+        "ad": "CLKOUT",
+        "tip": "open_collector",
+        "elektriksel": "CLKOUT — açık drain, pull-up gerekir"
+      },
+      {
+        "pin": "8",
+        "ad": "VDD",
+        "tip": "power_in",
+        "elektriksel": "azami 5.5 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "pins": [
+            "8"
+          ],
+          "v_min": 1.0,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.00025,
+          "i_max_ma": 0.001,
+          "note": "saat çalışırken ~0.25 µA (3.3 V) — pil ömrü hesabında kullanılır"
+        }
+      ],
+      "ground_pins": [
+        "4"
+      ],
+      "pins": {
+        "3": {
+          "type": "open_drain",
+          "note": "INT# — pull-up gerekir"
+        },
+        "4": {
+          "type": "gnd"
+        },
+        "5": {
+          "type": "open_drain",
+          "note": "I2C SDA — pull-up gerekir"
+        },
+        "6": {
+          "type": "input",
+          "note": "I2C SCL"
+        },
+        "7": {
+          "type": "open_drain",
+          "note": "CLKOUT — açık drain, pull-up gerekir"
+        },
+        "8": {
+          "type": "power_in",
+          "v_max": 5.5
+        }
+      },
+      "note": "32.768 kHz kristal doğrudan OSCI/OSCO'ya bağlanır; yük kondansatörü 7 pF tipik"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "FT232RL",
+    "aliases": [
+      "FT232RL-REEL",
+      "FT232RQ",
+      "FT232R"
+    ],
+    "temel_bilgiler": {
+      "uretici": "FTDI",
+      "parca_numarasi": "FT232RL",
+      "komponent_tipi": "USB - UART köprü entegresi (tek kanal)",
+      "tanim": "USB 2.0 full-speed tarafını tek bir asenkron UART'a çeviren, dahili osilatör ve EEPROM'lu köprü entegresi."
+    },
+    "ne_ise_yarar": "USB protokol motoru, seri hale getirici (SIE) ve saat üreteci tümleşiktir; harici kristal gerekmez. Bilgisayar tarafında FTDI'nin VCP sürücüsüyle sanal COM portu olarak görünür, yonga tarafında TXD/RXD ve tam modem el sıkışma sinyalleri sunar. Dahili EEPROM'a VID/PID, seri numara ve CBUS pin işlevleri (LED, saat çıkışı vb.) yazılabilir; dahili 3.3 V regülatörü VCCIO üzerinden I/O seviyesini 1.8-5 V arasına uyarlamaya izin verir. 300 baud - 3 Mbaud arasında çalışır.",
+    "teknik_ozellikler": {
+      "usb": "2.0 full-speed (12 Mbps)",
+      "uart": "300 baud - 3 Mbaud",
+      "io_seviyesi": "1.8-5.25 V (VCCIO)",
+      "ozellik": "dahili osilatör + EEPROM + 3.3 V LDO",
+      "kilif": "SSOP-28 / QFN-32",
+      "Besleme gerilimi aralığı": "VCC: 4-5.25 V · VCCIO: 1.8-5.25 V",
+      "Önerilen besleme gerilimi": "VCC: 5 V · VCCIO: 3.3 V",
+      "Besleme akımı": "VCC: tipik 15 mA, azami 25 mA · VCCIO: 1 mA",
+      "Pin başına azami çıkış akımı": "24 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 4.0,
+          "v_typ": 5.0,
+          "v_max": 5.25,
+          "i_typ_ma": 15,
+          "i_max_ma": 25
+        },
+        {
+          "name": "VCCIO",
+          "v_min": 1.8,
+          "v_typ": 3.3,
+          "v_max": 5.25,
+          "i_typ_ma": 1
+        }
+      ],
+      "io_current_max_ma": 24
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "FT2232H",
+    "aliases": [
+      "FT2232HL",
+      "FT2232HQ",
+      "FT2232H-56Q"
+    ],
+    "temel_bilgiler": {
+      "uretici": "FTDI",
+      "parca_numarasi": "FT2232H",
+      "komponent_tipi": "Çift kanallı USB hi-speed - UART/FIFO/MPSSE köprüsü",
+      "tanim": "USB 2.0 hi-speed (480 Mbps) tarafını iki bağımsız kanala çeviren; her kanalı UART, FIFO veya MPSSE (JTAG/SPI/I2C) modunda çalışabilen köprü entegresi."
+    },
+    "ne_ise_yarar": "Tek USB bağlantısı üzerinden A ve B olmak üzere iki bağımsız motor sunar; her motor yapılandırmaya göre 12 Mbaud'a kadar UART, paralel FIFO (senkron modda 40 MB/s'ye kadar) veya MPSSE olarak çalışır. MPSSE, programlanabilir seri protokol motorudur: JTAG, SPI ve I2C dalga biçimlerini donanımda üretir; bu yüzden FPGA/CPLD programlayıcıları ve JTAG debug problarının standart yongasıdır. 12 MHz harici kristal gerekir; yapılandırma isteğe bağlı 93LC EEPROM'da saklanır.",
+    "teknik_ozellikler": {
+      "usb": "2.0 hi-speed (480 Mbps)",
+      "kanal": "2 bağımsız (UART/FIFO/MPSSE)",
+      "uart": "12 Mbaud'a kadar",
+      "ozellik": "MPSSE ile JTAG/SPI/I2C",
+      "kilif": "LQFP-64 / QFN-64",
+      "Besleme gerilimi aralığı": "VCORE (1.8 V): 1.62-1.98 V · VCCIO: 1.8-3.6 V",
+      "Önerilen besleme gerilimi": "VCORE (1.8 V): 1.8 V · VCCIO: 3.3 V",
+      "Besleme akımı": "VCORE (1.8 V): 70 mA · VCCIO: 10 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCORE (1.8 V)",
+          "v_min": 1.62,
+          "v_typ": 1.8,
+          "v_max": 1.98,
+          "i_typ_ma": 70
+        },
+        {
+          "name": "VCCIO",
+          "v_min": 1.8,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 10
+        }
+      ],
+      "note": "USB hi-speed; toplam ~100 mA"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MCP2515",
+    "aliases": [
+      "MCP2515-I/SO",
+      "MCP2515-I/P",
+      "MCP2515-I/ST"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip",
+      "parca_numarasi": "MCP2515",
+      "komponent_tipi": "SPI arabirimli bağımsız CAN denetleyicisi",
+      "tanim": "SPI üzerinden erişilen, CAN 2.0B uyumlu ve 1 Mbps'e kadar çalışan bağımsız CAN protokol denetleyicisi."
+    },
+    "ne_ise_yarar": "CAN protokol motorunu (bit zamanlama, çerçeveleme, CRC, hata yönetimi) yonga içinde yürütür; ana işlemci yalnızca SPI ile mesaj tamponlarına yazar/okur. Üç gönderme ve iki alma tamponu, iki maske ve altı filtreyle donanımda mesaj süzme yapar; kabul edilen mesajlar INT pini ile bildirilir. CAN denetleyicisi olmayan MCU'lara (ör. birçok küçük işlemci, Raspberry Pi) CAN yeteneği eklemek için harici bir alıcı-vericiyle (MCP2551/MCP2562) birlikte kullanılır; TXCAN/RXCAN pinleri lojik seviyededir, hatta doğrudan bağlanmaz.",
+    "teknik_ozellikler": {
+      "protokol": "CAN 2.0B, 1 Mbps'e kadar",
+      "arayuz": "SPI 10 MHz'e kadar",
+      "tampon": "3 TX + 2 RX, 6 filtre + 2 maske",
+      "besleme": "2.7-5.5 V",
+      "kilif": "SOIC-18 / DIP-18 / TSSOP-20",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 5 mA, azami 10 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 5,
+          "i_max_ma": 10
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MCP2551",
+    "aliases": [
+      "MCP2551-I/SN",
+      "MCP2551-I/P",
+      "MCP2551-E/SN"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip",
+      "parca_numarasi": "MCP2551",
+      "komponent_tipi": "Yüksek hızlı CAN alıcı-verici (5 V)",
+      "tanim": "CAN denetleyicisinin lojik TXD/RXD sinyallerini diferansiyel CANH/CANL hat seviyelerine çeviren, 1 Mbps'e kadar 5 V CAN alıcı-verici."
+    },
+    "ne_ise_yarar": "TXD'deki lojik seviyeyi CANH/CANL diferansiyel çiftine sürer (dominant/resesif) ve hattaki durumu RXD'den geri okur; hat sürücüsü kısa devre ve termal korumalıdır. RS pinindeki dirençle çıkış kenar eğimi (slew rate) yavaşlatılarak EMI azaltılabilir veya pin GND'ye çekilerek tam hızda çalışılır; RS yükseğe çekilirse uyku moduna girer. Tek 5 V beslemeyle çalışır ve aynı hatta 112 düğüme kadar bağlantıyı destekler.",
+    "teknik_ozellikler": {
+      "hiz": "1 Mbps'e kadar",
+      "besleme": "4.5-5.5 V",
+      "dugum": "112'ye kadar",
+      "ozellik": "RS ile eğim kontrolü / uyku",
+      "kilif": "SOIC-8 / DIP-8",
+      "Önerilen besleme gerilimi": "VDD: 5 V",
+      "Besleme akımı": "VDD: tipik 10 mA, azami 75 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "TXD"
+      },
+      {
+        "pin": "2",
+        "ad": "VSS",
+        "tip": "power_in"
+      },
+      {
+        "pin": "3",
+        "ad": "VDD",
+        "tip": "power_in"
+      },
+      {
+        "pin": "4",
+        "ad": "RXD"
+      },
+      {
+        "pin": "5",
+        "ad": "VREF"
+      },
+      {
+        "pin": "6",
+        "ad": "CANL"
+      },
+      {
+        "pin": "7",
+        "ad": "CANH"
+      },
+      {
+        "pin": "8",
+        "ad": "RS"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 10,
+          "i_max_ma": 75
+        }
+      ],
+      "note": "5 V parçası; 3.3 V MCU ile RXD seviyesi kontrol edilmeli"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TXB0104",
+    "aliases": [
+      "TXB0104PWR",
+      "TXB0104DR",
+      "TXB0104RUTR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TXB0104",
+      "komponent_tipi": "4 bitlik çift yönlü otomatik yön algılamalı seviye dönüştürücü",
+      "tanim": "Yön pini gerektirmeden iki gerilim alanı (1.2-3.6 V ile 1.65-5.5 V) arasında dört push-pull sinyali çift yönlü çeviren seviye dönüştürücü."
+    },
+    "ne_ise_yarar": "Her kanalda karşılıklı iki zayıf tampon ve kenar hızlandırıcı (one-shot) bulunur: hangi taraf sürülürse dönüştürücü o yönü otomatik algılar, ayrı DIR pini gerekmez. Çıkış sürücüleri zayıf olduğundan yalnızca push-pull sinyaller içindir; open-drain hatlarda (I2C) kullanılamaz ve kanal başına yaklaşık 50 pF/kΩ yük sınırına dikkat edilmelidir. OE pini düşükken tüm kanallar yüksek empedansa geçer; VCCA ≤ VCCB koşulu sağlanmalıdır.",
+    "teknik_ozellikler": {
+      "kanal": "4 çift yönlü (otomatik yön)",
+      "vcca": "1.2-3.6 V",
+      "vccb": "1.65-5.5 V (VCCA ≤ VCCB)",
+      "hiz": "100 Mbps'e kadar (push-pull)",
+      "kilif": "TSSOP-14 / QFN-12",
+      "Besleme gerilimi aralığı": "VCCA: 1.2-3.6 V · VCCB: 1.65-5.5 V",
+      "Önerilen besleme gerilimi": "VCCA: 1.8 V · VCCB: 3.3 V",
+      "Besleme akımı": "VCCA: 0.005 mA · VCCB: 0.005 mA",
+      "Pin başına azami çıkış akımı": "50 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "VCCA",
+        "tip": "power_in"
+      },
+      {
+        "pin": "2",
+        "ad": "A1"
+      },
+      {
+        "pin": "3",
+        "ad": "A2"
+      },
+      {
+        "pin": "4",
+        "ad": "A3"
+      },
+      {
+        "pin": "5",
+        "ad": "A4"
+      },
+      {
+        "pin": "6",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "7",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "8",
+        "ad": "OE"
+      },
+      {
+        "pin": "9",
+        "ad": "B4"
+      },
+      {
+        "pin": "10",
+        "ad": "B3"
+      },
+      {
+        "pin": "11",
+        "ad": "B2"
+      },
+      {
+        "pin": "12",
+        "ad": "B1"
+      },
+      {
+        "pin": "13",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "14",
+        "ad": "VCCB"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCCA",
+          "v_min": 1.2,
+          "v_typ": 1.8,
+          "v_max": 3.6,
+          "i_typ_ma": 0.005
+        },
+        {
+          "name": "VCCB",
+          "v_min": 1.65,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.005
+        }
+      ],
+      "io_current_max_ma": 50,
+      "note": "otomatik yön algılamalı — sürücü empedansı yüksek, I2C gibi açık-drain hatlarda KULLANILMAZ (TXS0102 gerekir)"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "74LVC245A",
+    "aliases": [
+      "SN74LVC245APWR",
+      "SN74LVC245ADWR",
+      "74LVC245APW"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments / Nexperia",
+      "parca_numarasi": "74LVC245A",
+      "komponent_tipi": "Sekizli çift yönlü bus alıcı-verici (3.3 V, 5 V toleranslı)",
+      "tanim": "DIR pinine göre yönü seçilen, 5 V toleranslı girişli, 8 bitlik LVC ailesi çift yönlü veri yolu alıcı-vericisi."
+    },
+    "ne_ise_yarar": "Sekiz kanalın tamamının yönü tek DIR piniyle seçilir (yüksek: A'dan B'ye, düşük: B'den A'ya); OE# yükseğe çekilince her iki taraf yüksek empedansa geçer. 1.65-3.6 V beslemeyle çalışır ama girişleri 5.5 V'a dayanıklıdır, bu yüzden 5 V lojikten 3.3 V sisteme aşağı yönlü seviye uyarlamada ve zayıf sinyalleri ±24 mA sürüşle güçlendirmede (bus buffer) yaygın kullanılır.",
+    "teknik_ozellikler": {
+      "besleme": "1.65-3.6 V",
+      "giris_toleransi": "5.5 V",
+      "surus": "±24 mA (3.3 V)",
+      "kanal": "8 çift yönlü",
+      "kilif": "SOIC-20 / TSSOP-20",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 0.01 mA, azami 0.02 mA",
+      "Pin başına azami çıkış akımı": "24 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 2 V · VIL maks 0.8 V · VOH min 2.4 V · VOL maks 0.55 V"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "DIR",
+        "tip": "input",
+        "elektriksel": "azami 5.5 V · DIR — yön"
+      },
+      {
+        "pin": "2",
+        "ad": "A1"
+      },
+      {
+        "pin": "3",
+        "ad": "A2"
+      },
+      {
+        "pin": "4",
+        "ad": "A3"
+      },
+      {
+        "pin": "5",
+        "ad": "A4"
+      },
+      {
+        "pin": "6",
+        "ad": "A5"
+      },
+      {
+        "pin": "7",
+        "ad": "A6"
+      },
+      {
+        "pin": "8",
+        "ad": "A7"
+      },
+      {
+        "pin": "9",
+        "ad": "A8"
+      },
+      {
+        "pin": "10",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "11",
+        "ad": "B8"
+      },
+      {
+        "pin": "12",
+        "ad": "B7"
+      },
+      {
+        "pin": "13",
+        "ad": "B6"
+      },
+      {
+        "pin": "14",
+        "ad": "B5"
+      },
+      {
+        "pin": "15",
+        "ad": "B4"
+      },
+      {
+        "pin": "16",
+        "ad": "B3"
+      },
+      {
+        "pin": "17",
+        "ad": "B2"
+      },
+      {
+        "pin": "18",
+        "ad": "B1"
+      },
+      {
+        "pin": "19",
+        "ad": "OE#",
+        "tip": "input",
+        "elektriksel": "azami 5.5 V · OE# — pull-up/down ile tanımlanmalı"
+      },
+      {
+        "pin": "20",
+        "ad": "VCC",
+        "tip": "power_in",
+        "elektriksel": "azami 3.6 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "pins": [
+            "20"
+          ],
+          "v_min": 1.65,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 0.01,
+          "i_max_ma": 0.02
+        }
+      ],
+      "ground_pins": [
+        "10"
+      ],
+      "logic": {
+        "vih_min": 2.0,
+        "vil_max": 0.8,
+        "voh_min": 2.4,
+        "vol_max": 0.55
+      },
+      "io_current_max_ma": 24,
+      "pins": {
+        "1": {
+          "type": "input",
+          "v_max": 5.5,
+          "note": "DIR — yön"
+        },
+        "10": {
+          "type": "gnd"
+        },
+        "19": {
+          "type": "input",
+          "v_max": 5.5,
+          "note": "OE# — pull-up/down ile tanımlanmalı"
+        },
+        "20": {
+          "type": "power_in",
+          "v_max": 3.6
+        }
+      },
+      "note": "girişler 5 V toleranslı, çıkışlar VCC seviyesinde"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "74HC595",
+    "aliases": [
+      "SN74HC595N",
+      "SN74HC595DR",
+      "74HC595D",
+      "74HC595PW"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments / Nexperia",
+      "parca_numarasi": "74HC595",
+      "komponent_tipi": "8 bitlik seri giriş - paralel çıkış kaydırma yazmacı (çıkış mandallı)",
+      "tanim": "Seri veriyi 8 bitlik paralel çıkışa çeviren, çıkış mandalı (latch) ve üç durumlu çıkışları olan kaydırma yazmacı."
+    },
+    "ne_ise_yarar": "SER pinindeki veri her SRCLK yükselen kenarında 8 bitlik kaydırma yazmacına itilir; RCLK yükselen kenarında yazmaç içeriği çıkış mandalına aktarılır, böylece kaydırma sırasında çıkışlar titremez. QH' pini bir sonraki yonganın SER girişine bağlanarak sınırsız zincirleme yapılır; OE# çıkışları yüksek empedansa alır, SRCLR# yazmacı temizler. Az MCU pini ile çok sayıda LED, röle veya 7-segment sürmenin standart yöntemidir.",
+    "teknik_ozellikler": {
+      "besleme": "2-6 V",
+      "bit": "8 (zincirlenebilir)",
+      "hiz": "≈25 MHz (4.5 V)",
+      "cikis": "üç durumlu, mandallı",
+      "kilif": "DIP-16 / SOIC-16 / TSSOP-16",
+      "Önerilen besleme gerilimi": "VCC: 5 V",
+      "Besleme akımı": "VCC: tipik 0.08 mA, azami 0.16 mA",
+      "Pin başına azami çıkış akımı": "35 mA",
+      "Toplam sink akımı": "70 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 3.15 V · VIL maks 1.35 V"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "QB"
+      },
+      {
+        "pin": "2",
+        "ad": "QC"
+      },
+      {
+        "pin": "3",
+        "ad": "QD"
+      },
+      {
+        "pin": "4",
+        "ad": "QE"
+      },
+      {
+        "pin": "5",
+        "ad": "QF"
+      },
+      {
+        "pin": "6",
+        "ad": "QG"
+      },
+      {
+        "pin": "7",
+        "ad": "QH"
+      },
+      {
+        "pin": "8",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "9",
+        "ad": "QH'",
+        "gorev": "Seri çıkış"
+      },
+      {
+        "pin": "10",
+        "ad": "SRCLR#",
+        "tip": "input",
+        "elektriksel": "SRCLR# — boşta bırakılmamalı, VCC'ye çekilmeli"
+      },
+      {
+        "pin": "11",
+        "ad": "SRCLK"
+      },
+      {
+        "pin": "12",
+        "ad": "RCLK"
+      },
+      {
+        "pin": "13",
+        "ad": "OE#",
+        "tip": "input",
+        "elektriksel": "OE# — GND'ye çekilmezse çıkışlar Hi-Z"
+      },
+      {
+        "pin": "14",
+        "ad": "SER"
+      },
+      {
+        "pin": "15",
+        "ad": "QA"
+      },
+      {
+        "pin": "16",
+        "ad": "VCC",
+        "tip": "power_in",
+        "elektriksel": "azami 6 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "pins": [
+            "16"
+          ],
+          "v_min": 2.0,
+          "v_typ": 5.0,
+          "v_max": 6.0,
+          "i_typ_ma": 0.08,
+          "i_max_ma": 0.16
+        }
+      ],
+      "ground_pins": [
+        "8"
+      ],
+      "logic": {
+        "vih_min": 3.15,
+        "vil_max": 1.35,
+        "note": "eşikler 5 V beslemeye göre"
+      },
+      "io_current_max_ma": 35,
+      "total_sink_max_ma": 70,
+      "pins": {
+        "8": {
+          "type": "gnd"
+        },
+        "10": {
+          "type": "input",
+          "note": "SRCLR# — boşta bırakılmamalı, VCC'ye çekilmeli"
+        },
+        "13": {
+          "type": "input",
+          "note": "OE# — GND'ye çekilmezse çıkışlar Hi-Z"
+        },
+        "16": {
+          "type": "power_in",
+          "v_max": 6.0
+        }
+      },
+      "note": "pin başına 35 mA mutlak sınır; toplam paket 70 mA — 8 LED doğrudan sürülürse akım sınırlanmalı"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "74HC14",
+    "aliases": [
+      "SN74HC14N",
+      "SN74HC14DR",
+      "74HC14D",
+      "74HC14PW"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments / Nexperia",
+      "parca_numarasi": "74HC14",
+      "komponent_tipi": "Altılı Schmitt tetiklemeli evirici",
+      "tanim": "Girişinde histerezis bulunan altı bağımsız eviriciyi tek kılıfta toplayan lojik entegre; yavaş veya gürültülü kenarları temiz lojik geçişlere çevirir."
+    },
+    "ne_ise_yarar": "Her eviricinin girişinde Schmitt tetikleyici vardır: yükselen ve düşen eşikler farklı olduğundan (4.5 V'ta ≈0.9 V histerezis) eşik civarında salınan gürültülü sinyal çıkışta tek ve temiz bir geçiş üretir. Buton arkı temizleme (debounce), yavaş RC kenarlarını keskinleştirme ve tek kapıyla RC osilatör kurma tipik kullanımlarıdır. 2-6 V arasında çalışır; kullanılmayan girişler boş bırakılmaz, bir raya bağlanır.",
+    "teknik_ozellikler": {
+      "besleme": "2-6 V",
+      "kanal": "6 evirici",
+      "histerezis": "≈0.9 V (4.5 V'ta)",
+      "kilif": "DIP-14 / SOIC-14 / TSSOP-14",
+      "Önerilen besleme gerilimi": "VCC: 5 V",
+      "Besleme akımı": "VCC: tipik 0.02 mA, azami 0.08 mA",
+      "Pin başına azami çıkış akımı": "25 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 2.7 V · VIL maks 2 V"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "1A"
+      },
+      {
+        "pin": "2",
+        "ad": "1Y"
+      },
+      {
+        "pin": "3",
+        "ad": "2A"
+      },
+      {
+        "pin": "4",
+        "ad": "2Y"
+      },
+      {
+        "pin": "5",
+        "ad": "3A"
+      },
+      {
+        "pin": "6",
+        "ad": "3Y"
+      },
+      {
+        "pin": "7",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "8",
+        "ad": "4Y"
+      },
+      {
+        "pin": "9",
+        "ad": "4A"
+      },
+      {
+        "pin": "10",
+        "ad": "5Y"
+      },
+      {
+        "pin": "11",
+        "ad": "5A"
+      },
+      {
+        "pin": "12",
+        "ad": "6Y"
+      },
+      {
+        "pin": "13",
+        "ad": "6A"
+      },
+      {
+        "pin": "14",
+        "ad": "VCC",
+        "tip": "power_in",
+        "elektriksel": "azami 6 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "pins": [
+            "14"
+          ],
+          "v_min": 2.0,
+          "v_typ": 5.0,
+          "v_max": 6.0,
+          "i_typ_ma": 0.02,
+          "i_max_ma": 0.08
+        }
+      ],
+      "ground_pins": [
+        "7"
+      ],
+      "logic": {
+        "vih_min": 2.7,
+        "vil_max": 2.0,
+        "note": "Schmitt histerezisi ~0.9 V @ 5 V (VT+ ≈ 2.9 V, VT− ≈ 2.0 V)"
+      },
+      "io_current_max_ma": 25,
+      "pins": {
+        "7": {
+          "type": "gnd"
+        },
+        "14": {
+          "type": "power_in",
+          "v_max": 6.0
+        }
+      }
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MAX706",
+    "aliases": [
+      "MAX706CSA",
+      "MAX706ESA",
+      "MAX706CPA"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Maxim Integrated (Analog Devices)",
+      "parca_numarasi": "MAX706",
+      "komponent_tipi": "Mikroişlemci denetleyicisi (reset supervisor + watchdog)",
+      "tanim": "Besleme 4.65 V eşiğinin altına inince reset üreten, 1.6 saniyelik watchdog zamanlayıcılı ve güç arızası komparatörlü mikroişlemci denetleme entegresi."
+    },
+    "ne_ise_yarar": "VCC dahili 4.65 V eşiğin altına düşünce RESET# aktifleşir ve gerilim geri geldikten sonra en az 200 ms daha aktif kalarak işlemcinin kararlı gerilimle başlamasını garantiler; MR# piniyle elle reset verilebilir. WDI pini 1.6 s boyunca hiç kıpırdamazsa WDO# düşer — yazılım kilitlenmesi böyle yakalanır (WDO# genellikle MR#'a bağlanır). Ayrıca PFI girişindeki gerilim dahili 1.25 V referansın altına inerse PFO# düşerek erken güç kesintisi uyarısı verir.",
+    "teknik_ozellikler": {
+      "reset_esigi": "4.65 V",
+      "watchdog": "1.6 s",
+      "reset_suresi": "200 ms min",
+      "pfi_esigi": "1.25 V",
+      "kilif": "SOIC-8 / DIP-8",
+      "Besleme gerilimi aralığı": "VCC: 1-5.5 V",
+      "Önerilen besleme gerilimi": "VCC: 5 V",
+      "Besleme akımı": "VCC: 0.06 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "MR#"
+      },
+      {
+        "pin": "2",
+        "ad": "VCC",
+        "tip": "power_in"
+      },
+      {
+        "pin": "3",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "4",
+        "ad": "PFI"
+      },
+      {
+        "pin": "5",
+        "ad": "PFO#"
+      },
+      {
+        "pin": "6",
+        "ad": "WDI"
+      },
+      {
+        "pin": "7",
+        "ad": "RESET#"
+      },
+      {
+        "pin": "8",
+        "ad": "WDO#"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 1.0,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 0.06
+        }
+      ],
+      "note": "supervisor — RESET çıkışı açık-drain değil, push-pull"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "NE555",
+    "aliases": [
+      "NE555P",
+      "NE555DR",
+      "LM555CN",
+      "SE555"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments (çok kaynaklı)",
+      "parca_numarasi": "NE555",
+      "komponent_tipi": "Zamanlayıcı entegresi (monostable/astable)",
+      "tanim": "Dahili gerilim bölücü, iki komparatör ve RS mandalıyla RC elemanlarından hassas zaman gecikmeleri veya kare dalga üreten klasik zamanlayıcı."
+    },
+    "ne_ise_yarar": "Üç eş dirençlik dahili bölücü VCC'nin 1/3 ve 2/3'ünde iki eşik oluşturur; TRIG girişi 1/3·VCC altına inince çıkış set edilir, THRES girişi 2/3·VCC üstüne çıkınca sıfırlanır ve DISCH transistörü zamanlama kapasitörünü boşaltır. Monostable bağlantıda tek RC ile T = 1.1·RC süreli tek darbe, astable bağlantıda iki direnç ve bir kapasitörle sürekli kare dalga üretilir. CONT pini 2/3 eşiğini dışarıdan kaydırarak darbe genişliği modülasyonuna izin verir; çıkış 200 mA'e kadar kaynak/yutak yapabilir.",
+    "teknik_ozellikler": {
+      "besleme": "4.5-16 V",
+      "cikis_akimi": "±200 mA",
+      "frekans": "≈500 kHz'e kadar",
+      "mod": "monostable / astable",
+      "kilif": "DIP-8 / SOIC-8",
+      "Önerilen besleme gerilimi": "VCC: 5 V",
+      "Besleme akımı": "VCC: tipik 3 mA, azami 15 mA",
+      "Pin başına azami çıkış akımı": "200 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "2",
+        "ad": "TRIG",
+        "tip": "unspecified",
+        "elektriksel": "TRIG — VCC/3 altında tetikler"
+      },
+      {
+        "pin": "3",
+        "ad": "OUT",
+        "tip": "output",
+        "elektriksel": "azami 200 mA · ±200 mA sürebilir"
+      },
+      {
+        "pin": "4",
+        "ad": "RESET#",
+        "tip": "input",
+        "elektriksel": "RESET — kullanılmıyorsa VCC'ye bağlanmalı"
+      },
+      {
+        "pin": "5",
+        "ad": "CONT",
+        "tip": "unspecified",
+        "elektriksel": "CTRL — kullanılmıyorsa 10 nF ile GND'ye"
+      },
+      {
+        "pin": "6",
+        "ad": "THRES",
+        "tip": "unspecified",
+        "elektriksel": "THRES — 2·VCC/3 üstünde sıfırlar"
+      },
+      {
+        "pin": "7",
+        "ad": "DISCH",
+        "tip": "open_collector",
+        "elektriksel": "azami 200 mA · DISCH — açık kollektör"
+      },
+      {
+        "pin": "8",
+        "ad": "VCC",
+        "tip": "power_in",
+        "elektriksel": "azami 16 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "pins": [
+            "8"
+          ],
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 16.0,
+          "i_typ_ma": 3.0,
+          "i_max_ma": 15.0,
+          "note": "bipolar sürüm 3-15 mA çeker; CMOS türevleri (LMC555) ~100 µA"
+        }
+      ],
+      "ground_pins": [
+        "1"
+      ],
+      "io_current_max_ma": 200,
+      "pins": {
+        "1": {
+          "type": "gnd"
+        },
+        "2": {
+          "type": "analog",
+          "note": "TRIG — VCC/3 altında tetikler"
+        },
+        "3": {
+          "type": "output",
+          "i_max_ma": 200,
+          "note": "±200 mA sürebilir"
+        },
+        "4": {
+          "type": "input",
+          "note": "RESET — kullanılmıyorsa VCC'ye bağlanmalı"
+        },
+        "5": {
+          "type": "analog",
+          "note": "CTRL — kullanılmıyorsa 10 nF ile GND'ye"
+        },
+        "6": {
+          "type": "analog",
+          "note": "THRES — 2·VCC/3 üstünde sıfırlar"
+        },
+        "7": {
+          "type": "open_collector",
+          "i_max_ma": 200,
+          "note": "DISCH — açık kollektör"
+        },
+        "8": {
+          "type": "power_in",
+          "v_max": 16.0
+        }
+      },
+      "note": "çıkış anahtarlamada besleme rayında ~100 mA'lik darbe üretir; VCC'ye yakın 100 nF şart"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "ULN2003A",
+    "aliases": [
+      "ULN2003AN",
+      "ULN2003ADR",
+      "ULN2003APG"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments / STMicroelectronics",
+      "parca_numarasi": "ULN2003A",
+      "komponent_tipi": "Yedili Darlington transistör dizisi (yüksek akım sürücü)",
+      "tanim": "Lojik seviyeli girişlerle kanal başına 500 mA'e kadar yük çekebilen, serbest dönüş diyotlu yedi kanallı açık kolektör Darlington sürücü dizisi."
+    },
+    "ne_ise_yarar": "Her kanal, girişine seri baz direnci eklenmiş bir Darlington çiftidir: 5 V TTL/CMOS lojik doğrudan bağlanır, giriş yüksek olunca çıkış transistörü yükü GND'ye çeker (açık kolektör, 50 V'a kadar). Tüm çıkışların kolektörlerine bağlı serbest dönüş diyotları COM pininde toplanır; COM, endüktif yüklerde (röle, step motor bobini) yük beslemesine bağlanarak açma-kapama sıçramaları bastırılır. Röle bankaları, uniponar step motorlar ve LED dizileri sürmenin standart yoludur; kanallar paralellenerek akım artırılabilir.",
+    "teknik_ozellikler": {
+      "kanal": "7",
+      "cikis_akimi": "500 mA/kanal",
+      "cikis_gerilimi": "50 V'a kadar",
+      "ozellik": "dahili serbest dönüş diyotları (COM)",
+      "kilif": "DIP-16 / SOIC-16 / TSSOP-16",
+      "Pin başına azami çıkış akımı": "500 mA",
+      "Toplam sink akımı": "2500 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "IN1"
+      },
+      {
+        "pin": "2",
+        "ad": "IN2"
+      },
+      {
+        "pin": "3",
+        "ad": "IN3"
+      },
+      {
+        "pin": "4",
+        "ad": "IN4"
+      },
+      {
+        "pin": "5",
+        "ad": "IN5"
+      },
+      {
+        "pin": "6",
+        "ad": "IN6"
+      },
+      {
+        "pin": "7",
+        "ad": "IN7"
+      },
+      {
+        "pin": "8",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "9",
+        "ad": "COM",
+        "gorev": "Diyot ortak"
+      },
+      {
+        "pin": "10",
+        "ad": "OUT7"
+      },
+      {
+        "pin": "11",
+        "ad": "OUT6"
+      },
+      {
+        "pin": "12",
+        "ad": "OUT5"
+      },
+      {
+        "pin": "13",
+        "ad": "OUT4"
+      },
+      {
+        "pin": "14",
+        "ad": "OUT3"
+      },
+      {
+        "pin": "15",
+        "ad": "OUT2"
+      },
+      {
+        "pin": "16",
+        "ad": "OUT1"
+      }
+    ],
+    "electrical": {
+      "io_current_max_ma": 500,
+      "total_sink_max_ma": 2500,
+      "note": "7 kanal Darlington; yalnız batırır, COM ucu yük rayına bağlanmalı"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LM2596",
+    "aliases": [
+      "LM2596S-5.0",
+      "LM2596S-ADJ",
+      "LM2596T-3.3",
+      "LM2596S-12"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "LM2596",
+      "komponent_tipi": "Step-down (buck) anahtarlamalı regülatör (3 A, 150 kHz)",
+      "tanim": "40 V'a kadar girişten 3 A'e kadar çıkış verebilen, 150 kHz sabit frekanslı, dahili anahtarlı step-down anahtarlamalı regülatör."
+    },
+    "ne_ise_yarar": "Dahili güç anahtarı 150 kHz'te PWM ile açılıp kapanır; harici bobin, Schottky diyot ve çıkış kapasitöründen oluşan buck topolojisi giriş gerilimini verimli şekilde düşürür (tipik verim %75-90, lineer regülatöre göre çok daha az ısı). Geri besleme pini çıkışı sabit sürümlerde (3.3/5/12 V) doğrudan, ADJ sürümünde harici dirençle bölerek izler. ON/OFF# pini regülatörü kapatıp tüketimi mikroamperlere indirir; ucuz hazır 'LM2596 modülü' kartlarının çekirdeğidir.",
+    "teknik_ozellikler": {
+      "giris": "4.5-40 V",
+      "cikis": "3.3 / 5 / 12 V sabit veya ADJ (1.2-37 V)",
+      "akim": "3 A",
+      "frekans": "150 kHz sabit",
+      "kilif": "TO-220-5 / TO-263-5",
+      "Önerilen besleme gerilimi": "VIN: 12 V",
+      "Çıkış akımı": "3000 mA (azami)",
+      "Standby (quiescent) akımı": "5 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "v_min": 4.5,
+          "v_typ": 12.0,
+          "v_max": 40.0,
+          "i_typ_ma": 5,
+          "i_max_ma": 3000
+        }
+      ],
+      "i_out_max_ma": 3000,
+      "quiescent_ma": 5,
+      "note": "buck; verim ~%75-88, çıkış akımı giriş akımından büyük olabilir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "W5500",
+    "aliases": [
+      "W5500-EVB",
+      "WIZ850io (modül)"
+    ],
+    "temel_bilgiler": {
+      "uretici": "WIZnet",
+      "parca_numarasi": "W5500",
+      "komponent_tipi": "SPI arabirimli Ethernet denetleyicisi (donanım TCP/IP yığını)",
+      "tanim": "10/100 Ethernet MAC+PHY ile TCP/IP protokol yığınını donanımda barındıran, SPI üzerinden 8 sokete kadar bağlantı sunan Ethernet denetleyicisi."
+    },
+    "ne_ise_yarar": "TCP, UDP, IPv4, ICMP, ARP ve benzeri protokolleri sabit donanım mantığıyla yürütür; ana işlemci SPI kayıtlarına IP/port yazıp soket komutları vererek bağlantı açar, veri alışverişi 32 KB'lık dahili tamponlar üzerinden yapılır. Yazılım TCP/IP yığını gerektirmediği için küçük MCU'lara (hatta 8-bit işlemcilere) güvenilir Ethernet ekler; yığın donanımda olduğundan taşma türü ağ saldırılarına karşı da dayanıklıdır. 10/100BASE-T PHY yonga içindedir, dışarıda yalnızca trafo (magnetics) ve RJ45 gerekir.",
+    "teknik_ozellikler": {
+      "arayuz": "SPI (80 MHz'e kadar)",
+      "soket": "8 bağımsız",
+      "tampon": "32 KB (TX+RX)",
+      "phy": "10/100BASE-T dahili",
+      "besleme": "3.3 V (5 V toleranslı I/O)",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 132 mA, azami 183 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 132,
+          "i_max_ma": 183
+        }
+      ],
+      "note": "100 Mbps bağlantıda ~132 mA"
+    },
+    "source": "manuel"
+  }
+]

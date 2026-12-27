@@ -1,0 +1,382 @@
+[
+  {
+    "part_number": "BAS70",
+    "aliases": [
+      "BAS70KFILM",
+      "BAS70-04",
+      "BAS70-05",
+      "BAS70-06",
+      "BAS70W",
+      "BAT54",
+      "BAT54A",
+      "BAT54C",
+      "BAT54S",
+      "BAT760",
+      "RB751"
+    ],
+    "series_prefix": [
+      "BAS70",
+      "BAT54",
+      "BAT760"
+    ],
+    "temel_bilgiler": {
+      "uretici": "ST / NXP / Nexperia / Vishay",
+      "parca_numarasi": "BAS70",
+      "komponent_tipi": "Diyot — Schottky (küçük sinyal)",
+      "tanim": "Küçük sinyal Schottky diyot: ~0.3 V düşük ileri düşüm ve çok hızlı toparlanma; sinyal kırpma, OR'lama ve seviye kaydırmada.",
+      "urun_ailesi": "BAS70 serisi"
+    },
+    "ne_ise_yarar": "Metal-yarı iletken (Schottky) bileşkesi azınlık taşıyıcı depolamadığından ters toparlanma süresi neredeyse sıfırdır. İleri düşümü silisyum PN diyodun ~0.7 V'una karşılık ~0.3 V'tur; bu yüzden düşük gerilimli lojik kırpmada ve küçük akım OR'lamasında tercih edilir. Ters kaçak akımı PN diyoda göre yüksektir.",
+    "teknik_ozellikler": {
+      "vf": "~0.3-0.4 V",
+      "if": "70-200 mA",
+      "vr": "30-70 V",
+      "toparlanma": "çok hızlı (Schottky)"
+    },
+    "notes": "Kartlarda 10051348/BAS70KFILM olarak geçer.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "BAS516",
+    "aliases": [
+      "BAS16",
+      "BAS21",
+      "BAS316",
+      "BAS416",
+      "BAV99",
+      "BAV70",
+      "BAV23",
+      "1N4148W",
+      "1N4148WS",
+      "LL4148",
+      "MMBD4148"
+    ],
+    "series_prefix": [
+      "BAS16",
+      "BAS516",
+      "BAV99",
+      "BAV70",
+      "1N4148"
+    ],
+    "temel_bilgiler": {
+      "uretici": "NXP / Nexperia / ON Semi",
+      "parca_numarasi": "BAS516",
+      "komponent_tipi": "Diyot — hızlı anahtarlama (silisyum PN)",
+      "tanim": "Klasik hızlı anahtarlama diyodu (1N4148 ailesi ve SMD karşılıkları); genel amaçlı kırpma, OR'lama ve serbest dolaşım.",
+      "urun_ailesi": "BAS516 serisi"
+    },
+    "ne_ise_yarar": "Silisyum PN bileşkesi ~0.7 V ileri düşümle iletir, ters yönde bloke eder; ters toparlanma süresi ~4 ns'dir. BAV99 aynı pakette seri/ortak katot iki diyot içerir — çift yönlü kırpma devrelerinde tek parçayla çözüm verir. Lojik girişi besleme raylarına kırpma (clamp) en yaygın kullanımdır.",
+    "teknik_ozellikler": {
+      "vf": "~0.7-1.0 V",
+      "if": "150-250 mA",
+      "vr": "75-100 V",
+      "trr": "~4 ns"
+    },
+    "notes": "Kartlarda 30000770/BAS516 olarak geçer.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "MBRS1100",
+    "aliases": [
+      "MBRS1100T3G",
+      "MBRS130",
+      "MBRS340",
+      "MBR0520",
+      "MBR120",
+      "SS14",
+      "SS34",
+      "STPS",
+      "SK54",
+      "B340",
+      "NRVB"
+    ],
+    "series_prefix": [
+      "MBRS",
+      "MBR0",
+      "MBR1",
+      "SS14",
+      "SS34",
+      "STPS",
+      "B340"
+    ],
+    "temel_bilgiler": {
+      "uretici": "ON Semi / ST / Vishay",
+      "parca_numarasi": "MBRS1100",
+      "komponent_tipi": "Diyot — Schottky güç doğrultucu",
+      "tanim": "Güç Schottky doğrultucu: 1-10 A, düşük ileri düşüm — DC/DC serbest dolaşım (freewheeling) ve ters kutup korumasında."
+    },
+    "ne_ise_yarar": "Anahtarlamalı güç katında bobin akımına serbest dolaşım yolu verir; düşük Vf (~0.4-0.7 V) iletim kaybını azaltır ve hızlı toparlanma anahtarlama kaybını düşürür. Ters kutup korumasında besleme girişine seri konur. Sıcaklıkla ters kaçak akımı belirgin artar — termal tasarımda dikkat gerekir.",
+    "teknik_ozellikler": {
+      "if": "1-10 A",
+      "vr": "20-100 V",
+      "vf": "~0.4-0.7 V",
+      "kullanim": "freewheeling / ters kutup"
+    },
+    "notes": "Kartlarda 30001348/MBRS1100T3G olarak geçer.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "BZX84",
+    "aliases": [
+      "BZX84-C15",
+      "BZX84C",
+      "BZX84-B",
+      "BZT52",
+      "BZT52C",
+      "TZM5221",
+      "TZX",
+      "MMSZ",
+      "MMSZ15T1G",
+      "MMSZ3V6T1G",
+      "MMSZ5231",
+      "1N4728"
+    ],
+    "series_prefix": [
+      "BZX84",
+      "BZT52",
+      "TZM5",
+      "MMSZ",
+      "1N47"
+    ],
+    "temel_bilgiler": {
+      "uretici": "NXP / ON Semi / Vishay",
+      "parca_numarasi": "BZX84",
+      "komponent_tipi": "Diyot — Zener (gerilim referansı / kırpma)",
+      "tanim": "Zener diyot: ters yönde belirli bir gerilimde iletime geçer; gerilim kırpma, basit referans ve aşırı gerilim korumasında.",
+      "urun_ailesi": "BZX84 serisi"
+    },
+    "ne_ise_yarar": "Ters polarmada Zener/çığ kırılması ile gerilimi sabit tutar. Seri bir dirençle akım sınırlandırılır (I_z = (V_in − V_z)/R). Parça numarasındaki sayı kırılma gerilimini verir: BZX84-C15 → 15 V, MMSZ3V6 → 3.6 V, TZM5221B → 2.4 V. Kalıcı akım sınırlaması olmadığı için TVS'in yerini tutmaz (darbe dayanımı düşüktür).",
+    "teknik_ozellikler": {
+      "vz": "2.4 V - 75 V (kod)",
+      "guc": "200 mW - 1 W",
+      "tolerans": "±%2 (B) / ±%5 (C)"
+    },
+    "notes": "Kartlarda 5961-1315-0002/BZX84-C15, 10051481/MMSZ, 10027550-1/TZM5221B olarak geçer.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "SMAJ",
+    "aliases": [
+      "SMBJ",
+      "SMCJ",
+      "SMAJ5",
+      "SMBJ5",
+      "SZ1.5SMC",
+      "SZ1.5SMC43AT3G",
+      "1.5SMC",
+      "1.5KE",
+      "P6KE",
+      "SM6T",
+      "TPSMA",
+      "SMF"
+    ],
+    "series_prefix": [
+      "SMAJ",
+      "SMBJ",
+      "SMCJ",
+      "SZ1.5SMC",
+      "1.5SMC",
+      "1.5KE",
+      "P6KE",
+      "SM6T",
+      "TPSMA"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Littelfuse / Vishay / ON Semi",
+      "parca_numarasi": "SMAJ",
+      "komponent_tipi": "Diyot — TVS (geçici aşırı gerilim bastırıcı)",
+      "tanim": "TVS diyot: yıldırım/anahtarlama kaynaklı geçici aşırı gerilim darbelerini nanosaniyeler içinde kırpar.",
+      "urun_ailesi": "SMAJ serisi"
+    },
+    "ne_ise_yarar": "Zener'e benzer ama **çok büyük darbe akımını** (yüzlerce A, 8/20 µs) emecek şekilde tasarlanmıştır. Normalde yüksek empedanslıdır; kırpma gerilimi (V_BR) aşılınca hızla iletime geçip enerjiyi toprağa akıtır. Güç girişi ve hat arayüzlerinde (RS-485/CAN) ilk savunma hattıdır. Tek yönlü (A son eki) ve çift yönlü (CA) sürümleri vardır.",
+    "teknik_ozellikler": {
+      "guc": "400 W - 1500 W (8/20 µs)",
+      "yon": "tek yönlü / çift yönlü (CA)",
+      "tepki": "< 1 ns"
+    },
+    "notes": "Kartlarda 10062107-17/SZ1.5SMC43AT3G olarak geçer (43 V, 1500 W).",
+    "source": "manuel"
+  },
+  {
+    "part_number": "RCLAMP",
+    "aliases": [
+      "RCLAMP0504M",
+      "RCLAMP0502",
+      "ECLAMP",
+      "ECLAMP2357NQTLT",
+      "PESD",
+      "PESD5V0",
+      "PRTR5V0",
+      "USBLC6",
+      "SP3012",
+      "SP0503",
+      "TPD4E",
+      "TPD2E",
+      "IP4220"
+    ],
+    "series_prefix": [
+      "RCLAMP",
+      "ECLAMP",
+      "PESD",
+      "PRTR",
+      "USBLC",
+      "SP30",
+      "SP05",
+      "TPD4E",
+      "TPD2E",
+      "IP42"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Semtech / Nexperia / ST / TI",
+      "parca_numarasi": "RCLAMP",
+      "komponent_tipi": "Diyot — ESD koruma dizisi (çok kanallı)",
+      "tanim": "Yüksek hızlı hat ESD koruma dizisi: USB/HDMI/Ethernet/SDCard hatlarını IEC 61000-4-2 seviyesinde korur, çok düşük kapasite ekler.",
+      "urun_ailesi": "RCLAMP serisi"
+    },
+    "ne_ise_yarar": "Her kanalda hattan besleme rayına ve toprağa yönlü diyot çifti vardır; ESD darbesi geldiğinde akım hattan değil bu diyotlar üzerinden akar. Yüksek hızlı hatlarda **kanal kapasitesi kritiktir** (0.5-1 pF) — yüksek kapasiteli koruma sinyali bozar. Konnektöre mümkün olduğunca yakın yerleştirilir.",
+    "teknik_ozellikler": {
+      "kanal": "2-6",
+      "esd": "±15-30 kV (hava/temas)",
+      "kapasite": "0.5-3 pF/kanal"
+    },
+    "notes": "Kartlarda 10047919/ECLAMP2357NQTLT ve 10047378/RCLAMP0504M olarak geçer.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "GSD2004",
+    "aliases": [
+      "GSD2004S-V",
+      "BAV99W",
+      "BAW56",
+      "MMBD1503",
+      "BAS40-04",
+      "BAT54S",
+      "BAV70W"
+    ],
+    "series_prefix": [
+      "GSD2004",
+      "BAW56",
+      "BAS40",
+      "MMBD15"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Vishay / Nexperia",
+      "parca_numarasi": "GSD2004",
+      "komponent_tipi": "Diyot — ikili (dual) paket",
+      "tanim": "Tek SOT-23/SOT-363 pakette iki diyot: ortak anot, ortak katot ya da seri bağlı sürümler.",
+      "urun_ailesi": "GSD2004 serisi"
+    },
+    "ne_ise_yarar": "İki diyodun tek pakette olması yer kazandırır ve eşleşmelerini iyileştirir. Ortak katot sürümü OR'lama (iki kaynaktan besleme seçimi), ortak anot sürümü kırpma, seri sürüm ise çift yönlü clamp için kullanılır. Bağlantı biçimi parça numarasının son ekinde belirtilir (-04 ortak anot, -05/-06 ortak katot vb.).",
+    "teknik_ozellikler": {
+      "paket": "SOT-23 / SOT-363",
+      "yapi": "ortak anot / ortak katot / seri"
+    },
+    "notes": "Kartlarda 30000065/GSD2004S-V (DIODE_NW, DUAL) olarak geçer.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "LTST-C191",
+    "aliases": [
+      "LTST-C191KRKT",
+      "LTST-C191KGKT",
+      "LTST-C191KSKT",
+      "LTST-C190",
+      "LTST-C170",
+      "SML-310",
+      "SML-310VTT86",
+      "APT1608",
+      "KP-1608",
+      "150060",
+      "LTST"
+    ],
+    "series_prefix": [
+      "LTST",
+      "SML-3",
+      "SML3",
+      "APT16",
+      "KP-16"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Lite-On / ROHM / Kingbright",
+      "parca_numarasi": "LTST-C191",
+      "komponent_tipi": "Diyot — LED (gösterge)",
+      "tanim": "SMD gösterge LED'i (0603/0805): kırmızı/yeşil/sarı; durum göstergesi olarak seri dirençle sürülür."
+    },
+    "ne_ise_yarar": "İleri polarmada foton yayar. İleri düşümü renge bağlıdır: kırmızı ~1.8-2.0 V, yeşil/sarı ~2.0-2.2 V, mavi/beyaz ~3.0-3.4 V. Akım **mutlaka seri dirençle** sınırlanır: R = (V_ray − V_f)/I_f; tipik 2-10 mA gösterge akımı için 3.3 V rayda 150-1 kΩ. Doğrudan rayla sürülürse LED yanar.",
+    "teknik_ozellikler": {
+      "vf": "1.8-2.2 V (kırmızı/yeşil/sarı)",
+      "if": "2-20 mA",
+      "kilif": "0603 / 0805"
+    },
+    "notes": "Kartlarda 10023853 (RED), 10023855 (GRN), 10023854 (YLW) olarak geçer; ROHM SML-310VTT86 muadildir.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "PD-1064",
+    "aliases": [
+      "FOTODIYOT",
+      "PHOTODIODE",
+      "BPW34",
+      "SFH2430",
+      "VBPW34",
+      "S1223",
+      "PDB-C",
+      "OP999"
+    ],
+    "temel_bilgiler": {
+      "uretici": "çeşitli",
+      "parca_numarasi": "PD-1064",
+      "komponent_tipi": "Diyot — foto diyot (ışık algılayıcı)",
+      "tanim": "Işığı akıma çeviren ters polarmalı diyot; optik algılama ve alıcı ön uçlarında transempedans yükselteçle kullanılır."
+    },
+    "ne_ise_yarar": "Ters polarmada üzerine düşen fotonlar elektron-boşluk çifti üretir; oluşan foto akım ışık şiddetiyle orantılıdır (nA-µA mertebesinde). Bu akım transempedans yükselteç (TIA) ile gerilime çevrilir. Ters polarma gerilimi bileşke kapasitesini düşürüp bant genişliğini artırır.",
+    "teknik_ozellikler": {
+      "cikis": "foto akım (nA-µA)",
+      "polarma": "ters",
+      "okuma": "TIA (transempedans yükselteç)"
+    },
+    "notes": "Kartlarda 10108631 'FOTO DIYOT (1064NM, 25NS)' olarak geçer — 1064 nm dalga boyu, 25 ns tepki.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "MURS",
+    "aliases": [
+      "MURS120",
+      "MURA",
+      "US1M",
+      "ES1J",
+      "RS1M",
+      "FR107",
+      "UF4007",
+      "1N4007",
+      "1N4001",
+      "S1M",
+      "M7"
+    ],
+    "series_prefix": [
+      "MURS",
+      "MURA",
+      "US1",
+      "ES1",
+      "RS1",
+      "FR10",
+      "UF40",
+      "1N400",
+      "1N4007"
+    ],
+    "temel_bilgiler": {
+      "uretici": "ON Semi / Vishay / Diodes Inc",
+      "parca_numarasi": "MURS",
+      "komponent_tipi": "Diyot — doğrultucu (standart / hızlı)",
+      "tanim": "Genel amaçlı güç doğrultucu: 1N400x standart, UF/ES/MUR serileri hızlı toparlanmalı sürümlerdir.",
+      "urun_ailesi": "MURS serisi"
+    },
+    "ne_ise_yarar": "AC'yi DC'ye çevirmede ve endüktif yüklerde serbest dolaşımda kullanılır. Standart doğrultucular (1N4007) 50 Hz şebeke için uygundur; anahtarlamalı devrelerde ters toparlanma süresi uzun olduğundan kayıp ve gürültü üretir — orada hızlı (ultrafast, t_rr < 75 ns) sürümler kullanılmalıdır.",
+    "teknik_ozellikler": {
+      "if": "1-3 A",
+      "vr": "50-1000 V",
+      "trr": "standart >1 µs / ultrafast <75 ns"
+    },
+    "source": "manuel"
+  }
+]

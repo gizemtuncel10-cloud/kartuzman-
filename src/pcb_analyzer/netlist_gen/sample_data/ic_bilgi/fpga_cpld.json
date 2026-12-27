@@ -1,0 +1,491 @@
+[
+  {
+    "part_number": "5CEFA4F23",
+    "aliases": [
+      "5CEFA4",
+      "5CEFA4F23I7N",
+      "5CEFA4F23C8N",
+      "5CEFA4F23C7N"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Altera (Intel)",
+      "parca_numarasi": "5CEFA4F23",
+      "komponent_tipi": "FPGA — Cyclone V E ailesi (49K LE)",
+      "tanim": "Cyclone V E orta boy FPGA: ~49K lojik eleman, 224 kullanıcı I/O (F23 kılıf), 3.3 V I/O / 1.1 V çekirdek; 28 nm düşük güç ailesi."
+    },
+    "ne_ise_yarar": "SRAM tabanlıdır — açılışta konfigürasyonunu harici flaştan (tipik EPCQ, Active Serial x1/x4) ya da JTAG'den yükler; güç kesilince yapılandırma silinir. İçinde ALM tabanlı lojik dokusu, M10K blok RAM'ler, DSP çarpanları ve kesirli PLL'ler bulunur. MSEL pinleri konfigürasyon modunu, nCONFIG/nSTATUS/CONF_DONE hattı yükleme el sıkışmasını yönetir.",
+    "teknik_ozellikler": {
+      "lojik": "~49K LE",
+      "io": "224 (F23-484 BGA)",
+      "cekirdek": "1.1 V",
+      "konfig": "AS x1/x4 (EPCQ) / JTAG",
+      "aile": "Cyclone V E (5CEFA4)",
+      "Besleme gerilimi aralığı": "VCC (çekirdek): 1.07-1.13 V · VCCPGM (konfigürasyon): 1.71-3.465 V · VCCIO (banka): 1.14-3.465 V · VCCA_FPLL (PLL): 2.375-2.625 V",
+      "Önerilen besleme gerilimi": "VCC (çekirdek): 1.1 V · VCCPGM (konfigürasyon): 1.8 V · VCCIO (banka): 3.3 V · VCCA_FPLL (PLL): 2.5 V",
+      "Besleme akımı": "VCC (çekirdek): tipik 500 mA, azami 2000 mA · VCCPGM (konfigürasyon): 30 mA · VCCIO (banka): tipik 100 mA, azami 400 mA · VCCA_FPLL (PLL): tipik 30 mA, azami 80 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (çekirdek)",
+          "v_min": 1.07,
+          "v_typ": 1.1,
+          "v_max": 1.13,
+          "i_typ_ma": 500,
+          "i_max_ma": 2000,
+          "note": "tasarıma göre değişir — Altera/Intel PowerPlay ile hesaplanmalı"
+        },
+        {
+          "name": "VCCPGM (konfigürasyon)",
+          "v_min": 1.71,
+          "v_typ": 1.8,
+          "v_max": 3.465,
+          "i_typ_ma": 30
+        },
+        {
+          "name": "VCCIO (banka)",
+          "v_min": 1.14,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 100,
+          "i_max_ma": 400
+        },
+        {
+          "name": "VCCA_FPLL (PLL)",
+          "v_min": 2.375,
+          "v_typ": 2.5,
+          "v_max": 2.625,
+          "i_typ_ma": 30,
+          "i_max_ma": 80
+        }
+      ],
+      "note": "akımlar mertebe göstergesidir; kesin bütçe üretici güç aracıyla çıkarılmalıdır"
+    },
+    "notes": "Kartlarda 30001242 'FPGA(49K-LE,224-I/O,3.3V/1.1V,CYC_5)' olarak geçer; konfigürasyon flaşı EPCQ256'dır. JTAG zinciri üzerinden hem FPGA hem (SFL ile) flash programlanır.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "EP4CE22",
+    "aliases": [
+      "EP4CE22F17C6N",
+      "EP4CE22E22C8N",
+      "EP4CE22F17I7N"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Altera (Intel)",
+      "parca_numarasi": "EP4CE22",
+      "komponent_tipi": "FPGA — Cyclone IV E ailesi (22K LE)",
+      "tanim": "Cyclone IV E: 22K lojik elemanlı, 60 nm, düşük maliyet/güç FPGA; 3.3 V toleranslı I/O ve 1.2 V çekirdek."
+    },
+    "ne_ise_yarar": "SRAM tabanlı; açılışta EPCS/EPCQ seri flaştan (AS modu) veya JTAG'den yüklenir. LE tabanlı doku, M9K blok RAM, 18×18 çarpanlar ve 4 PLL içerir. Aynı ailenin diğer boyları (EP4CE6…EP4CE115) aynı mimariyi paylaşır.",
+    "teknik_ozellikler": {
+      "lojik": "22K LE",
+      "ram": "594 Kbit M9K",
+      "cekirdek": "1.2 V",
+      "konfig": "AS (EPCS) / JTAG",
+      "aile": "Cyclone IV E",
+      "Besleme gerilimi aralığı": "VCCINT (çekirdek): 1.15-1.25 V · VCCIO (banka): 1.14-3.465 V · VCCA (PLL analog): 2.375-2.625 V",
+      "Önerilen besleme gerilimi": "VCCINT (çekirdek): 1.2 V · VCCIO (banka): 3.3 V · VCCA (PLL analog): 2.5 V",
+      "Besleme akımı": "VCCINT (çekirdek): tipik 100 mA, azami 600 mA · VCCIO (banka): tipik 50 mA, azami 300 mA · VCCA (PLL analog): tipik 25 mA, azami 60 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCCINT (çekirdek)",
+          "v_min": 1.15,
+          "v_typ": 1.2,
+          "v_max": 1.25,
+          "i_typ_ma": 100,
+          "i_max_ma": 600,
+          "note": "tasarım yoğunluğuna ve saat frekansına bağlı"
+        },
+        {
+          "name": "VCCIO (banka)",
+          "v_min": 1.14,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 50,
+          "i_max_ma": 300
+        },
+        {
+          "name": "VCCA (PLL analog)",
+          "v_min": 2.375,
+          "v_typ": 2.5,
+          "v_max": 2.625,
+          "i_typ_ma": 25,
+          "i_max_ma": 60
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "10CL025",
+    "aliases": [
+      "10CL025YU256I7G",
+      "10CL025YE144C8G"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Intel (Altera)",
+      "parca_numarasi": "10CL025",
+      "komponent_tipi": "FPGA — Cyclone 10 LP ailesi (25K LE)",
+      "tanim": "Cyclone 10 LP: Cyclone IV mimarisinin güncel devamı; 25K LE, düşük güç, küçük kılıf seçenekleri."
+    },
+    "ne_ise_yarar": "SRAM tabanlı, AS (EPCQ) veya JTAG ile yapılandırılır; LE dokusu, M9K RAM ve PLL yapısı Cyclone IV E ile aynı akış ve araçlarla (Quartus) kullanılır. Basit köprüleme/kontrol uygulamalarının standart tercihi.",
+    "teknik_ozellikler": {
+      "lojik": "25K LE",
+      "cekirdek": "1.2 V",
+      "konfig": "AS / JTAG",
+      "aile": "Cyclone 10 LP",
+      "Besleme gerilimi aralığı": "VCCINT (çekirdek): 1.15-1.25 V · VCCIO (banka): 1.14-3.465 V · VCCA (PLL): 2.375-2.625 V",
+      "Önerilen besleme gerilimi": "VCCINT (çekirdek): 1.2 V · VCCIO (banka): 3.3 V · VCCA (PLL): 2.5 V",
+      "Besleme akımı": "VCCINT (çekirdek): tipik 120 mA, azami 700 mA · VCCIO (banka): tipik 50 mA, azami 300 mA · VCCA (PLL): tipik 25 mA, azami 60 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCCINT (çekirdek)",
+          "v_min": 1.15,
+          "v_typ": 1.2,
+          "v_max": 1.25,
+          "i_typ_ma": 120,
+          "i_max_ma": 700
+        },
+        {
+          "name": "VCCIO (banka)",
+          "v_min": 1.14,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 50,
+          "i_max_ma": 300
+        },
+        {
+          "name": "VCCA (PLL)",
+          "v_min": 2.375,
+          "v_typ": 2.5,
+          "v_max": 2.625,
+          "i_typ_ma": 25,
+          "i_max_ma": 60
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "10M08SA",
+    "aliases": [
+      "10M08SAE144C8G",
+      "10M08SCE144C8G",
+      "10M08DAF484C8G"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Intel (Altera)",
+      "parca_numarasi": "10M08SA",
+      "komponent_tipi": "FPGA — MAX 10 ailesi (8K LE, dahili konfigürasyon flaşı)",
+      "tanim": "MAX 10: konfigürasyon flaşı ÇİP İÇİNDE olan 'anında açılan' FPGA — harici EPCS/EPCQ gerekmez; 8K LE, ADC'li sürümler mevcut."
+    },
+    "ne_ise_yarar": "Dahili flash açılışta SRAM dokusunu mikro saniyeler içinde yükler (instant-on); iki imaj (dual boot) saklanabilir. LE dokusu, M9K RAM, PLL ve (bazı sürümlerde) 12-bit ADC blokları içerir. Bu yönüyle CPLD gibi tek çip çalışır ama kapasitesi FPGA sınıfındadır.",
+    "teknik_ozellikler": {
+      "lojik": "8K LE",
+      "konfig": "dahili flash (instant-on, dual image)",
+      "cekirdek": "1.2 V (SA: tek besleme 3.3 V)",
+      "aile": "MAX 10",
+      "Besleme gerilimi aralığı": "VCCINT (çekirdek, tek besleme sürümü): 3-3.6 V · VCCIO (banka): 1.14-3.465 V",
+      "Önerilen besleme gerilimi": "VCCINT (çekirdek, tek besleme sürümü): 3.3 V · VCCIO (banka): 3.3 V",
+      "Besleme akımı": "VCCINT (çekirdek, tek besleme sürümü): tipik 80 mA, azami 250 mA · VCCIO (banka): tipik 40 mA, azami 200 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCCINT (çekirdek, tek besleme sürümü)",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 80,
+          "i_max_ma": 250,
+          "note": "MAX 10'un tek besleme (SA) sürümü; DA sürümünde çekirdek 1.2 V ayrıdır"
+        },
+        {
+          "name": "VCCIO (banka)",
+          "v_min": 1.14,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 40,
+          "i_max_ma": 200
+        }
+      ],
+      "note": "dahili flash sayesinde harici konfigürasyon belleği gerekmez (instant-on)"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "EPCS16",
+    "aliases": [
+      "EPCS16SI8N",
+      "EPCS16N",
+      "EPCS64SI16N",
+      "EPCS4SI8N"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Altera (Intel)",
+      "parca_numarasi": "EPCS16",
+      "komponent_tipi": "FPGA konfigürasyon flash (Active Serial x1)",
+      "tanim": "Cyclone II/III/IV nesli FPGA'ların seri (AS x1) konfigürasyon flaşı; SPI tabanlı, EPCQ'nun öncülü."
+    },
+    "ne_ise_yarar": "FPGA açılışta DCLK üretip ASDI/DATA hattından bit akışını okur; programlaması JTAG üzerinden FPGA aracılığıyla (Serial Flash Loader) yapılır. Komutları standart SPI flash'a benzer; tek veri hattıyla (x1) çalışır.",
+    "teknik_ozellikler": {
+      "kapasite": "16 Mbit (EPCS16; 1/4/64 Mbit kardeşleri var)",
+      "arayuz": "Active Serial x1",
+      "besleme": "3.3 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 15 mA, azami 30 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 15,
+          "i_max_ma": 30,
+          "note": "okuma sırasında; bekleme <50 µA"
+        }
+      ],
+      "note": "FPGA konfigürasyon flash'ı — AS modunda FPGA tarafından okunur"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "A3P1000",
+    "aliases": [
+      "A3P1000-2FG256I",
+      "A3P1000-FG256",
+      "A3P1000-1FG256"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microsemi (Actel/Microchip)",
+      "parca_numarasi": "A3P1000",
+      "komponent_tipi": "Flash tabanlı FPGA — ProASIC3 ailesi (1M kapı)",
+      "tanim": "ProASIC3 A3P1000: 1 milyon kapılık FLASH tabanlı FPGA — konfigürasyonu çip içinde kalıcıdır, açılışta anında çalışır, harici konfigürasyon flaşı gerekmez."
+    },
+    "ne_ise_yarar": "Lojik dokusu flash hücreleriyle programlanır: güç kesilse de tasarım silinmez (SRAM FPGA'lardaki bit akışı yükleme adımı yoktur), tek olay etkilerine (SEU) karşı da doğal olarak dayanıklıdır. Programlama JTAG üzerinden (FlashPro) yapılır; VersaTile lojik hücreleri, blok RAM ve PLL içerir. 1.5 V çekirdek, 1.5-3.3 V I/O bankaları.",
+    "teknik_ozellikler": {
+      "kapasite": "1M sistem kapısı",
+      "io": "154 (FG256)",
+      "cekirdek": "1.5 V",
+      "konfig": "dahili flash (JTAG/FlashPro)",
+      "aile": "ProASIC3",
+      "Besleme gerilimi aralığı": "VCC (çekirdek): 1.425-1.575 V · VCCI (I/O bankası): 1.4-3.6 V",
+      "Önerilen besleme gerilimi": "VCC (çekirdek): 1.5 V · VCCI (I/O bankası): 3.3 V",
+      "Besleme akımı": "VCC (çekirdek): tipik 80 mA, azami 400 mA · VCCI (I/O bankası): tipik 40 mA, azami 200 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (çekirdek)",
+          "v_min": 1.425,
+          "v_typ": 1.5,
+          "v_max": 1.575,
+          "i_typ_ma": 80,
+          "i_max_ma": 400,
+          "note": "flash tabanlı — statik güç çok düşük, konfigürasyon belleği gerekmez"
+        },
+        {
+          "name": "VCCI (I/O bankası)",
+          "v_min": 1.4,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 40,
+          "i_max_ma": 200
+        }
+      ]
+    },
+    "notes": "Kartlarda 5961-5133-1000 'CPLD(1M,177-I/O,PASIC3)' etiketiyle geçer — teknik olarak flash tabanlı FPGA'dır ama kalıcı konfigürasyonu nedeniyle CPLD gibi kullanılır.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "EPM240",
+    "aliases": [
+      "EPM240T100C5N",
+      "EPM240T100I5N",
+      "EPM240GT100C5N",
+      "EPM570T100C5N"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Altera (Intel)",
+      "parca_numarasi": "EPM240",
+      "komponent_tipi": "CPLD — MAX II ailesi (240 LE)",
+      "tanim": "MAX II EPM240: 240 lojik elemanlı, anında açılan CPLD; dahili flaşı sayesinde tek çip çalışır, glue-logic'in standart parçası."
+    },
+    "ne_ise_yarar": "Konfigürasyon dahili flash'ta saklanır ve açılışta anında yüklenir; JTAG ile programlanır. Klasik makro hücreli CPLD'lerin aksine içi küçük bir FPGA dokusudur (LUT tabanlı LE'ler + UFM kullanıcı flaşı). Seviye uyumlu I/O bankalarıyla reset/adres çözme/bus köprüleme işlerinde kullanılır.",
+    "teknik_ozellikler": {
+      "lojik": "240 LE (EPM570: 570)",
+      "konfig": "dahili flash, JTAG",
+      "besleme": "3.3/2.5 V (G: 1.8 V çekirdek)",
+      "aile": "MAX II",
+      "Önerilen besleme gerilimi": "VCCINT: 3.3 V · VCCIO (banka): 3.3 V",
+      "Besleme akımı": "VCCINT: tipik 2 mA, azami 20 mA · VCCIO (banka): tipik 5 mA, azami 50 mA",
+      "Pin başına azami çıkış akımı": "25 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCCINT",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 2,
+          "i_max_ma": 20,
+          "note": "EPM240T (3.3 V) sürümü; EPM240ZM (G) sürümünde çekirdek 1.8 V'tur"
+        },
+        {
+          "name": "VCCIO (banka)",
+          "v_min": 1.5,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 5,
+          "i_max_ma": 50
+        }
+      ],
+      "io_current_max_ma": 25
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "5M570Z",
+    "aliases": [
+      "5M570ZT100C5N",
+      "5M570ZT144C5N",
+      "5M240ZT100C5N"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Altera (Intel)",
+      "parca_numarasi": "5M570Z",
+      "komponent_tipi": "CPLD — MAX V ailesi (570 LE)",
+      "tanim": "MAX V 5M570Z: MAX II'nin düşük güçlü devamı; 570 LE, dahili flash, mikroamper sınıfı bekleme akımı."
+    },
+    "ne_ise_yarar": "MAX II ile aynı LUT tabanlı mimari ve JTAG programlama; Z sürümleri çok düşük statik güç için optimize edilmiştir. Sürekli enerjili kartlarda güç sıralama, reset ve küçük durum makineleri için tercih edilir.",
+    "teknik_ozellikler": {
+      "lojik": "570 LE",
+      "guc": "~µA sınıfı bekleme",
+      "konfig": "dahili flash, JTAG",
+      "aile": "MAX V",
+      "Besleme gerilimi aralığı": "VCCINT: 1.71-1.89 V · VCCIO (banka): 1.425-3.465 V",
+      "Önerilen besleme gerilimi": "VCCINT: 1.8 V · VCCIO (banka): 3.3 V",
+      "Besleme akımı": "VCCINT: tipik 0.05 mA, azami 5 mA · VCCIO (banka): tipik 5 mA, azami 40 mA",
+      "Pin başına azami çıkış akımı": "25 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCCINT",
+          "v_min": 1.71,
+          "v_typ": 1.8,
+          "v_max": 1.89,
+          "i_typ_ma": 0.05,
+          "i_max_ma": 5,
+          "note": "MAX V — bekleme akımı µA sınıfında"
+        },
+        {
+          "name": "VCCIO (banka)",
+          "v_min": 1.425,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 5,
+          "i_max_ma": 40
+        }
+      ],
+      "io_current_max_ma": 25
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "EPM7128S",
+    "aliases": [
+      "EPM7128SLC84-15",
+      "EPM7128STC100-10",
+      "EPM7128SQC160-15"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Altera (Intel)",
+      "parca_numarasi": "EPM7128S",
+      "komponent_tipi": "CPLD — MAX 7000S ailesi (128 makro hücre, 5 V)",
+      "tanim": "Klasik 5 V CPLD: 128 makro hücre, EEPROM tabanlı, ISP (JTAG) programlamalı — eski nesil askeri/endüstriyel kartların standart lojiği."
+    },
+    "ne_ise_yarar": "Sum-of-products makro hücreleri ve programlanabilir bağlantı matrisi (PIA) EEPROM ile yapılandırılır; kalıcıdır ve anında açılır. 5 V I/O ile eski TTL sistemlere doğrudan bağlanır; JTAG zincirinden ISP ile programlanır.",
+    "teknik_ozellikler": {
+      "lojik": "128 makro hücre",
+      "besleme": "5 V",
+      "konfig": "EEPROM (ISP/JTAG)",
+      "aile": "MAX 7000S",
+      "Önerilen besleme gerilimi": "VCC: 5 V",
+      "Besleme akımı": "VCC: tipik 40 mA, azami 120 mA",
+      "Pin başına azami çıkış akımı": "25 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 4.75,
+          "v_typ": 5.0,
+          "v_max": 5.25,
+          "i_typ_ma": 40,
+          "i_max_ma": 120,
+          "note": "5 V ailesi — 3.3 V sistemlerle arayüzde seviye uyumu gerekir"
+        }
+      ],
+      "io_current_max_ma": 25
+    },
+    "notes": "Eski kartların bakımında sık karşılaşılır; modern muadili MAX II/V'dir.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "XC2C64A",
+    "aliases": [
+      "XC2C64A-7VQ100C",
+      "XC2C64A-5VQ44C",
+      "XC2C128-7VQ100C"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Xilinx (AMD)",
+      "parca_numarasi": "XC2C64A",
+      "komponent_tipi": "CPLD — CoolRunner-II ailesi (64 makro hücre)",
+      "tanim": "CoolRunner-II: çok düşük güçlü 1.8 V çekirdekli CPLD; 64 makro hücre, pil beslemeli/taşınabilir sistemlerde yaygın."
+    },
+    "ne_ise_yarar": "PLA tabanlı makro hücre dokusu dahili flash ile yapılandırılır; statik akımı mikroamper altındadır. I/O bankaları 1.5-3.3 V standartlarını destekler; JTAG ile programlanır.",
+    "teknik_ozellikler": {
+      "lojik": "64 makro hücre",
+      "cekirdek": "1.8 V",
+      "guc": "<1 µA statik",
+      "aile": "CoolRunner-II",
+      "Besleme gerilimi aralığı": "VCCINT: 1.7-1.9 V · VCCIO (banka): 1.4-3.465 V",
+      "Önerilen besleme gerilimi": "VCCINT: 1.8 V · VCCIO (banka): 3.3 V",
+      "Besleme akımı": "VCCINT: tipik 0.03 mA, azami 3 mA · VCCIO (banka): tipik 5 mA, azami 40 mA",
+      "Pin başına azami çıkış akımı": "24 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCCINT",
+          "v_min": 1.7,
+          "v_typ": 1.8,
+          "v_max": 1.9,
+          "i_typ_ma": 0.03,
+          "i_max_ma": 3,
+          "note": "CoolRunner-II — statik akım <1 µA"
+        },
+        {
+          "name": "VCCIO (banka)",
+          "v_min": 1.4,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 5,
+          "i_max_ma": 40
+        }
+      ],
+      "io_current_max_ma": 24
+    },
+    "source": "manuel"
+  }
+]

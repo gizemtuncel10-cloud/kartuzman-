@@ -188,6 +188,10 @@ class AppConfig:
     last_netlist_path: str = ""
     last_datasheet_dir: str = ""
     output_dir: str = ""
+    # Netlist kaynağı (kullanıcı isteği, 2026-12-27): "generate" = kaynak dosyalardan (ODB++, BOM, KiCad, Altium…)
+    # üret; "file" = hazır netlist.json seç.
+    netlist_source: str = "generate"
+    last_source_paths: list[str] = field(default_factory=list)
 
     def model(self, model_id: str) -> ModelConfig:
         for m in self.models:
@@ -226,6 +230,12 @@ class AppConfig:
         for name in ("last_netlist_path", "last_datasheet_dir", "output_dir"):
             if isinstance(data.get(name), str):
                 setattr(cfg, name, data[name])
+        if data.get("netlist_source") in ("generate", "file"):
+            cfg.netlist_source = data["netlist_source"]
+        elif data.get("last_netlist_path"):
+            cfg.netlist_source = "file"          # eski ayar: hazır netlist seçilmişti, öyle kalsın
+        if isinstance(data.get("last_source_paths"), list):
+            cfg.last_source_paths = [str(x) for x in data["last_source_paths"] if isinstance(x, str)]
         return cfg
 
 

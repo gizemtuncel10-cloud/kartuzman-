@@ -1,0 +1,1232 @@
+[
+  {
+    "part_number": "PC817",
+    "aliases": [
+      "PC817C",
+      "EL817",
+      "LTV-817"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Sharp / Everlight (çok kaynaklı)",
+      "parca_numarasi": "PC817",
+      "komponent_tipi": "Optokuplör — tek kanal, fototransistör çıkışlı",
+      "tanim": "LED + fototransistör ile galvanik yalıtım; 5 kV izolasyon, CTR %50-600, tipik 5 mA LED akımıyla sürülür. DIP4/SMD4."
+    },
+    "ne_ise_yarar": "Giriş tarafındaki LED (pin 1 anot, 2 katot) ışık üretir; çıkış tarafındaki fototransistör (4 kollektör, 3 emitör) bu ışıkla iletime geçer. Aktarım oranı CTR = Ic/If (tipik %50-600) sıcaklık ve yaşlanmayla düşer, bu yüzden tasarımda en kötü CTR alınır. LED seri direnci If ≈ (V_kaynak − 1.2 V) / R ile hesaplanır; 5 V'ta 330-1k tipiktir. Fototransistör hızı düşüktür (~4 µs) — hızlı veri için 6N137 kullanılır.",
+    "teknik_ozellikler": {
+      "izolasyon": "5 kV RMS",
+      "led_akimi": "tipik 5-20 mA (V_F ≈ 1.2 V)",
+      "cikis": "35 V / 50 mA fototransistör",
+      "ctr": "%50-600 (sınıfa göre)",
+      "hiz": "~4 µs (yavaş — güç/durum yalıtımı için)"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "Anot",
+        "tip": "input",
+        "gorev": "LED +",
+        "elektriksel": "azami 50 mA · LED ileri akımı: tipik 5-20 mA, azami 50 mA; V_F ≈ 1.2 V"
+      },
+      {
+        "pin": "2",
+        "ad": "Katot",
+        "tip": "input",
+        "gorev": "LED −"
+      },
+      {
+        "pin": "3",
+        "ad": "Emitör",
+        "tip": "output",
+        "gorev": "Çıkış −",
+        "elektriksel": "emitör"
+      },
+      {
+        "pin": "4",
+        "ad": "Kollektör",
+        "tip": "open_collector",
+        "gorev": "Çıkış +",
+        "elektriksel": "azami 35 V · azami 50 mA · kollektör-emitör azami 35 V; pull-up gerekir"
+      }
+    ],
+    "electrical": {
+      "supply": [],
+      "pins": {
+        "1": {
+          "type": "input",
+          "i_max_ma": 50,
+          "note": "LED ileri akımı: tipik 5-20 mA, azami 50 mA; V_F ≈ 1.2 V"
+        },
+        "2": {
+          "type": "input"
+        },
+        "3": {
+          "type": "output",
+          "note": "emitör"
+        },
+        "4": {
+          "type": "open_collector",
+          "i_max_ma": 50,
+          "v_max": 35.0,
+          "note": "kollektör-emitör azami 35 V; pull-up gerekir"
+        }
+      },
+      "isolation_v": 5000
+    },
+    "notes": "LED tarafında SERİ DİRENÇ zorunludur. Çıkış açık kollektördür; pull-up gerekir. Hızlı haberleşme (SPI/UART >100 kbps) için uygun değildir — 6N137 ya da dijital izolatör kullanın.",
+    "datasheet": "PC817 datasheet (Sharp)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "6N137",
+    "aliases": [
+      "6N137S",
+      "HCPL-2601"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Broadcom / Lite-On (çok kaynaklı)",
+      "parca_numarasi": "6N137",
+      "komponent_tipi": "Optokuplör — yüksek hızlı, lojik çıkışlı (10 Mbit/s)",
+      "tanim": "Dahili yükselteç ve açık kollektör lojik çıkışıyla 10 Mbit/s'e kadar yalıtımlı veri aktarımı; enable girişi vardır. 5 V lojik besleme."
+    },
+    "ne_ise_yarar": "Giriş LED'i sürülür; alıcı taraftaki fotodiyot + yükselteç + Schmitt katı, çıkışı açık kollektör lojik seviyeye çevirir (pull-up gerekir, tipik 1k). Enable (pin 7) HIGH iken çıkış aktiftir. Yüksek hız için LED akımı 6.3-15 mA arasında tutulur ve VCC ucuna yakın 100 nF kondansatör şarttır. CAN/RS-485/SPI yalıtımında ve kapı sürücü geri beslemesinde yaygındır.",
+    "teknik_ozellikler": {
+      "izolasyon": "5 kV RMS",
+      "hiz": "10 Mbit/s",
+      "besleme": "4.5-5.5 V (çıkış tarafı)",
+      "led_akimi": "6.3-15 mA",
+      "cikis": "açık kollektör, pull-up gerekir",
+      "Önerilen besleme gerilimi": "VCC (çıkış tarafı): 5 V",
+      "Besleme akımı": "VCC (çıkış tarafı): tipik 6.5 mA, azami 15 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "2",
+        "ad": "Anot",
+        "tip": "input",
+        "gorev": "LED +",
+        "elektriksel": "azami 20 mA · LED akımı 6.3-15 mA (hız için); V_F ≈ 1.4 V"
+      },
+      {
+        "pin": "3",
+        "ad": "Katot",
+        "gorev": "LED −"
+      },
+      {
+        "pin": "4",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "5",
+        "ad": "GND",
+        "tip": "power_in",
+        "gorev": "Çıkış tarafı"
+      },
+      {
+        "pin": "6",
+        "ad": "VO",
+        "tip": "open_collector",
+        "gorev": "Çıkış, açık kollektör",
+        "elektriksel": "azami 13 mA · pull-up gerekir (tipik 1k)"
+      },
+      {
+        "pin": "7",
+        "ad": "VE",
+        "tip": "input",
+        "gorev": "Enable",
+        "elektriksel": "enable — kullanılmıyorsa VCC'ye"
+      },
+      {
+        "pin": "8",
+        "ad": "VCC",
+        "tip": "power_in",
+        "gorev": "Çıkış tarafı besleme",
+        "elektriksel": "azami 5.5 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (çıkış tarafı)",
+          "pins": [
+            "8"
+          ],
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 6.5,
+          "i_max_ma": 15
+        }
+      ],
+      "ground_pins": [
+        "5"
+      ],
+      "pins": {
+        "2": {
+          "type": "input",
+          "i_max_ma": 20,
+          "note": "LED akımı 6.3-15 mA (hız için); V_F ≈ 1.4 V"
+        },
+        "5": {
+          "type": "gnd"
+        },
+        "6": {
+          "type": "open_collector",
+          "i_max_ma": 13,
+          "note": "pull-up gerekir (tipik 1k)"
+        },
+        "7": {
+          "type": "input",
+          "note": "enable — kullanılmıyorsa VCC'ye"
+        },
+        "8": {
+          "type": "power_in",
+          "v_max": 5.5
+        }
+      },
+      "isolation_v": 5000
+    },
+    "notes": "Çıkışta pull-up yoksa hiç sinyal alınmaz — en sık hata budur. VCC-GND arası 100 nF seramik kondansatör pin dibinde olmalıdır.",
+    "datasheet": "6N137 datasheet (Broadcom)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "TLP250",
+    "aliases": [
+      "TLP250H",
+      "TLP350"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Toshiba",
+      "parca_numarasi": "TLP250",
+      "komponent_tipi": "Optokuplör — izoleli kapı sürücü (IGBT/MOSFET)",
+      "tanim": "Yalıtımlı kapı sürücü: ±0.5 A tepe çıkış akımı, 10-35 V sürücü beslemesi, 2.5 kV izolasyon. IGBT ve güç MOSFET kapılarını yalıtımlı sürer."
+    },
+    "ne_ise_yarar": "Giriş LED'i sürüldüğünde çıkış katı totem-pole olarak VCC'ye çeker; LED sönünce çıkış GND'ye (ya da negatif rayına) çekilir. Motor sürücü ve invertörlerde üst taraf IGBT'yi yüzer besleme ile sürmek için kullanılır — her kanalın kendi yalıtılmış DC/DC beslemesi olur. Çıkış akımı (±0.5 A) kapı yükünü hızlı doldurup boşaltmaya yeter; daha büyük IGBT'lerde harici tampon eklenir.",
+    "teknik_ozellikler": {
+      "izolasyon": "2.5 kV RMS",
+      "besleme": "10-35 V",
+      "kapi_akimi": "±0.5 A tepe",
+      "gecikme": "~0.5 µs",
+      "led_akimi": "7-10 mA",
+      "Önerilen besleme gerilimi": "VCC (sürücü): 15 V",
+      "Besleme akımı": "VCC (sürücü): tipik 7 mA, azami 11 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "2",
+        "ad": "Anot",
+        "tip": "input",
+        "gorev": "LED +",
+        "elektriksel": "azami 20 mA · LED akımı tipik 7-10 mA"
+      },
+      {
+        "pin": "3",
+        "ad": "Katot",
+        "gorev": "LED −"
+      },
+      {
+        "pin": "4",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "5",
+        "ad": "GND",
+        "tip": "power_in",
+        "gorev": "Çıkış tarafı / kapı dönüşü"
+      },
+      {
+        "pin": "6",
+        "ad": "VO",
+        "tip": "output",
+        "gorev": "Kapı çıkışı",
+        "elektriksel": "azami 500 mA"
+      },
+      {
+        "pin": "7",
+        "ad": "VO",
+        "tip": "output",
+        "gorev": "Kapı çıkışı — 6 ile birleşik",
+        "elektriksel": "azami 500 mA"
+      },
+      {
+        "pin": "8",
+        "ad": "VCC",
+        "tip": "power_in",
+        "gorev": "Çıkış tarafı besleme",
+        "elektriksel": "azami 35 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (sürücü)",
+          "pins": [
+            "8"
+          ],
+          "v_min": 10.0,
+          "v_typ": 15.0,
+          "v_max": 35.0,
+          "i_typ_ma": 7,
+          "i_max_ma": 11,
+          "note": "kapı yükü ve anahtarlama frekansıyla artar"
+        }
+      ],
+      "ground_pins": [
+        "5"
+      ],
+      "pins": {
+        "2": {
+          "type": "input",
+          "i_max_ma": 20,
+          "note": "LED akımı tipik 7-10 mA"
+        },
+        "5": {
+          "type": "gnd"
+        },
+        "6": {
+          "type": "output",
+          "i_max_ma": 500
+        },
+        "7": {
+          "type": "output",
+          "i_max_ma": 500
+        },
+        "8": {
+          "type": "power_in",
+          "v_max": 35.0
+        }
+      },
+      "gate_drive_current_ma": {
+        "source": 500,
+        "sink": 500
+      },
+      "isolation_v": 2500
+    },
+    "notes": "Her sürücünün AYRI yalıtılmış beslemesi gerekir (üst taraf için). VCC-GND arasına 100 nF + 10 µF kondansatör pin dibine konmalıdır; kapı akımı darbelidir.",
+    "datasheet": "TLP250 datasheet (Toshiba)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "ISO7721",
+    "aliases": [
+      "ISO7721D",
+      "ISO7721DR",
+      "ISO7721Q"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "ISO7721",
+      "komponent_tipi": "Dijital izolatör — 2 kanal (kapasitif, çift yönlü)",
+      "tanim": "Optokuplör yerine geçen kapasitif dijital izolatör; 100 Mbps'e kadar, 5 kV izolasyon, iki ayrı besleme (VCC1/VCC2) ile seviye çevirme de yapar."
+    },
+    "ne_ise_yarar": "İki taraf, silikon dioksit yalıtkanlı kapasitif bariyerle ayrılır; veri OOK modülasyonuyla bariyerden geçirilir. Optokuplörden farkı: CTR yaşlanması yoktur, gecikme çok düşüktür (~10 ns), akım tüketimi kanal başına birkaç mA'dir. Her tarafın kendi beslemesi olduğundan aynı zamanda seviye çevirici gibi de çalışır (ör. 3.3 V ↔ 5 V). Besleme kesilirse çıkış varsayılan duruma (yüksek ya da düşük — sürüm ekine göre) gider.",
+    "teknik_ozellikler": {
+      "izolasyon": "5 kV RMS (temel/güçlendirilmiş sürümler)",
+      "besleme": "her iki taraf 2.25-5.5 V",
+      "hiz": "100 Mbps",
+      "gecikme": "~11 ns",
+      "kanal": "2 (biri her yönde)",
+      "Önerilen besleme gerilimi": "VCC1 (taraf 1): 3.3 V · VCC2 (taraf 2): 5 V",
+      "Besleme akımı": "VCC1 (taraf 1): tipik 1.5 mA, azami 4 mA · VCC2 (taraf 2): tipik 1.5 mA, azami 4 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "VCC1",
+        "tip": "power_in",
+        "gorev": "Taraf 1 besleme",
+        "elektriksel": "azami 5.5 V"
+      },
+      {
+        "pin": "2",
+        "ad": "INA",
+        "tip": "input",
+        "gorev": "Taraf 1 giriş"
+      },
+      {
+        "pin": "3",
+        "ad": "OUTB",
+        "tip": "output",
+        "gorev": "Taraf 1 çıkış",
+        "elektriksel": "azami 4 mA"
+      },
+      {
+        "pin": "4",
+        "ad": "GND1",
+        "tip": "power_in"
+      },
+      {
+        "pin": "5",
+        "ad": "GND2",
+        "tip": "power_in"
+      },
+      {
+        "pin": "6",
+        "ad": "INB",
+        "tip": "input",
+        "gorev": "Taraf 2 giriş"
+      },
+      {
+        "pin": "7",
+        "ad": "OUTA",
+        "tip": "output",
+        "gorev": "Taraf 2 çıkış",
+        "elektriksel": "azami 4 mA"
+      },
+      {
+        "pin": "8",
+        "ad": "VCC2",
+        "tip": "power_in",
+        "gorev": "Taraf 2 besleme",
+        "elektriksel": "azami 5.5 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC1 (taraf 1)",
+          "pins": [
+            "1"
+          ],
+          "v_min": 2.25,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 1.5,
+          "i_max_ma": 4
+        },
+        {
+          "name": "VCC2 (taraf 2)",
+          "pins": [
+            "8"
+          ],
+          "v_min": 2.25,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 1.5,
+          "i_max_ma": 4
+        }
+      ],
+      "ground_pins": [
+        "4",
+        "5"
+      ],
+      "pins": {
+        "1": {
+          "type": "power_in",
+          "v_max": 5.5
+        },
+        "2": {
+          "type": "input"
+        },
+        "3": {
+          "type": "output",
+          "i_max_ma": 4
+        },
+        "4": {
+          "type": "gnd"
+        },
+        "5": {
+          "type": "gnd"
+        },
+        "6": {
+          "type": "input"
+        },
+        "7": {
+          "type": "output",
+          "i_max_ma": 4
+        },
+        "8": {
+          "type": "power_in",
+          "v_max": 5.5
+        }
+      },
+      "isolation_v": 5000
+    },
+    "notes": "İKİ ayrı GND ve İKİ ayrı besleme şarttır; GND1-GND2 birleştirilirse izolasyon ortadan kalkar. Her VCC ucuna 100 nF pin dibinde gerekir.",
+    "datasheet": "ISO7721 datasheet (TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "ADUM1201",
+    "aliases": [
+      "ADuM1201",
+      "ADUM1201ARZ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "ADUM1201",
+      "komponent_tipi": "Dijital izolatör — 2 kanal (iCoupler, manyetik)",
+      "tanim": "Manyetik (transformatör tabanlı) iki kanallı dijital izolatör; 25 Mbps, 2.5 kV izolasyon, 2.7-5.5 V çift besleme. Bir kanal ileri, bir kanal geri yönde."
+    },
+    "ne_ise_yarar": "Çip üstü mikro transformatörlerle kenar (edge) darbeleri bariyerden geçirilir; alıcı taraf bu darbelerden çıkışı yeniden kurar. Refresh devresi sayesinde DC seviyeler de doğru aktarılır. Optokuplöre göre güç tüketimi ve gecikmesi çok düşüktür, yaşlanma yoktur. Kanal yönleri sabittir (VIA giriş / VOB çıkış gibi) — yön karıştırılırsa hat çalışmaz.",
+    "teknik_ozellikler": {
+      "izolasyon": "2.5 kV RMS",
+      "besleme": "her iki taraf 2.7-5.5 V",
+      "hiz": "25 Mbps",
+      "kanal": "1 ileri + 1 geri",
+      "akim": "~1 mA/kanal @ 1 Mbps",
+      "Önerilen besleme gerilimi": "VDD1 (taraf 1): 3.3 V · VDD2 (taraf 2): 5 V"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "VDD1",
+        "tip": "power_in",
+        "gorev": "Taraf 1 besleme",
+        "elektriksel": "azami 5.5 V"
+      },
+      {
+        "pin": "2",
+        "ad": "GND1",
+        "tip": "power_in"
+      },
+      {
+        "pin": "3",
+        "ad": "VIA",
+        "tip": "input",
+        "gorev": "Taraf 1 giriş"
+      },
+      {
+        "pin": "4",
+        "ad": "VOB",
+        "tip": "output",
+        "gorev": "Taraf 1 çıkış"
+      },
+      {
+        "pin": "5",
+        "ad": "GND1",
+        "tip": "power_in"
+      },
+      {
+        "pin": "6",
+        "ad": "GND2",
+        "tip": "power_in"
+      },
+      {
+        "pin": "7",
+        "ad": "VIB",
+        "tip": "input",
+        "gorev": "Taraf 2 giriş"
+      },
+      {
+        "pin": "8",
+        "ad": "VOA",
+        "tip": "output",
+        "gorev": "Taraf 2 çıkış"
+      },
+      {
+        "pin": "9",
+        "ad": "GND2",
+        "tip": "power_in"
+      },
+      {
+        "pin": "10",
+        "ad": "VDD2",
+        "tip": "power_in",
+        "gorev": "Taraf 2 besleme",
+        "elektriksel": "azami 5.5 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD1 (taraf 1)",
+          "pins": [
+            "1"
+          ],
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 1.0,
+          "i_max_ma": 3.5
+        },
+        {
+          "name": "VDD2 (taraf 2)",
+          "pins": [
+            "10"
+          ],
+          "v_min": 2.7,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 1.0,
+          "i_max_ma": 3.5
+        }
+      ],
+      "ground_pins": [
+        "2",
+        "5",
+        "6",
+        "9"
+      ],
+      "pins": {
+        "1": {
+          "type": "power_in",
+          "v_max": 5.5
+        },
+        "2": {
+          "type": "gnd"
+        },
+        "3": {
+          "type": "input"
+        },
+        "4": {
+          "type": "output"
+        },
+        "5": {
+          "type": "gnd"
+        },
+        "6": {
+          "type": "gnd"
+        },
+        "7": {
+          "type": "input"
+        },
+        "8": {
+          "type": "output"
+        },
+        "9": {
+          "type": "gnd"
+        },
+        "10": {
+          "type": "power_in",
+          "v_max": 5.5
+        }
+      },
+      "isolation_v": 2500
+    },
+    "notes": "Kanal yönleri sabittir — şemada VIA/VOA eşleşmesi kontrol edilmelidir. İki tarafın GND'leri ayrı kalmalıdır.",
+    "datasheet": "ADuM1201 datasheet (ADI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "TPS22918",
+    "aliases": [
+      "TPS22918DBV",
+      "TPS22918T"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TPS22918",
+      "komponent_tipi": "Yük anahtarı (load switch) — 2 A, ayarlanabilir yumuşak başlatma",
+      "tanim": "1-5.5 V girişli tek kanallı P-kanal yük anahtarı; 2 A sürekli, 82 mΩ RDS(on), CT pini ile yumuşak başlatma süresi ayarlanır, dahili çıkış boşaltma direnci vardır."
+    },
+    "ne_ise_yarar": "ON pini HIGH olduğunda dahili MOSFET iletime geçer ve VIN'i VOUT'a bağlar. CT pinine bağlanan kondansatör kapı yükselme hızını yavaşlatarak yumuşak başlatma (soft-start) sağlar — böylece büyük çıkış kondansatörlerinin ani şarj akımı sınırlanır ve besleme rayı çökmez. Anahtar kapandığında QOD (quick output discharge) çıkışı dahili dirençle GND'ye boşaltır. Ray sıralaması (power sequencing) ve alt sistem kapatma için kullanılır.",
+    "teknik_ozellikler": {
+      "giris": "1-5.5 V",
+      "akim": "2 A sürekli",
+      "rds_on": "82 mΩ @ 3.3 V",
+      "bosta_akim": "~5 µA",
+      "ozellik": "ayarlanabilir yumuşak başlatma + hızlı çıkış boşaltma",
+      "Önerilen besleme gerilimi": "VIN: 3.3 V",
+      "Çıkış akımı": "2000 mA (azami)"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "VIN",
+        "tip": "power_in",
+        "gorev": "Giriş",
+        "elektriksel": "azami 5.5 V"
+      },
+      {
+        "pin": "2",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "3",
+        "ad": "ON",
+        "tip": "input",
+        "gorev": "Etkinleştirme",
+        "elektriksel": "azami 5.5 V · ON — boşta bırakılmamalı, dahili pull-down yok"
+      },
+      {
+        "pin": "4",
+        "ad": "CT",
+        "tip": "unspecified",
+        "gorev": "Yumuşak başlatma kondansatörü",
+        "elektriksel": "CT kondansatörü; boş bırakılırsa en hızlı kalkış"
+      },
+      {
+        "pin": "5",
+        "ad": "VOUT",
+        "tip": "output",
+        "gorev": "Çıkış",
+        "elektriksel": "azami 2000 mA"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "pins": [
+            "1"
+          ],
+          "v_min": 1.0,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.005,
+          "i_max_ma": 2000,
+          "note": "boşta ~5 µA; yük akımı çıkışa göre"
+        }
+      ],
+      "ground_pins": [
+        "2"
+      ],
+      "i_out_max_ma": 2000,
+      "pins": {
+        "1": {
+          "type": "power_in",
+          "v_max": 5.5
+        },
+        "2": {
+          "type": "gnd"
+        },
+        "3": {
+          "type": "input",
+          "v_max": 5.5,
+          "note": "ON — boşta bırakılmamalı, dahili pull-down yok"
+        },
+        "4": {
+          "type": "analog",
+          "note": "CT kondansatörü; boş bırakılırsa en hızlı kalkış"
+        },
+        "5": {
+          "type": "output",
+          "i_max_ma": 2000
+        }
+      }
+    },
+    "notes": "ON pini MCU tarafından sürülür ve boşta bırakılmamalıdır. Yumuşak başlatmasız (CT boş) kullanımda büyük çıkış kondansatörü giriş rayını çökertebilir.",
+    "datasheet": "TPS22918 datasheet (TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "TPS2553",
+    "aliases": [
+      "TPS2553DBV",
+      "TPS2553-1"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TPS2553",
+      "komponent_tipi": "Güç dağıtım anahtarı — ayarlanabilir akım sınırlı (USB portu koruması)",
+      "tanim": "2.5-6.5 V, ayarlanabilir akım sınırı (75 mA-1.9 A) ve hata bayrağı olan elektronik sigorta; USB portlarında ve alt sistem korumasında kullanılır."
+    },
+    "ne_ise_yarar": "ILIM pinine bağlanan direnç akım eşiğini belirler (I_OS ≈ K / R_ILIM). Yük akımı eşiği aşarsa anahtar sabit akım moduna girer, sıcaklık artarsa termal kapanma devreye girer ve FAULT (açık-drain) çıkışı LOW olur. Ters akım engelleme ve yumuşak başlatma dahilidir; EN/ENn ucu MCU ile kontrol edilir. Böylece kısa devre eden bir USB aygıtı ana rayı çökertmez.",
+    "teknik_ozellikler": {
+      "giris": "2.5-6.5 V",
+      "akim_siniri": "75 mA - 1.9 A (ILIM direnciyle)",
+      "koruma": "aşırı akım, termal kapanma, ters akım",
+      "hata_cikisi": "FAULT, açık-drain",
+      "Önerilen besleme gerilimi": "IN: 5 V",
+      "Besleme akımı": "IN: tipik 0.08 mA, azami 1900 mA",
+      "Çıkış akımı": "1900 mA (azami)"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "IN",
+        "tip": "power_in",
+        "gorev": "Giriş",
+        "elektriksel": "azami 6.5 V"
+      },
+      {
+        "pin": "2",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "3",
+        "ad": "EN veya ENn (etkinleştirme, sürüme göre polarite)",
+        "tip": "input",
+        "elektriksel": "azami 6.5 V"
+      },
+      {
+        "pin": "4",
+        "ad": "ILIM",
+        "tip": "unspecified",
+        "gorev": "Akım sınırı direnci",
+        "elektriksel": "ILIM direnci GND'ye — boş bırakılmamalı"
+      },
+      {
+        "pin": "5",
+        "ad": "FAULT",
+        "tip": "open_collector",
+        "gorev": "Açık-drain hata çıkışı",
+        "elektriksel": "FAULT — pull-up gerekir"
+      },
+      {
+        "pin": "6",
+        "ad": "OUT",
+        "tip": "output",
+        "gorev": "Çıkış",
+        "elektriksel": "azami 1900 mA"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "IN",
+          "pins": [
+            "1"
+          ],
+          "v_min": 2.5,
+          "v_typ": 5.0,
+          "v_max": 6.5,
+          "i_typ_ma": 0.08,
+          "i_max_ma": 1900,
+          "note": "kendi tüketimi ~80 µA; yük akımı ayrı"
+        }
+      ],
+      "ground_pins": [
+        "2"
+      ],
+      "i_out_max_ma": 1900,
+      "pins": {
+        "1": {
+          "type": "power_in",
+          "v_max": 6.5
+        },
+        "2": {
+          "type": "gnd"
+        },
+        "3": {
+          "type": "input",
+          "v_max": 6.5
+        },
+        "4": {
+          "type": "analog",
+          "note": "ILIM direnci GND'ye — boş bırakılmamalı"
+        },
+        "5": {
+          "type": "open_drain",
+          "note": "FAULT — pull-up gerekir"
+        },
+        "6": {
+          "type": "output",
+          "i_max_ma": 1900
+        }
+      }
+    },
+    "notes": "ILIM direnci boş bırakılırsa akım sınırı tanımsız olur. FAULT hattında pull-up gerekir. USB host portlarında IEC/USB akım sınırı gereksinimini karşılamak için kullanılır.",
+    "datasheet": "TPS2553 datasheet (TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "ACS712",
+    "aliases": [
+      "ACS712ELCTR-05B",
+      "ACS712-20A",
+      "ACS712-30A"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Allegro MicroSystems",
+      "parca_numarasi": "ACS712",
+      "komponent_tipi": "Akım sensörü — Hall etkili, yalıtımlı (analog çıkış)",
+      "tanim": "Ana akım yolunu Hall sensörüyle yalıtımlı ölçer; 5 V besleme, çıkış VCC/2 merkezli analog gerilim. 5 A / 20 A / 30 A sürümleri (185 / 100 / 66 mV/A)."
+    },
+    "ne_ise_yarar": "Akım, entegrenin içindeki düşük dirençli (1.2 mΩ) bakır yoldan geçer ve manyetik alan üretir; Hall elemanı bu alanı ölçer ve dahili yükselteç çıkışı VCC/2 (sıfır akım) referansına göre ölçekler. İki yönlü ölçüm yapar: pozitif akımda çıkış yükselir, negatifte düşer. Ana yol ile lojik taraf galvanik olarak yalıtılmıştır (2.1 kV). FILTER pinine konan kondansatör bant genişliğini ve gürültüyü belirler.",
+    "teknik_ozellikler": {
+      "besleme": "4.5-5.5 V",
+      "hassasiyet": "185 mV/A (5 A) / 100 mV/A (20 A) / 66 mV/A (30 A)",
+      "cikis": "VCC/2 merkezli analog",
+      "bant_genisligi": "80 kHz",
+      "izolasyon": "2.1 kV RMS",
+      "ic_direnc": "1.2 mΩ",
+      "Önerilen besleme gerilimi": "VCC: 5 V",
+      "Besleme akımı": "VCC: tipik 10 mA, azami 13 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "IP+",
+        "tip": "unspecified",
+        "gorev": "Akım girişi",
+        "elektriksel": "ana akım yolu — yalıtımlı taraf"
+      },
+      {
+        "pin": "2",
+        "ad": "IP+",
+        "tip": "unspecified",
+        "gorev": "Akım girişi"
+      },
+      {
+        "pin": "3",
+        "ad": "IP−",
+        "tip": "unspecified",
+        "gorev": "Akım çıkışı"
+      },
+      {
+        "pin": "4",
+        "ad": "IP−",
+        "tip": "unspecified",
+        "gorev": "Akım çıkışı"
+      },
+      {
+        "pin": "5",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "6",
+        "ad": "FILTER",
+        "tip": "unspecified",
+        "gorev": "Bant genişliği kondansatörü",
+        "elektriksel": "FILTER kondansatörü (tipik 1 nF)"
+      },
+      {
+        "pin": "7",
+        "ad": "VIOUT",
+        "tip": "output",
+        "gorev": "Analog çıkış",
+        "elektriksel": "azami 3 mA · analog çıkış — VCC/2 merkezli; ADC girişine tampon önerilir"
+      },
+      {
+        "pin": "8",
+        "ad": "VCC",
+        "tip": "power_in",
+        "gorev": "5 V besleme",
+        "elektriksel": "azami 5.5 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "pins": [
+            "8"
+          ],
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 10,
+          "i_max_ma": 13
+        }
+      ],
+      "ground_pins": [
+        "5"
+      ],
+      "pins": {
+        "1": {
+          "type": "analog",
+          "note": "ana akım yolu — yalıtımlı taraf"
+        },
+        "2": {
+          "type": "analog"
+        },
+        "3": {
+          "type": "analog"
+        },
+        "4": {
+          "type": "analog"
+        },
+        "5": {
+          "type": "gnd"
+        },
+        "6": {
+          "type": "analog",
+          "note": "FILTER kondansatörü (tipik 1 nF)"
+        },
+        "7": {
+          "type": "output",
+          "i_max_ma": 3,
+          "note": "analog çıkış — VCC/2 merkezli; ADC girişine tampon önerilir"
+        },
+        "8": {
+          "type": "power_in",
+          "v_max": 5.5
+        }
+      },
+      "isolation_v": 2100
+    },
+    "notes": "Çıkış 5 V referanslıdır — 3.3 V ADC'ye doğrudan bağlanamaz, bölücü ya da tampon gerekir. Sıfır akım ofseti sıcaklıkla kayar; kalibrasyon önerilir.",
+    "datasheet": "ACS712 datasheet (Allegro)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "INA240",
+    "aliases": [
+      "INA240A1",
+      "INA240A2",
+      "INA240A3",
+      "INA240A4"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "INA240",
+      "komponent_tipi": "Akım algılama yükselteci — geniş ortak mod (−4…+80 V), PWM gürültü bağışık",
+      "tanim": "Şönt direnç üzerindeki gerilimi −4 V ile +80 V ortak mod aralığında yükseltir; gelişmiş PWM reddi sayesinde motor sürücü fazlarında doğrudan kullanılır. Kazanç 20/50/100/200 V/V."
+    },
+    "ne_ise_yarar": "Yüksek taraf ya da köprü içindeki şönt direncin iki ucu IN+ / IN− girişlerine bağlanır. Dahili hassas fark yükselteci, ortak mod gerilimi 80 V'a kadar olsa bile küçük şönt gerilimini (mV) ölçer. Enhanced PWM Rejection devresi, motor sürücülerdeki hızlı ortak mod sıçramalarında çıkışın bozulmasını engeller — bu, DRV8323 gibi köprülerde faz akımını ölçmenin standart yoludur. REF pini çıkış ofsetini belirler: çift yönlü ölçüm için REF = VCC/2 verilir.",
+    "teknik_ozellikler": {
+      "besleme": "2.7-5.5 V",
+      "ortak_mod": "−4 V … +80 V",
+      "kazanc": "20 / 50 / 100 / 200 V/V (sürüme göre)",
+      "bant_genisligi": "400 kHz",
+      "ozellik": "gelişmiş PWM reddi (motor sürücüler için)",
+      "Önerilen besleme gerilimi": "VS: 5 V",
+      "Besleme akımı": "VS: tipik 1.8 mA, azami 2.4 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "IN+",
+        "tip": "unspecified",
+        "gorev": "Şönt +",
+        "elektriksel": "azami 80 V · ortak mod −4…+80 V (besleme 5 V olsa bile)"
+      },
+      {
+        "pin": "2",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "3",
+        "ad": "REF1",
+        "tip": "unspecified",
+        "gorev": "Referans girişi",
+        "elektriksel": "REF — çift yönlü ölçümde VS/2"
+      },
+      {
+        "pin": "4",
+        "ad": "REF2",
+        "tip": "unspecified",
+        "gorev": "Referans girişi"
+      },
+      {
+        "pin": "5",
+        "ad": "OUT",
+        "tip": "output",
+        "gorev": "Analog çıkış",
+        "elektriksel": "azami 2 mA"
+      },
+      {
+        "pin": "6",
+        "ad": "VS",
+        "tip": "power_in",
+        "gorev": "Besleme",
+        "elektriksel": "azami 5.5 V"
+      },
+      {
+        "pin": "7",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "8",
+        "ad": "IN−",
+        "tip": "unspecified",
+        "gorev": "Şönt −",
+        "elektriksel": "azami 80 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VS",
+          "pins": [
+            "6"
+          ],
+          "v_min": 2.7,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 1.8,
+          "i_max_ma": 2.4
+        }
+      ],
+      "ground_pins": [
+        "2"
+      ],
+      "pins": {
+        "1": {
+          "type": "analog",
+          "v_max": 80.0,
+          "note": "ortak mod −4…+80 V (besleme 5 V olsa bile)"
+        },
+        "2": {
+          "type": "gnd"
+        },
+        "3": {
+          "type": "analog",
+          "note": "REF — çift yönlü ölçümde VS/2"
+        },
+        "4": {
+          "type": "analog"
+        },
+        "5": {
+          "type": "output",
+          "i_max_ma": 2
+        },
+        "6": {
+          "type": "power_in",
+          "v_max": 5.5
+        },
+        "8": {
+          "type": "analog",
+          "v_max": 80.0
+        }
+      }
+    },
+    "notes": "Giriş ortak modu beslemeden bağımsızdır: 5 V beslemeyle 48 V rayda ölçüm yapılabilir — bu yüzden IN+/IN− pinlerinin 80 V sınırı besleme rayıyla karıştırılmamalıdır. Şönt bağlantısı Kelvin (4 uçlu) olmalıdır.",
+    "datasheet": "INA240 datasheet (TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "SN65HVD230",
+    "aliases": [
+      "SN65HVD230D",
+      "SN65HVD232",
+      "VP230"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "SN65HVD230",
+      "komponent_tipi": "CAN alıcı-verici — 3.3 V (eğim kontrollü, düşük güç modlu)",
+      "tanim": "3.3 V beslemeli CAN fiziksel katman entegresi; 1 Mbps, eğim (slope) kontrolü ve bekleme modu için RS pini, dahili termal ve kısa devre koruması."
+    },
+    "ne_ise_yarar": "TXD'den gelen lojik veri CANH/CANL fark çiftine sürülür; baskın (dominant) durumda CANH ≈ 3.3 V, CANL ≈ 1.2 V olur, resesif durumda ikisi de ~1.9 V'a yaklaşır. RXD hattı bus'taki farkı lojik seviyeye çevirir. RS pini: GND'ye bağlıysa yüksek hız modu, dirençle bağlıysa eğim kontrollü (EMI düşürücü), VCC'ye bağlıysa bekleme modu. Vref (pin 5) VCC/2 çıkışı verir. Bus uçlarında 120 Ω sonlandırma gerekir.",
+    "teknik_ozellikler": {
+      "besleme": "3.0-3.6 V (yalnız 3.3 V)",
+      "hiz": "1 Mbps",
+      "bus_gerilimi": "±36 V hata dayanımı",
+      "dugum": "120 düğüme kadar",
+      "mod": "yüksek hız / eğim kontrollü / bekleme (RS pini)",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 17 mA, azami 30 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 2 V · VIL maks 0.8 V"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "TXD",
+        "tip": "input",
+        "gorev": "Denetleyiciden veri",
+        "elektriksel": "azami 3.6 V"
+      },
+      {
+        "pin": "2",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "3",
+        "ad": "VCC",
+        "tip": "power_in",
+        "gorev": "3.3 V",
+        "elektriksel": "azami 3.6 V · 5 V rayına bağlanırsa entegre bozulur — 3.3 V parçadır"
+      },
+      {
+        "pin": "4",
+        "ad": "RXD",
+        "tip": "output",
+        "gorev": "Denetleyiciye veri",
+        "elektriksel": "azami 8 mA"
+      },
+      {
+        "pin": "5",
+        "ad": "Vref",
+        "tip": "output",
+        "gorev": "VCC/2 referans çıkışı",
+        "elektriksel": "azami 1 mA · Vref = VCC/2"
+      },
+      {
+        "pin": "6",
+        "ad": "CANL",
+        "tip": "bidirectional",
+        "gorev": "Bus düşük",
+        "elektriksel": "azami 36 V · bus hattı — 120 Ω sonlandırma"
+      },
+      {
+        "pin": "7",
+        "ad": "CANH",
+        "tip": "bidirectional",
+        "gorev": "Bus yüksek",
+        "elektriksel": "azami 36 V · bus hattı — 120 Ω sonlandırma"
+      },
+      {
+        "pin": "8",
+        "ad": "RS",
+        "tip": "input",
+        "gorev": "Mod seçimi: hız/eğim/bekleme",
+        "elektriksel": "RS — boşta bırakılmamalı"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "pins": [
+            "3"
+          ],
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 17,
+          "i_max_ma": 30,
+          "note": "baskın durumda akım artar; bekleme modunda ~370 µA"
+        }
+      ],
+      "ground_pins": [
+        "2"
+      ],
+      "logic": {
+        "vih_min": 2.0,
+        "vil_max": 0.8
+      },
+      "pins": {
+        "1": {
+          "type": "input",
+          "v_max": 3.6
+        },
+        "2": {
+          "type": "gnd"
+        },
+        "3": {
+          "type": "power_in",
+          "v_max": 3.6,
+          "note": "5 V rayına bağlanırsa entegre bozulur — 3.3 V parçadır"
+        },
+        "4": {
+          "type": "output",
+          "i_max_ma": 8
+        },
+        "5": {
+          "type": "output",
+          "i_max_ma": 1,
+          "note": "Vref = VCC/2"
+        },
+        "6": {
+          "type": "bidir",
+          "v_max": 36.0,
+          "note": "bus hattı — 120 Ω sonlandırma"
+        },
+        "7": {
+          "type": "bidir",
+          "v_max": 36.0,
+          "note": "bus hattı — 120 Ω sonlandırma"
+        },
+        "8": {
+          "type": "input",
+          "note": "RS — boşta bırakılmamalı"
+        }
+      }
+    },
+    "notes": "5 V'luk MCP2551/TLE6250 ile karıştırılmamalıdır: bu parça 3.3 V'tur, VCC'ye 5 V verilirse bozulur. Bus uçlarında (yalnız iki uçta) 120 Ω sonlandırma olmalıdır. RS pini boşta bırakılırsa mod tanımsızdır.",
+    "datasheet": "SN65HVD230 datasheet (TI)",
+    "source": "manuel"
+  }
+]

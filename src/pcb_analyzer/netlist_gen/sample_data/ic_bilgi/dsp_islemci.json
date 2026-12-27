@@ -1,0 +1,731 @@
+[
+  {
+    "part_number": "TMS320C6713",
+    "aliases": [
+      "TMS320C6713BZDP225",
+      "TMS320C6713BGDP300",
+      "TMS320C6713BPYP200"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TMS320C6713",
+      "komponent_tipi": "DSP — C67x kayan nokta ailesi",
+      "tanim": "Klasik 32-bit kayan noktalı DSP (C67x çekirdeği, 200-300 MHz); ses, sonar/radar ve sinyal işleme kartlarının standart işlemcisi."
+    },
+    "ne_ise_yarar": "VLIW mimarili C67x çekirdeği çevrimde 8 komuta kadar yürütür; kayan nokta birimleri FFT/filtre işlerini donanımda hızlandırır. Harici bellek EMIF üzerinden (SDRAM/flash), ses arayüzleri McASP/McBSP üzerinden bağlanır. Açılışta HPI/EMIF/McBSP önyükleme modlarından biriyle kod yüklenir; JTAG ile hata ayıklanır.",
+    "teknik_ozellikler": {
+      "cekirdek": "C67x VLIW (kayan nokta)",
+      "saat": "200-300 MHz",
+      "bellek": "EMIF (SDRAM/flash)",
+      "cevre": "McASP/McBSP, HPI, DMA",
+      "Besleme gerilimi aralığı": "CVDD (çekirdek): 1.14-1.26 V · DVDD (I/O): 3.135-3.465 V",
+      "Önerilen besleme gerilimi": "CVDD (çekirdek): 1.2 V · DVDD (I/O): 3.3 V",
+      "Besleme akımı": "CVDD (çekirdek): tipik 700 mA, azami 1200 mA · DVDD (I/O): tipik 150 mA, azami 300 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "CVDD (çekirdek)",
+          "v_min": 1.14,
+          "v_typ": 1.2,
+          "v_max": 1.26,
+          "i_typ_ma": 700,
+          "i_max_ma": 1200,
+          "note": "225 MHz'de tipik; saat ve etkinlikle güçlü değişir"
+        },
+        {
+          "name": "DVDD (I/O)",
+          "v_min": 3.135,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 150,
+          "i_max_ma": 300
+        }
+      ],
+      "note": "çekirdek ve I/O rayları sıralı açılmalı (power sequencing) — datasheet sırasına uyulmazsa kilitlenme olur"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TMS320C6748",
+    "aliases": [
+      "TMS320C6748BZWT3",
+      "TMS320C6748AZWT4",
+      "OMAPL138"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TMS320C6748",
+      "komponent_tipi": "DSP — C674x düşük güç ailesi",
+      "tanim": "Düşük güçlü C674x DSP (sabit+kayan nokta birleşik, 300-456 MHz); OMAP-L138'in yalnız-DSP sürümü."
+    },
+    "ne_ise_yarar": "C674x çekirdeği hem C64x+ sabit nokta hem C67x kayan nokta komut setlerini yürütür. Geniş çevre birimi seti (EMIFA/DDR2, SPI, I2C, McASP, uPP, SATA, USB) tek yongada toplanır; önyükleme AIS formatıyla SPI/NAND/UART'tan yapılır.",
+    "teknik_ozellikler": {
+      "cekirdek": "C674x (sabit+kayan)",
+      "saat": "456 MHz'e kadar",
+      "bellek": "DDR2/mDDR + EMIFA",
+      "kardes": "OMAP-L138 (+ARM9)",
+      "Besleme gerilimi aralığı": "CVDD (çekirdek): 1.1-1.32 V · DVDD (3.3 V I/O): 3.135-3.465 V · DVDD (1.8 V DDR2): 1.71-1.89 V",
+      "Önerilen besleme gerilimi": "CVDD (çekirdek): 1.2 V · DVDD (3.3 V I/O): 3.3 V · DVDD (1.8 V DDR2): 1.8 V",
+      "Besleme akımı": "CVDD (çekirdek): tipik 250 mA, azami 550 mA · DVDD (3.3 V I/O): tipik 80 mA, azami 200 mA · DVDD (1.8 V DDR2): tipik 60 mA, azami 150 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "CVDD (çekirdek)",
+          "v_min": 1.1,
+          "v_typ": 1.2,
+          "v_max": 1.32,
+          "i_typ_ma": 250,
+          "i_max_ma": 550,
+          "note": "375-456 MHz; düşük güç modlarında çok daha az"
+        },
+        {
+          "name": "DVDD (3.3 V I/O)",
+          "v_min": 3.135,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 80,
+          "i_max_ma": 200
+        },
+        {
+          "name": "DVDD (1.8 V DDR2)",
+          "v_min": 1.71,
+          "v_typ": 1.8,
+          "v_max": 1.89,
+          "i_typ_ma": 60,
+          "i_max_ma": 150
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TMS320F28335",
+    "aliases": [
+      "TMS320F28335ZJZA",
+      "TMS320F28335PGFA",
+      "TMS320F28335PTPQ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TMS320F28335",
+      "komponent_tipi": "DSP/MCU — C2000 gerçek zamanlı kontrol ailesi",
+      "tanim": "C2000 ailesinin klasiği: 150 MHz C28x DSP çekirdeği + kayan nokta, dahili flash, ePWM/ADC — motor sürme ve güç elektroniği kontrolünün standardı."
+    },
+    "ne_ise_yarar": "C28x çekirdeği kontrol döngülerini (akım/hız/gerilim) kesme tabanlı deterministik zamanlamayla koşar; yüksek çözünürlüklü ePWM modülleri güç katını sürer, 12-bit ADC senkron örnekleme yapar. Kod dahili flaştan çalışır; CAN/SPI/SCI/McBSP haberleşme sağlar. JTAG ile programlanır/izlenir.",
+    "teknik_ozellikler": {
+      "cekirdek": "C28x + FPU",
+      "saat": "150 MHz",
+      "flash": "512 KB",
+      "cevre": "ePWM/HRPWM, 16 kanal ADC, eCAN, SCI/SPI/I2C",
+      "Besleme gerilimi aralığı": "VDD (çekirdek): 1.71-1.98 V · VDDIO: 3.135-3.465 V · VDDA (analog/ADC): 3.135-3.465 V",
+      "Önerilen besleme gerilimi": "VDD (çekirdek): 1.9 V · VDDIO: 3.3 V · VDDA (analog/ADC): 3.3 V",
+      "Besleme akımı": "VDD (çekirdek): tipik 170 mA, azami 250 mA · VDDIO: tipik 25 mA, azami 60 mA · VDDA (analog/ADC): tipik 20 mA, azami 40 mA",
+      "Pin başına azami çıkış akımı": "4 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD (çekirdek)",
+          "v_min": 1.71,
+          "v_typ": 1.9,
+          "v_max": 1.98,
+          "i_typ_ma": 170,
+          "i_max_ma": 250,
+          "note": "150 MHz'de tipik"
+        },
+        {
+          "name": "VDDIO",
+          "v_min": 3.135,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 25,
+          "i_max_ma": 60
+        },
+        {
+          "name": "VDDA (analog/ADC)",
+          "v_min": 3.135,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 20,
+          "i_max_ma": 40,
+          "note": "ADC beslemesi — ayrı filtrelenmeli"
+        }
+      ],
+      "io_current_max_ma": 4,
+      "note": "GPIO sürme akımı düşüktür (4 mA) — LED/röle doğrudan sürülmemeli"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "ADSP-21489",
+    "aliases": [
+      "ADSP-21489BSWZ-4B",
+      "ADSP-21489KSWZ-4A",
+      "ADSP-21469"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "ADSP-21489",
+      "komponent_tipi": "DSP — SHARC kayan nokta ailesi",
+      "tanim": "4. nesil SHARC: 450 MHz'e kadar 32/40-bit kayan noktalı DSP, büyük dahili SRAM ve ses odaklı çevre birimleri."
+    },
+    "ne_ise_yarar": "Super Harvard mimarisi program/veri erişimini paralel yürütür; SIMD çift hesap birimi FIR/IIR/FFT hızlandırıcılarıyla desteklenir. SPORT seri portları çok kanallı sesi (TDM/I2S) doğrudan taşır; harici bellek AMI/SDRAM denetleyiciyle bağlanır. Önyükleme SPI/paralel flaştan, hata ayıklama JTAG'den yapılır.",
+    "teknik_ozellikler": {
+      "cekirdek": "SHARC (32/40-bit float, SIMD)",
+      "saat": "450 MHz'e kadar",
+      "sram": "5 Mbit dahili",
+      "cevre": "SPORT (I2S/TDM), SPI, harici port",
+      "Besleme gerilimi aralığı": "VDD_INT (çekirdek): 1.05-1.16 V · VDD_EXT (I/O): 3.13-3.47 V",
+      "Önerilen besleme gerilimi": "VDD_INT (çekirdek): 1.1 V · VDD_EXT (I/O): 3.3 V",
+      "Besleme akımı": "VDD_INT (çekirdek): tipik 500 mA, azami 900 mA · VDD_EXT (I/O): tipik 100 mA, azami 250 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD_INT (çekirdek)",
+          "v_min": 1.05,
+          "v_typ": 1.1,
+          "v_max": 1.16,
+          "i_typ_ma": 500,
+          "i_max_ma": 900,
+          "note": "400-450 MHz SHARC; SIMD kullanımıyla artar"
+        },
+        {
+          "name": "VDD_EXT (I/O)",
+          "v_min": 3.13,
+          "v_typ": 3.3,
+          "v_max": 3.47,
+          "i_typ_ma": 100,
+          "i_max_ma": 250
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "ADSP-BF537",
+    "aliases": [
+      "ADSP-BF537BBCZ-5A",
+      "ADSP-BF537KBCZ-6AV",
+      "ADSP-BF533"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "ADSP-BF537",
+      "komponent_tipi": "DSP — Blackfin ailesi",
+      "tanim": "Blackfin BF537: 600 MHz'e kadar 16/32-bit birleşik DSP+MCU çekirdeği; dahili Ethernet MAC'iyle ağ bağlantılı sinyal işleme düğümü."
+    },
+    "ne_ise_yarar": "Blackfin çekirdeği hem MAC/SIMD sinyal işleme komutlarını hem RISC MCU komutlarını tek boru hattında yürütür (RTOS + DSP tek çipte). EMAC, CAN, SPORT, SPI, UART ve PPI (paralel video) çevre birimleri vardır; kod SDRAM/flash'tan çalışır, önyükleme SPI/paralel'den yapılır.",
+    "teknik_ozellikler": {
+      "cekirdek": "Blackfin (16/32-bit)",
+      "saat": "600 MHz'e kadar",
+      "cevre": "10/100 EMAC, CAN, SPORT, PPI",
+      "bellek": "SDRAM/asenk. EMIF",
+      "Besleme gerilimi aralığı": "VDD_INT (çekirdek): 0.8-1.45 V · VDD_EXT (I/O): 2.25-3.6 V",
+      "Önerilen besleme gerilimi": "VDD_INT (çekirdek): 1.2 V · VDD_EXT (I/O): 3.3 V",
+      "Besleme akımı": "VDD_INT (çekirdek): tipik 300 mA, azami 600 mA · VDD_EXT (I/O): tipik 80 mA, azami 200 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD_INT (çekirdek)",
+          "v_min": 0.8,
+          "v_typ": 1.2,
+          "v_max": 1.45,
+          "i_typ_ma": 300,
+          "i_max_ma": 600,
+          "note": "dahili gerilim regülatör denetleyicisi ile ayarlanır"
+        },
+        {
+          "name": "VDD_EXT (I/O)",
+          "v_min": 2.25,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 80,
+          "i_max_ma": 200
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "XC7Z020",
+    "aliases": [
+      "XC7Z020-1CLG484I",
+      "XC7Z020-2CLG400I",
+      "XC7Z010-1CLG400C"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Xilinx (AMD)",
+      "parca_numarasi": "XC7Z020",
+      "komponent_tipi": "SoC FPGA — Zynq-7000 ailesi (ARM + programlanabilir lojik)",
+      "tanim": "Zynq-7000: çift çekirdek ARM Cortex-A9 işlemci sistemi (PS) + Artix-7 sınıfı FPGA dokusu (PL) tek yongada."
+    },
+    "ne_ise_yarar": "PS tarafı (A9 + DDR denetleyici + USB/ETH/SD çevreleri) önce açılır ve FSBL ile PL bit akışını yükler; PS-PL arası AXI köprüleriyle konuşur. Yazılım Linux/bare-metal koşarken zaman-kritik işler FPGA dokusunda donanımlaştırılır. Önyükleme QSPI/SD/eMMC'den, hata ayıklama JTAG'den yapılır.",
+    "teknik_ozellikler": {
+      "islemci": "2× Cortex-A9 (~667 MHz-1 GHz)",
+      "lojik": "85K lojik hücre (7020)",
+      "bellek": "DDR3 denetleyici",
+      "onyukleme": "QSPI/SD/JTAG",
+      "Besleme gerilimi aralığı": "VCCINT (PL çekirdek): 0.95-1.05 V · VCCPINT (PS çekirdek): 0.95-1.05 V · VCCAUX: 1.71-1.89 V · VCCO (I/O bankası): 1.14-3.465 V · VCCPLL: 1.71-1.89 V",
+      "Önerilen besleme gerilimi": "VCCINT (PL çekirdek): 1 V · VCCPINT (PS çekirdek): 1 V · VCCAUX: 1.8 V · VCCO (I/O bankası): 3.3 V · VCCPLL: 1.8 V",
+      "Besleme akımı": "VCCINT (PL çekirdek): tipik 500 mA, azami 3000 mA · VCCPINT (PS çekirdek): tipik 600 mA, azami 1500 mA · VCCAUX: tipik 100 mA, azami 300 mA · VCCO (I/O bankası): tipik 100 mA, azami 500 mA · VCCPLL: tipik 30 mA, azami 80 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCCINT (PL çekirdek)",
+          "v_min": 0.95,
+          "v_typ": 1.0,
+          "v_max": 1.05,
+          "i_typ_ma": 500,
+          "i_max_ma": 3000,
+          "note": "tasarıma göre çok değişir — Xilinx XPE ile hesaplanmalı"
+        },
+        {
+          "name": "VCCPINT (PS çekirdek)",
+          "v_min": 0.95,
+          "v_typ": 1.0,
+          "v_max": 1.05,
+          "i_typ_ma": 600,
+          "i_max_ma": 1500
+        },
+        {
+          "name": "VCCAUX",
+          "v_min": 1.71,
+          "v_typ": 1.8,
+          "v_max": 1.89,
+          "i_typ_ma": 100,
+          "i_max_ma": 300
+        },
+        {
+          "name": "VCCO (I/O bankası)",
+          "v_min": 1.14,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 100,
+          "i_max_ma": 500,
+          "note": "banka başına ayrı; seçilen I/O standardını bu belirler"
+        },
+        {
+          "name": "VCCPLL",
+          "v_min": 1.71,
+          "v_typ": 1.8,
+          "v_max": 1.89,
+          "i_typ_ma": 30,
+          "i_max_ma": 80
+        }
+      ],
+      "note": "akım değerleri TİPİK/ÜST SINIR göstergesidir; gerçek bütçe tasarıma özgüdür (XPE)"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "AM3358",
+    "aliases": [
+      "AM3358BZCZ100",
+      "AM3358BZCZA80",
+      "AM3359BZCZ100"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "AM3358",
+      "komponent_tipi": "Mikroişlemci — Sitara Cortex-A8 ailesi",
+      "tanim": "Sitara AM335x: 1 GHz'e kadar Cortex-A8 uygulama işlemcisi; PRU gerçek zamanlı yardımcı çekirdekleriyle endüstriyel arayüzler (BeagleBone'un işlemcisi)."
+    },
+    "ne_ise_yarar": "Linux sınıfı A8 çekirdeği DDR2/3 bellekle çalışır; ROM bootloader MMC/NAND/SPI/UART'tan yükler. İki adet 200 MHz PRU mikro çekirdeği deterministik endüstriyel protokolleri (EtherCAT vb.) yazılımla işler. Ethernet MAC (2 port anahtarlı), USB, CAN ve LCD denetleyicisi dahilidir.",
+    "teknik_ozellikler": {
+      "cekirdek": "Cortex-A8 (1 GHz)",
+      "bellek": "DDR2/DDR3",
+      "cevre": "2× GbE (switch), USB, CAN, PRU-ICSS",
+      "Besleme gerilimi aralığı": "VDD_CORE: 0.95-1.35 V · VDD_MPU: 0.95-1.35 V · VDDS (3.3 V I/O): 3-3.6 V · VDDS_DDR: 1.35-1.65 V",
+      "Önerilen besleme gerilimi": "VDD_CORE: 1.1 V · VDD_MPU: 1.1 V · VDDS (3.3 V I/O): 3.3 V · VDDS_DDR: 1.5 V",
+      "Besleme akımı": "VDD_CORE: tipik 400 mA, azami 1200 mA · VDD_MPU: tipik 300 mA, azami 1000 mA · VDDS (3.3 V I/O): tipik 150 mA, azami 400 mA · VDDS_DDR: tipik 100 mA, azami 300 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD_CORE",
+          "v_min": 0.95,
+          "v_typ": 1.1,
+          "v_max": 1.35,
+          "i_typ_ma": 400,
+          "i_max_ma": 1200,
+          "note": "1 GHz'de yüksek; PMIC (TPS65217) ile sıralı açılır"
+        },
+        {
+          "name": "VDD_MPU",
+          "v_min": 0.95,
+          "v_typ": 1.1,
+          "v_max": 1.35,
+          "i_typ_ma": 300,
+          "i_max_ma": 1000
+        },
+        {
+          "name": "VDDS (3.3 V I/O)",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 150,
+          "i_max_ma": 400
+        },
+        {
+          "name": "VDDS_DDR",
+          "v_min": 1.35,
+          "v_typ": 1.5,
+          "v_max": 1.65,
+          "i_typ_ma": 100,
+          "i_max_ma": 300,
+          "note": "DDR3 için 1.5 V, DDR3L için 1.35 V"
+        }
+      ],
+      "note": "güç sıralaması zorunludur; TI önerisi dışına çıkılırsa çip kalıcı hasar görebilir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MPC8245",
+    "aliases": [
+      "MPC8245LZU400D",
+      "MPC8245TZU350D",
+      "MPC8241"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Freescale (NXP/Motorola)",
+      "parca_numarasi": "MPC8245",
+      "komponent_tipi": "Mikroişlemci — PowerPC 603e entegre işlemci (aviyonik klasik)",
+      "tanim": "MPC8245: PowerPC 603e çekirdeği + bellek denetleyici + PCI köprüsü tek pakette; eski nesil aviyonik/askeri kartların yaygın işlemcisi."
+    },
+    "ne_ise_yarar": "603e çekirdeği (~266-400 MHz) dahili SDRAM denetleyicisi ve 32-bit PCI ana köprüsüyle 'kırmık seti gerektirmeyen' tek çip sistem kurar. Önyükleme ROM/flash'tan yapılır; DUART, I2C, DMA ve EPIC kesme denetleyicisi dahilidir. VxWorks tabanlı gömülü sistemlerde çok kullanılmıştır.",
+    "teknik_ozellikler": {
+      "cekirdek": "PowerPC 603e",
+      "saat": "266-400 MHz",
+      "bellek": "SDRAM denetleyici",
+      "yol": "32-bit PCI, DUART, I2C",
+      "Besleme gerilimi aralığı": "VDD (çekirdek): 1.71-1.89 V · OVDD (I/O): 3.135-3.465 V",
+      "Önerilen besleme gerilimi": "VDD (çekirdek): 1.8 V · OVDD (I/O): 3.3 V",
+      "Besleme akımı": "VDD (çekirdek): tipik 800 mA, azami 1500 mA · OVDD (I/O): tipik 200 mA, azami 500 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD (çekirdek)",
+          "v_min": 1.71,
+          "v_typ": 1.8,
+          "v_max": 1.89,
+          "i_typ_ma": 800,
+          "i_max_ma": 1500,
+          "note": "300-400 MHz PowerPC"
+        },
+        {
+          "name": "OVDD (I/O)",
+          "v_min": 3.135,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 200,
+          "i_max_ma": 500
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "P2020",
+    "aliases": [
+      "P2020NSN2MHC",
+      "P2020NXE2HHC",
+      "P1020"
+    ],
+    "temel_bilgiler": {
+      "uretici": "NXP (Freescale)",
+      "parca_numarasi": "P2020",
+      "komponent_tipi": "Mikroişlemci — QorIQ çift çekirdek PowerPC ailesi",
+      "tanim": "QorIQ P2020: iki e500v2 PowerPC çekirdeği (1.2 GHz'e kadar), DDR3, PCIe, SerDes ve üç GbE ile savunma SBC'lerinin yaygın işlemcisi."
+    },
+    "ne_ise_yarar": "İki e500 çekirdeği simetrik (SMP) veya bağımsız (AMP) çalıştırılır; CCSR bellek eşlemeli kayıtları tüm çevreleri yönetir. Yerleşik DDR2/3 denetleyici, eTSEC GbE MAC'leri, PCIe/RapidIO SerDes şeritleri ve güvenlik motoru vardır. Önyükleme NOR/NAND/SPI/SD'den u-boot ile yapılır.",
+    "teknik_ozellikler": {
+      "cekirdek": "2× e500v2",
+      "saat": "1.2 GHz",
+      "bellek": "DDR2/DDR3 (ECC)",
+      "cevre": "3× GbE, PCIe, RapidIO, USB",
+      "Besleme gerilimi aralığı": "VDD (çekirdek): 0.95-1.05 V · OVDD (I/O): 3.135-3.465 V · GVDD (DDR): 1.425-1.575 V · AVDD (PLL): 0.95-1.05 V",
+      "Önerilen besleme gerilimi": "VDD (çekirdek): 1 V · OVDD (I/O): 3.3 V · GVDD (DDR): 1.5 V · AVDD (PLL): 1 V",
+      "Besleme akımı": "VDD (çekirdek): tipik 2500 mA, azami 5000 mA · OVDD (I/O): tipik 300 mA, azami 800 mA · GVDD (DDR): tipik 400 mA, azami 1200 mA · AVDD (PLL): tipik 20 mA, azami 60 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD (çekirdek)",
+          "v_min": 0.95,
+          "v_typ": 1.0,
+          "v_max": 1.05,
+          "i_typ_ma": 2500,
+          "i_max_ma": 5000,
+          "note": "1.2 GHz çift e500v2 — yüksek akım, çok fazlı buck gerekir"
+        },
+        {
+          "name": "OVDD (I/O)",
+          "v_min": 3.135,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 300,
+          "i_max_ma": 800
+        },
+        {
+          "name": "GVDD (DDR)",
+          "v_min": 1.425,
+          "v_typ": 1.5,
+          "v_max": 1.575,
+          "i_typ_ma": 400,
+          "i_max_ma": 1200
+        },
+        {
+          "name": "AVDD (PLL)",
+          "v_min": 0.95,
+          "v_typ": 1.0,
+          "v_max": 1.05,
+          "i_typ_ma": 20,
+          "i_max_ma": 60,
+          "note": "her PLL için ayrı LC filtre gerekir"
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "STM32F103",
+    "aliases": [
+      "STM32F103C8T6",
+      "STM32F103VET6",
+      "STM32F103RBT6"
+    ],
+    "temel_bilgiler": {
+      "uretici": "STMicroelectronics",
+      "parca_numarasi": "STM32F103",
+      "komponent_tipi": "Mikrodenetleyici — STM32F1 (Cortex-M3) ailesi",
+      "tanim": "STM32F103: 72 MHz Cortex-M3, dahili flash/SRAM; 'Blue Pill' ile ünlenen, en yaygın giriş sınıfı 32-bit MCU ailelerinden."
+    },
+    "ne_ise_yarar": "Kod dahili flaştan çalışır; saat ağacı HSE kristal + PLL ile kurulur. Zengin çevre seti (USART, SPI, I2C, USB FS, CAN, 12-bit ADC, zamanlayıcılar) AHB/APB üzerindedir. SWD/JTAG ile programlanır; BOOT0 pini sistem bootloader'ını (UART/USB DFU) seçer.",
+    "teknik_ozellikler": {
+      "cekirdek": "Cortex-M3",
+      "saat": "72 MHz",
+      "flash": "64-512 KB (sürüme göre)",
+      "cevre": "USB, CAN, ADC, USART/SPI/I2C",
+      "Besleme gerilimi aralığı": "VDD: 2-3.6 V · VDDA (analog): 2-3.6 V · VBAT: 1.8-3.6 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V · VDDA (analog): 3.3 V · VBAT: 3 V",
+      "Besleme akımı": "VDD: tipik 36 mA, azami 50 mA · VDDA (analog): tipik 2 mA, azami 10 mA · VBAT: 0.002 mA",
+      "Pin başına azami çıkış akımı": "20 mA",
+      "Toplam sink akımı": "150 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 2 V · VIL maks 1.3 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 36,
+          "i_max_ma": 50,
+          "note": "72 MHz'de tüm çevre birimleri açıkken ~36 mA"
+        },
+        {
+          "name": "VDDA (analog)",
+          "v_min": 2.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 2,
+          "i_max_ma": 10
+        },
+        {
+          "name": "VBAT",
+          "v_min": 1.8,
+          "v_typ": 3.0,
+          "v_max": 3.6,
+          "i_typ_ma": 0.002
+        }
+      ],
+      "logic": {
+        "vih_min": 2.0,
+        "vil_max": 1.3,
+        "note": "birçok pin 5 V toleranslı"
+      },
+      "io_current_max_ma": 20,
+      "total_sink_max_ma": 150
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "STM32H743",
+    "aliases": [
+      "STM32H743ZIT6",
+      "STM32H743VIT6",
+      "STM32H753ZIT6"
+    ],
+    "temel_bilgiler": {
+      "uretici": "STMicroelectronics",
+      "parca_numarasi": "STM32H743",
+      "komponent_tipi": "Mikrodenetleyici — STM32H7 (Cortex-M7) ailesi",
+      "tanim": "STM32H743: 480 MHz Cortex-M7, 2 MB flash / 1 MB RAM; MCU sınıfında en yüksek performanslılardan — ağır DSP/kontrol yükleri için."
+    },
+    "ne_ise_yarar": "M7 çekirdeği önbellek + TCM bellekleriyle çalışır; çift bankalı flash ve çok katmanlı bus matrisi DMA trafiğini paralelleştirir. Ethernet MAC, USB HS, FD-CAN, QSPI (XIP), SDMMC ve 16-bit ADC'ler dahilidir. SWD/JTAG ile ayıklanır; seçenek baytlarıyla güvenlik/boot yapılandırılır.",
+    "teknik_ozellikler": {
+      "cekirdek": "Cortex-M7 (480 MHz)",
+      "flash": "2 MB (çift banka)",
+      "ram": "1 MB",
+      "cevre": "ETH, USB HS, FD-CAN, QSPI",
+      "Besleme gerilimi aralığı": "VDD: 1.62-3.6 V · VDDA (analog): 1.62-3.6 V · VBAT: 1.2-3.6 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V · VDDA (analog): 3.3 V · VBAT: 3 V",
+      "Besleme akımı": "VDD: tipik 180 mA, azami 280 mA · VDDA (analog): tipik 5 mA, azami 15 mA · VBAT: 0.003 mA",
+      "Pin başına azami çıkış akımı": "20 mA",
+      "Toplam sink akımı": "140 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 1.62,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 180,
+          "i_max_ma": 280,
+          "note": "480 MHz'de tam yükte ~180 mA — güç bütçesinde büyük kalem"
+        },
+        {
+          "name": "VDDA (analog)",
+          "v_min": 1.62,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 5,
+          "i_max_ma": 15
+        },
+        {
+          "name": "VBAT",
+          "v_min": 1.2,
+          "v_typ": 3.0,
+          "v_max": 3.6,
+          "i_typ_ma": 0.003
+        }
+      ],
+      "io_current_max_ma": 20,
+      "total_sink_max_ma": 140,
+      "note": "dahili SMPS/LDO seçimi kart tasarımında sabitlenir; VCAP kondansatörleri şart"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TMS570LC4357",
+    "aliases": [
+      "TMS570LC4357BZWTQQ1",
+      "TMS570LS3137",
+      "RM57L843"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TMS570LC4357",
+      "komponent_tipi": "Mikrodenetleyici — Hercules TMS570 (güvenlik/lockstep) ailesi",
+      "tanim": "Hercules TMS570: çift Cortex-R5F çekirdeği kilit adımda (lockstep) çalışan, ECC'li emniyet MCU'su — aviyonik/askeri güvenlik-kritik kontrol için tasarlanmıştır."
+    },
+    "ne_ise_yarar": "İki R5F çekirdeği aynı komutları birkaç çevrim arayla yürütür; karşılaştırıcı uyuşmazlıkta hata bildirir (SIL-3/DO-178 destekli donanım tabanı). Flash/RAM ECC'li, çevreler (MibADC, N2HET zamanlayıcı, FlexRay/CAN, GbE) hata sinyalleme modülüne (ESM) bağlıdır. JTAG ile programlanır.",
+    "teknik_ozellikler": {
+      "cekirdek": "2× Cortex-R5F lockstep (300 MHz)",
+      "flash": "4 MB ECC",
+      "cevre": "CAN/FlexRay, MibADC, N2HET, ETH",
+      "hedef": "IEC 61508 / DO-178 sistemleri",
+      "Besleme gerilimi aralığı": "VCC (çekirdek): 1.14-1.32 V · VCCIO: 3-3.6 V · VCCAD (ADC): 3-3.6 V",
+      "Önerilen besleme gerilimi": "VCC (çekirdek): 1.2 V · VCCIO: 3.3 V · VCCAD (ADC): 3.3 V",
+      "Besleme akımı": "VCC (çekirdek): tipik 400 mA, azami 700 mA · VCCIO: tipik 60 mA, azami 150 mA · VCCAD (ADC): tipik 15 mA, azami 40 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (çekirdek)",
+          "v_min": 1.14,
+          "v_typ": 1.2,
+          "v_max": 1.32,
+          "i_typ_ma": 400,
+          "i_max_ma": 700,
+          "note": "300 MHz lockstep Cortex-R5F çifti"
+        },
+        {
+          "name": "VCCIO",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 60,
+          "i_max_ma": 150
+        },
+        {
+          "name": "VCCAD (ADC)",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 15,
+          "i_max_ma": 40
+        }
+      ],
+      "note": "güvenlik (SIL-3) uygulamaları için besleme izleme ve sıralama zorunludur"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "ATMEGA328P",
+    "aliases": [
+      "ATMEGA328P-AU",
+      "ATMEGA328P-PU",
+      "ATMEGA328PB-AU"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip (Atmel)",
+      "parca_numarasi": "ATMEGA328P",
+      "komponent_tipi": "Mikrodenetleyici — AVR ailesi",
+      "tanim": "ATmega328P: 8-bit AVR, 32 KB flash, 20 MHz — Arduino Uno ile dünyanın en yaygın MCU'larından."
+    },
+    "ne_ise_yarar": "Harvard mimarili AVR çekirdeği komutların çoğunu tek çevrimde yürütür; kod dahili flaştan, veriler SRAM/EEPROM'dan çalışır. UART/SPI/I2C, 10-bit ADC ve zamanlayıcılar dahilidir. ISP (SPI) ya da önceden yüklü bootloader ile UART'tan programlanır.",
+    "teknik_ozellikler": {
+      "cekirdek": "8-bit AVR",
+      "saat": "20 MHz (maks)",
+      "flash": "32 KB + 1 KB EEPROM",
+      "cevre": "UART, SPI, I2C, 10-bit ADC",
+      "Besleme gerilimi aralığı": "VCC: 1.8-5.5 V · AVCC (ADC): 1.8-5.5 V",
+      "Önerilen besleme gerilimi": "VCC: 5 V · AVCC (ADC): 5 V",
+      "Besleme akımı": "VCC: tipik 9 mA, azami 20 mA · AVCC (ADC): tipik 1 mA, azami 3 mA",
+      "Pin başına azami çıkış akımı": "40 mA",
+      "Toplam sink akımı": "200 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 3 V · VIL maks 1.5 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 1.8,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 9,
+          "i_max_ma": 20,
+          "note": "16 MHz / 5 V'ta ~9 mA; 1 MHz / 1.8 V'ta ~0.3 mA"
+        },
+        {
+          "name": "AVCC (ADC)",
+          "v_min": 1.8,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 1,
+          "i_max_ma": 3,
+          "note": "ADC kullanılmasa bile VCC'ye (LC filtreyle) bağlanmalı"
+        }
+      ],
+      "logic": {
+        "vih_min": 3.0,
+        "vil_max": 1.5,
+        "note": "eşikler 5 V beslemeye göre"
+      },
+      "io_current_max_ma": 40,
+      "total_sink_max_ma": 200,
+      "note": "pin başına 40 mA MUTLAK sınırdır; sürekli çalışmada 20 mA önerilir"
+    },
+    "source": "manuel"
+  }
+]

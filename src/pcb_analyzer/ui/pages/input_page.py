@@ -95,8 +95,9 @@ class InputPage(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
             "2. Girdi",
-            "Netlist dosyasını ve datasheet JSON klasörünü seçin. Dosyalar yalnızca bu bilgisayarda "
-            "okunur; içerik yalnızca analiz sırasında ayarlarda girdiğiniz şirket içi API'lere gider.",
+            "Kartın kaynak dosyalarını (ODB++, BOM, KiCad, Altium, Mentor, EDIF…) ya da hazır netlist.json'u ve "
+            "datasheet JSON klasörünü seçin. Netlist bu bilgisayarda üretilir; dosyalar yalnızca bu bilgisayarda "
+            "okunur, içerik yalnızca analiz sırasında ayarlarda girdiğiniz şirket içi API'lere gider.",
         ))
 
         files = QGroupBox("Dosyalar")
@@ -104,7 +105,32 @@ class InputPage(QWidget):
         self.netlist_path = QLineEdit(config.last_netlist_path)
         self.datasheet_dir = QLineEdit(config.last_datasheet_dir)
         self.output_dir = QLineEdit(config.output_dir)
-        form.addRow("Netlist (JSON)", self._with_browse(self.netlist_path, self._browse_netlist))
+        # Netlist kaynağı (kullanıcı isteği, 2026-12-27): kaynak dosyalardan üret (varsayılan) ya da hazır JSON.
+        self.source_mode = QComboBox()
+        self.source_mode.addItem("Kaynak dosyalardan üret (ODB++, BOM, KiCad, Altium, Mentor, EDIF…)", "generate")
+        self.source_mode.addItem("Hazır netlist.json seç", "file")
+        self.source_mode.setCurrentIndex(max(0, self.source_mode.findData(config.netlist_source)))
+        self.source_mode.currentIndexChanged.connect(self._source_mode_changed)
+        form.addRow("Netlist", self.source_mode)
+        self.source_paths = QLineEdit("; ".join(config.last_source_paths))
+        self.source_paths.setPlaceholderText("Dosyalar ya da klasör (ör. kart.tgz; kart_bom_filled.xlsx)")
+        self.source_paths.setToolTip("Birden çok dosya ';' ile ayrılır. Netlist çıktı klasörüne "
+                                     "netlist_<kart>.json olarak yazılır ve yüklenir.")
+        src_row = QWidget()
+        sh = QHBoxLayout(src_row)
+        sh.setContentsMargins(0, 0, 0, 0)
+        sh.addWidget(self.source_paths, 1)
+        pick_files = QPushButton("Dosya seç…")
+        pick_files.clicked.connect(self._browse_sources)
+        pick_dir = QPushButton("Klasör seç…")
+        pick_dir.clicked.connect(self._browse_source_dir)
+        sh.addWidget(pick_files)
+        sh.addWidget(pick_dir)
+        self._source_row = src_row
+        form.addRow("Kaynak dosyalar", src_row)
+        self._netlist_row = self._with_browse(self.netlist_path, self._browse_netlist)
+        form.addRow("Netlist (JSON)", self._netlist_row)
+        self._form = form
         form.addRow("Datasheet klasörü", self._with_browse(self.datasheet_dir, self._browse_datasheets))
         form.addRow("Çıktı klasörü", self._with_browse(self.output_dir, self._browse_output))
         load_row = QHBoxLayout()
@@ -255,8 +281,9 @@ class InputPage(QWidget):
         self.tabs.addTab(parts_tab, "Tüm parçalar")
         layout.addWidget(self.tabs, 1)
 
-        for edit in (self.netlist_path, self.datasheet_dir, self.output_dir):
+        for edit in (self.netlist_path, self.datasheet_dir, self.output_dir, self.source_paths):
             edit.editingFinished.connect(self._remember_paths)
+        self._source_mode_changed()
         self.refresh_models()
         self.show_board(None)
 
@@ -281,6 +308,37 @@ class InputPage(QWidget):
         )
         if path:
             self.netlist_path.setText(path)
+            self._remember_paths()
+
+    def generate_mode(self) -> bool:
+        return self.source_mode.currentData() == "generate"
+
+    def _source_mode_changed(self, *_args) -> None:
+        gen = self.generate_mode()
+        self._form.setRowVisible(self._source_row, gen)
+        self._form.setRowVisible(self._netlist_row, not gen)
+        self.load_button.setText("Netlist üret, yükle ve kontrol et" if gen else "Yükle ve kontrol et")
+        self._remember_paths()
+
+    def source_list(self) -> list[str]:
+        return [p.strip().strip('"') for p in self.source_paths.text().split(";") if p.strip().strip('"')]
+
+    def _browse_sources(self) -> None:
+        current = self.source_list()
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Kaynak dosyaları seç", self._start_dir(current[0] if current else ""),
+            "Kart dosyaları (*.tgz *.tar *.gz *.zip *.xlsx *.xlsm *.xls *.csv *.bom *.net *.txt *.edf *.edif "
+            "*.kicad_pcb *.kicad_sch *.PcbDoc *.SchDoc *.PrjPcb *.pro *.kyn *.hkp *.asc *.cmp);;Tümü (*)")
+        if paths:
+            self.source_paths.setText("; ".join(paths))
+            self._remember_paths()
+
+    def _browse_source_dir(self) -> None:
+        current = self.source_list()
+        path = QFileDialog.getExistingDirectory(self, "Kaynak klasörü seç (ODB++ klasörü ya da kart dosyaları)",
+                                                self._start_dir(current[0] if current else ""))
+        if path:
+            self.source_paths.setText(path)
             self._remember_paths()
 
     def _browse_datasheets(self) -> None:
@@ -309,6 +367,9 @@ class InputPage(QWidget):
         self.config.last_netlist_path = self.netlist_path.text().strip()
         self.config.last_datasheet_dir = self.datasheet_dir.text().strip()
         self.config.output_dir = self.output_dir.text().strip()
+        if hasattr(self, "source_mode"):
+            self.config.netlist_source = self.source_mode.currentData() or "generate"
+            self.config.last_source_paths = self.source_list()
         save_config(self.config)
 
     # --- yükleme ---
@@ -316,15 +377,40 @@ class InputPage(QWidget):
         self._remember_paths()
         netlist = self.config.last_netlist_path
         ds_dir = self.config.last_datasheet_dir or None
-        if not netlist:
+        sources = self.source_list() if self.generate_mode() else []
+        if self.generate_mode():
+            if not sources:
+                self._status("Önce kartın kaynak dosyalarını ya da klasörünü seçin.", ok=False)
+                return
+            missing = [p for p in sources if not Path(p).exists()]
+            if missing:
+                self._status(f"Kaynak bulunamadı: {'; '.join(missing)}", ok=False)
+                return
+            out_dir = self.config.output_dir
+            if not out_dir:
+                self._status("Önce çıktı klasörünü seçin (üretilen netlist oraya yazılır).", ok=False)
+                return
+            if self.check_output_dir():
+                return
+        elif not netlist:
             self._status("Önce netlist dosyasını seçin.", ok=False)
             return
         patterns = self.config.patterns
         self.load_button.setEnabled(False)
-        self._status("Yükleniyor…", ok=True)
+        self._status("Netlist üretiliyor…" if sources else "Yükleniyor…", ok=True)
         no_pn_dnp = self.config.thresholds.dnp_without_part_number
-        task = BackgroundTask(lambda report, _token: load_board(netlist, ds_dir, patterns, report,
-                                                                dnp_without_part_number=no_pn_dnp))
+
+        def work(report, _token):
+            path = netlist
+            if sources:
+                from ...netlist_gen import generate_netlist
+                report(0, 1, "Netlist kaynak dosyalardan üretiliyor")
+                _doc, path = generate_netlist(sources, self.config.output_dir)
+                self._generated_path = path
+            return load_board(path, ds_dir, patterns, report, dnp_without_part_number=no_pn_dnp)
+
+        self._generated_path = None
+        task = BackgroundTask(work)
         task.signals.progress.connect(lambda done, total, msg: self._status(f"{msg} ({done}/{total})", ok=True))
         task.signals.finished.connect(self._on_loaded)
         task.signals.failed.connect(self._on_failed)
@@ -558,13 +644,19 @@ class InputPage(QWidget):
 
     def _on_loaded(self, board: LoadedBoard) -> None:
         self.load_button.setEnabled(True)
+        generated = getattr(self, "_generated_path", None)
+        if generated:                       # üretilen netlist "Hazır netlist.json" satırında da görünsün
+            self.netlist_path.setText(generated)
+            self.config.last_netlist_path = generated
+            save_config(self.config)
         self._suggestions.clear()
         self.type_status.setText("")
         self.state.set_board(board)
         self.show_board(board)
         s = board.summary()
         note = " Kontrol edilmesi gereken noktalar var." if (s.netlist_issue_count or s.review_count or s.missing_ic_count) else ""
-        self._status("Yüklendi." + note, ok=True)
+        made = f" Netlist üretildi: {generated}." if generated else ""
+        self._status("Yüklendi." + made + note, ok=True)
 
     def _on_failed(self, message: str) -> None:
         self.load_button.setEnabled(True)

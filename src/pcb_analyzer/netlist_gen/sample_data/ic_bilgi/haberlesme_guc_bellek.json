@@ -1,0 +1,1962 @@
+[
+  {
+    "part_number": "BU-61580",
+    "aliases": [
+      "BU-61580S",
+      "BU-61580V"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Data Device Corporation (DDC)",
+      "parca_numarasi": "BU-61580",
+      "komponent_tipi": "MIL-STD-1553 terminal (BC/RT/MT)",
+      "tanim": "Mini-ACE: çift yedekli MIL-STD-1553B veri yolu için komple terminal — BC/RT/MT modları, çift alıcı-verici ve dahili RAM tek pakette."
+    },
+    "ne_ise_yarar": "Host işlemciye paralel bus ile bağlanır; 1553 protokolünün komut/durum/veri sözcüklerini, Manchester kodlamayı ve hata denetimini donanımda yürütür. Bus Controller, Remote Terminal veya Bus Monitor olarak yapılandırılır; A/B yedekli kanallara trafo kuplajıyla bağlanır.",
+    "teknik_ozellikler": {
+      "protokol": "MIL-STD-1553B",
+      "modlar": "BC / RT / MT",
+      "kanal": "çift yedekli (A/B)",
+      "Besleme gerilimi aralığı": "VDD (lojik 5 V): 4.5-5.5 V · VDD (transceiver ±): 4.5-5.5 V",
+      "Önerilen besleme gerilimi": "VDD (lojik 5 V): 5 V · VDD (transceiver ±): 5 V",
+      "Besleme akımı": "VDD (lojik 5 V): tipik 300 mA, azami 600 mA · VDD (transceiver ±): tipik 200 mA, azami 900 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD (lojik 5 V)",
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 300,
+          "i_max_ma": 600,
+          "note": "iletim sırasında tepe akım yüksektir (bus sürme)"
+        },
+        {
+          "name": "VDD (transceiver ±)",
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 200,
+          "i_max_ma": 900,
+          "note": "1553 bus sürerken darbeli akım — yerel toplu kondansatör şart"
+        }
+      ],
+      "note": "kuplaj transformatörü ve bus sonlandırması (78 Ω) tasarımın parçasıdır"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "HI-6130",
+    "aliases": [
+      "HI-6131"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Holt IC",
+      "parca_numarasi": "HI-6130",
+      "komponent_tipi": "MIL-STD-1553 terminal (BC/RT/MT)",
+      "tanim": "3.3 V MIL-STD-1553 protokol IC'si — BC/RT/MT, dahili alıcı-vericiler; HI-6130 paralel, HI-6131 SPI host arayüzlü."
+    },
+    "ne_ise_yarar": "1553 sözcüklerinin kodlama/çözme, hata denetimi ve zamanlamasını donanımda yapar; host yalnızca bellek eşlemeli kayıtlar (6130) ya da SPI (6131) üzerinden mesaj tamponlarını okur/yazar. Bus'a trafo üzerinden bağlanır.",
+    "teknik_ozellikler": {
+      "besleme": "3.3 V",
+      "protokol": "MIL-STD-1553B",
+      "host": "paralel (6130) / SPI (6131)",
+      "Önerilen besleme gerilimi": "VDD (3.3 V lojik): 3.3 V · VDD (transceiver 5 V): 5 V",
+      "Besleme akımı": "VDD (3.3 V lojik): tipik 150 mA, azami 300 mA · VDD (transceiver 5 V): tipik 150 mA, azami 800 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD (3.3 V lojik)",
+          "v_min": 3.13,
+          "v_typ": 3.3,
+          "v_max": 3.47,
+          "i_typ_ma": 150,
+          "i_max_ma": 300
+        },
+        {
+          "name": "VDD (transceiver 5 V)",
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 150,
+          "i_max_ma": 800,
+          "note": "iletimde darbeli"
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "HI-1573",
+    "temel_bilgiler": {
+      "uretici": "Holt IC",
+      "parca_numarasi": "HI-1573",
+      "komponent_tipi": "MIL-STD-1553 alıcı-verici (dual transceiver)",
+      "tanim": "3.3 V beslemeli çift (A/B kanal) MIL-STD-1553 hat alıcı-vericisi; protokol IC'si ile 1553 bus'ı arasındaki analog arayüz."
+    },
+    "ne_ise_yarar": "Protokol denetleyicisinden gelen Manchester kodlu TX verisini 1553 hattına sürer, hattan gelen diferansiyel işareti alıp lojik seviyeye çevirir. Bus'a izolasyon trafosu üzerinden bağlanır; RX/TX yönleri enable pinleriyle seçilir.",
+    "teknik_ozellikler": {
+      "besleme": "3.3 V",
+      "kanal": "2 (dual)",
+      "arayüz": "trafo kuplajlı 1553 bus",
+      "Önerilen besleme gerilimi": "VCC (5 V): 5 V · VLOGIC: 3.3 V",
+      "Besleme akımı": "VCC (5 V): tipik 100 mA, azami 700 mA · VLOGIC: tipik 10 mA, azami 30 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (5 V)",
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 100,
+          "i_max_ma": 700,
+          "note": "çift transceiver; iletim anında akım sıçraması olur"
+        },
+        {
+          "name": "VLOGIC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 10,
+          "i_max_ma": 30
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "HI-3593",
+    "temel_bilgiler": {
+      "uretici": "Holt IC",
+      "parca_numarasi": "HI-3593",
+      "komponent_tipi": "ARINC 429 alıcı-verici (SPI)",
+      "tanim": "SPI host arayüzlü ARINC 429 IC'si: 2 alıcı + 1 verici, 3.3 V; alıcı hat girişleri dahilidir."
+    },
+    "ne_ise_yarar": "429 sözcüklerini (32-bit, label+data) donanımda alır/gönderir; host SPI üzerinden FIFO'ları okur/yazar. Alıcılar ±10 V seviyeli 429 hattını doğrudan kabul eder; verici çıkışı hat sürücüsü katıyla ARINC seviyesine çıkarılır. Hız 12.5/100 kbps seçilebilir.",
+    "teknik_ozellikler": {
+      "protokol": "ARINC 429",
+      "kanal": "2 RX + 1 TX",
+      "host": "SPI",
+      "besleme": "3.3 V",
+      "Önerilen besleme gerilimi": "VCC (5 V): 5 V · VLOGIC (arayüz): 3.3 V",
+      "Besleme akımı": "VCC (5 V): tipik 30 mA, azami 80 mA · VLOGIC (arayüz): tipik 5 mA, azami 15 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (5 V)",
+          "v_min": 4.75,
+          "v_typ": 5.0,
+          "v_max": 5.25,
+          "i_typ_ma": 30,
+          "i_max_ma": 80
+        },
+        {
+          "name": "VLOGIC (arayüz)",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 5,
+          "i_max_ma": 15,
+          "note": "SPI tarafının gerilimini belirler"
+        }
+      ],
+      "note": "ARINC 429 — hat sürücü çıkışları ±10 V farksal üretir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "HI-8582",
+    "temel_bilgiler": {
+      "uretici": "Holt IC",
+      "parca_numarasi": "HI-8582",
+      "komponent_tipi": "ARINC 429 alıcı (paralel arayüz)",
+      "tanim": "İki kanallı ARINC 429 alıcısı; 32-bit sözcükler 16-bit paralel veri yoluyla host'a aktarılır."
+    },
+    "ne_ise_yarar": "429 hattındaki bipolar RZ işareti dahili hat alıcılarıyla algılanır, sözcük tamamlanınca bayrak kaldırılır; host 16-bit'lik iki okuma ile sözcüğü çeker. Label eşleştirme ve hız seçimi (12.5/100 kbps) dahilidir.",
+    "teknik_ozellikler": {
+      "protokol": "ARINC 429",
+      "kanal": "2 RX",
+      "host": "16-bit paralel",
+      "Besleme gerilimi aralığı": "VCC (5 V): 4.75-5.25 V · V+ / V− (analog ±15 V): -15-15 V",
+      "Önerilen besleme gerilimi": "VCC (5 V): 5 V · V+ / V− (analog ±15 V): 15 V",
+      "Besleme akımı": "VCC (5 V): tipik 25 mA, azami 60 mA · V+ / V− (analog ±15 V): 20 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (5 V)",
+          "v_min": 4.75,
+          "v_typ": 5.0,
+          "v_max": 5.25,
+          "i_typ_ma": 25,
+          "i_max_ma": 60
+        },
+        {
+          "name": "V+ / V− (analog ±15 V)",
+          "v_min": -15.0,
+          "v_typ": 15.0,
+          "v_max": 15.0,
+          "i_typ_ma": 20,
+          "note": "ARINC hat seviyeleri için simetrik besleme"
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "HI-8585",
+    "temel_bilgiler": {
+      "uretici": "Holt IC",
+      "parca_numarasi": "HI-8585",
+      "komponent_tipi": "ARINC 429 hat sürücüsü",
+      "tanim": "ARINC 429 hat sürücüsü: lojik seviyeli TX verisini ±10 V diferansiyel 429 seviyesine çevirir."
+    },
+    "ne_ise_yarar": "Protokol IC'sinden gelen iki lojik girişi (1/0 bacakları) alır, 429'un üç seviyeli (HI/NULL/LO) bipolar RZ dalga şeklini üretir; yükselme/düşme süreleri hat hızına göre şekillendirilir. ±15 V beslemeyle çalışır.",
+    "teknik_ozellikler": {
+      "protokol": "ARINC 429",
+      "cikis": "±10 V diferansiyel",
+      "besleme": "±15 V (ve lojik 5 V)",
+      "Önerilen besleme gerilimi": "V+ (pozitif): 15 V · V− (negatif): -15 V",
+      "Besleme akımı": "V+ (pozitif): tipik 25 mA, azami 60 mA · V− (negatif): tipik 25 mA, azami 60 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "V+ (pozitif)",
+          "v_min": 10.0,
+          "v_typ": 15.0,
+          "v_max": 16.5,
+          "i_typ_ma": 25,
+          "i_max_ma": 60,
+          "note": "hat sürücü — ±10 V farksal çıkış üretir"
+        },
+        {
+          "name": "V− (negatif)",
+          "v_min": -16.5,
+          "v_typ": -15.0,
+          "v_max": -10.0,
+          "i_typ_ma": 25,
+          "i_max_ma": 60
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "DEI1016",
+    "aliases": [
+      "DEI1016A"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Device Engineering Inc.",
+      "parca_numarasi": "DEI1016",
+      "komponent_tipi": "ARINC 429 alıcı-verici",
+      "tanim": "Klasik ARINC 429 çipi: 2 alıcı + 1 verici, 16-bit paralel host arayüzü."
+    },
+    "ne_ise_yarar": "Alıcılar 429 hattını örnekleyip 32-bit sözcükleri tamponlar; verici tarafı yazılan sözcükleri RZ bipolar biçimde hat sürücüsüne verir. Kontrol sözcüğüyle hız, parity ve sözcük uzunluğu ayarlanır.",
+    "teknik_ozellikler": {
+      "protokol": "ARINC 429",
+      "kanal": "2 RX + 1 TX",
+      "host": "16-bit paralel",
+      "Besleme gerilimi aralığı": "VCC (5 V): 4.75-5.25 V",
+      "Önerilen besleme gerilimi": "VCC (5 V): 5 V",
+      "Besleme akımı": "VCC (5 V): tipik 40 mA, azami 90 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (5 V)",
+          "v_min": 4.75,
+          "v_typ": 5.0,
+          "v_max": 5.25,
+          "i_typ_ma": 40,
+          "i_max_ma": 90
+        }
+      ],
+      "note": "ARINC 429 alıcı-verici; hat sürücüsü ayrı olabilir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MAX232",
+    "aliases": [
+      "MAX232A",
+      "MAX232CPE",
+      "MAX232ESE"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Maxim (Analog Devices)",
+      "parca_numarasi": "MAX232",
+      "komponent_tipi": "RS-232 alıcı-verici",
+      "tanim": "5 V beslemeden şarj pompasıyla ±10 V üretip 2 TX + 2 RX RS-232 seviye dönüşümü yapan klasik entegre."
+    },
+    "ne_ise_yarar": "Dört harici kondansatörle çalışan şarj pompası V+ ve V- raylarını üretir; TTL/CMOS giriş TIN pinleri RS-232 seviyesine (±V) sürülür, RIN girişlerindeki RS-232 işareti lojik seviyeye çevrilip ROUT'a verilir.",
+    "teknik_ozellikler": {
+      "kanal": "2 TX + 2 RX",
+      "besleme": "5 V",
+      "kondansator": "4×1uF (A sürümünde 0.1uF)",
+      "Önerilen besleme gerilimi": "VCC: 5 V",
+      "Besleme akımı": "VCC: tipik 8 mA, azami 15 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "C1+"
+      },
+      {
+        "pin": "2",
+        "ad": "V+"
+      },
+      {
+        "pin": "3",
+        "ad": "C1-"
+      },
+      {
+        "pin": "4",
+        "ad": "C2+"
+      },
+      {
+        "pin": "5",
+        "ad": "C2-"
+      },
+      {
+        "pin": "6",
+        "ad": "V-"
+      },
+      {
+        "pin": "7",
+        "ad": "T2OUT"
+      },
+      {
+        "pin": "8",
+        "ad": "R2IN"
+      },
+      {
+        "pin": "9",
+        "ad": "R2OUT"
+      },
+      {
+        "pin": "10",
+        "ad": "T2IN"
+      },
+      {
+        "pin": "11",
+        "ad": "T1IN"
+      },
+      {
+        "pin": "12",
+        "ad": "R1OUT"
+      },
+      {
+        "pin": "13",
+        "ad": "R1IN"
+      },
+      {
+        "pin": "14",
+        "ad": "T1OUT"
+      },
+      {
+        "pin": "15",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "16",
+        "ad": "VCC",
+        "tip": "power_in"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 8,
+          "i_max_ma": 15,
+          "note": "dahili şarj pompası ±10 V üretir; 1 µF'lik 4 kondansatör şart"
+        }
+      ],
+      "note": "5 V parçasıdır — 3.3 V sistemde MAX3232 kullanılmalı"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MAX3232",
+    "aliases": [
+      "MAX3232ESE",
+      "MAX3232CSE",
+      "MAX3232IDR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Maxim / TI",
+      "parca_numarasi": "MAX3232",
+      "komponent_tipi": "RS-232 alıcı-verici (3-5.5 V)",
+      "tanim": "MAX232'nin düşük gerilim sürümü: 3.0-5.5 V besleme, 2 TX + 2 RX, 0.1 uF kondansatörlerle çalışır."
+    },
+    "ne_ise_yarar": "Dahili şarj pompası besleme ne olursa olsun RS-232 uyumlu ±5.5 V civarı sürüş üretir; 3.3 V lojikli sistemlerde doğrudan kullanılır. Kanal yapısı ve pin dizilimi MAX232 ile aynıdır.",
+    "teknik_ozellikler": {
+      "kanal": "2 TX + 2 RX",
+      "besleme": "3.0-5.5 V",
+      "hiz": "≥120 kbps",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 0.3 mA, azami 1 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.3,
+          "i_max_ma": 1.0
+        }
+      ],
+      "note": "dahili şarj pompası ±5.5 V üretir; 4 adet 100 nF kondansatör şart"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "ICL3237E",
+    "aliases": [
+      "ICL3237EIAZ",
+      "ICL3237ECAZ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Intersil (Renesas)",
+      "parca_numarasi": "ICL3237E",
+      "komponent_tipi": "RS-232 alıcı-verici (3.3 V, 5 TX + 3 RX)",
+      "tanim": "3.3 V beslemeli, 5 sürücü + 3 alıcılı RS-232 entegresi; tam bir DTE portunu (TX/RX/RTS/CTS/DTR/DSR/DCD/RI) tek çiple kurar."
+    },
+    "ne_ise_yarar": "Dahili şarj pompası ±V raylarını üretir; 5 TTL girişi RS-232 seviyesine sürer, 3 RS-232 girişini lojiğe çevirir. Otomatik güç kapatma (auto-shutdown) hat boşken tüketimi düşürür.",
+    "teknik_ozellikler": {
+      "kanal": "5 TX + 3 RX",
+      "besleme": "3.0-5.5 V",
+      "hiz": "250 kbps ve üzeri",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 1 mA, azami 3 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 1.0,
+          "i_max_ma": 3.0
+        }
+      ],
+      "note": "3.3 V RS-232; şarj pompası kondansatörleri 0.1 µF"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MAX485",
+    "aliases": [
+      "MAX485ESA",
+      "MAX485CSA",
+      "MAX485EESA"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Maxim (Analog Devices)",
+      "parca_numarasi": "MAX485",
+      "komponent_tipi": "RS-485/RS-422 alıcı-verici (yarı çift yönlü)",
+      "tanim": "Klasik 5 V yarı-dupleks RS-485 çevirici: 1 sürücü + 1 alıcı, DE/RE pinleriyle yön kontrolü."
+    },
+    "ne_ise_yarar": "DI girişindeki lojik veri, DE aktifken A/B diferansiyel çiftine sürülür; RE aktifken A/B'deki işaret RO çıkışına çevrilir. Aynı A/B hattı üzerinde çok düğümlü yarı-dupleks haberleşme kurulur; hat uçlarına 120R sonlandırma konur.",
+    "teknik_ozellikler": {
+      "besleme": "5 V",
+      "hiz": "2.5 Mbps",
+      "dugum": "32",
+      "Önerilen besleme gerilimi": "VCC: 5 V",
+      "Besleme akımı": "VCC: tipik 0.5 mA, azami 0.9 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "RO",
+        "gorev": "Alıcı çıkışı"
+      },
+      {
+        "pin": "2",
+        "ad": "/RE",
+        "gorev": "Alıcı enable"
+      },
+      {
+        "pin": "3",
+        "ad": "DE",
+        "gorev": "Sürücü enable"
+      },
+      {
+        "pin": "4",
+        "ad": "DI",
+        "gorev": "Sürücü girişi"
+      },
+      {
+        "pin": "5",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "6",
+        "ad": "A",
+        "gorev": "+"
+      },
+      {
+        "pin": "7",
+        "ad": "B",
+        "gorev": "-"
+      },
+      {
+        "pin": "8",
+        "ad": "VCC",
+        "tip": "power_in"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 4.75,
+          "v_typ": 5.0,
+          "v_max": 5.25,
+          "i_typ_ma": 0.5,
+          "i_max_ma": 0.9
+        }
+      ],
+      "note": "5 V parçası — 3.3 V sistemde MAX3485 kullanılmalı"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MAX3485",
+    "aliases": [
+      "MAX3485ESA",
+      "MAX3485CSA"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Maxim (Analog Devices)",
+      "parca_numarasi": "MAX3485",
+      "komponent_tipi": "RS-485/RS-422 alıcı-verici (3.3 V)",
+      "tanim": "MAX485'in 3.3 V sürümü: yarı-dupleks RS-485/422, 10 Mbps'e kadar."
+    },
+    "ne_ise_yarar": "Pin dizilimi ve kullanım MAX485 ile aynıdır; 3.3 V lojikli işlemcilere doğrudan bağlanır. Sürücü kısa devre korumalıdır, alıcı açık-hat durumunda tanımlı seviye üretir (fail-safe).",
+    "teknik_ozellikler": {
+      "besleme": "3.3 V",
+      "hiz": "10 Mbps",
+      "kanal": "1 TX + 1 RX",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 0.9 mA, azami 1.5 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 0.9,
+          "i_max_ma": 1.5
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "ISL83491",
+    "aliases": [
+      "ISL83491IBZ",
+      "ISL83491IB"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Intersil (Renesas)",
+      "parca_numarasi": "ISL83491",
+      "komponent_tipi": "RS-485/RS-422 alıcı-verici (3.3 V, tam dupleks)",
+      "tanim": "3.3 V beslemeli, ayrı RX (A/B) ve TX (Y/Z) çiftli tam-dupleks RS-485/RS-422 çevirici (1 sürücü + 1 alıcı)."
+    },
+    "ne_ise_yarar": "Sürücü DI verisini Y/Z çiftine, alıcı A/B çiftindeki diferansiyel işareti RO'ya çevirir; DE//RE ile kanallar ayrı ayrı etkinleştirilir. Tam-dupleks bağlantıda dört telli hat kullanılır; RS-422 noktadan-noktaya bağlantılar da aynı yapıdadır.",
+    "teknik_ozellikler": {
+      "besleme": "3.3 V",
+      "kanal": "1 TX + 1 RX (tam dupleks)",
+      "hiz": "10-20 Mbps sınıfı",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 1.5 mA, azami 3 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 1.5,
+          "i_max_ma": 3.0,
+          "note": "sürücü yüklüyken (60 Ω hat) akım artar"
+        }
+      ],
+      "note": "tam dupleks RS-485/422; hat uçlarında 120 Ω sonlandırma"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "AM26LV32",
+    "aliases": [
+      "AM26LV32EMDREP",
+      "AM26LV32EIPWR",
+      "AM26LV32CD"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "AM26LV32",
+      "komponent_tipi": "RS-422 dörtlü hat alıcısı (3.3 V)",
+      "tanim": "3.3 V beslemeli dört kanallı diferansiyel (RS-422/485) hat alıcısı; EMD sürümü genişletilmiş sıcaklık/askeri sınıftır."
+    },
+    "ne_ise_yarar": "Her kanal A/B diferansiyel girişindeki işareti tek uçlu lojik çıkışa çevirir; ±200 mV eşikle geniş ortak-mod aralığında çalışır. Enable pinleri çıkışları üç-duruma alır. Verici karşılığı AM26LV31'dir.",
+    "teknik_ozellikler": {
+      "besleme": "3.3 V",
+      "kanal": "4 RX",
+      "standart": "RS-422/RS-485 (TIA/EIA-422)",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 15 mA, azami 25 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 15,
+          "i_max_ma": 25
+        }
+      ],
+      "note": "dörtlü RS-422 alıcı; giriş uçlarında 100-120 Ω sonlandırma"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "ADM2582E",
+    "aliases": [
+      "ADM2582EBRWZ",
+      "ADM2587E"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "ADM2582E",
+      "komponent_tipi": "İzoleli RS-485 alıcı-verici (entegre DC/DC'li)",
+      "tanim": "Sinyal ve güç izolasyonu tek pakette: izoleli tam/yarı-dupleks RS-485 + dahili izoleli DC/DC (isoPower)."
+    },
+    "ne_ise_yarar": "Lojik taraf ile hat tarafı arasında iCoupler trafo izolasyonu vardır; dahili DC/DC hat tarafının beslemesini de üretir, harici izoleli kaynak gerekmez. Gürültülü/topraklar-ayrık sistemlerde RS-485 bağlantısını korur. ±15 kV ESD dayanımlıdır.",
+    "teknik_ozellikler": {
+      "izolasyon": "2.5 kVrms",
+      "hiz": "500 kbps (ADM2582E) / 16 Mbps (ADM2587E: 500k; ayrı sürümlere bakın)",
+      "besleme": "3.3/5 V",
+      "Önerilen besleme gerilimi": "VCC (izole taraf beslemesi): 5 V",
+      "Besleme akımı": "VCC (izole taraf beslemesi): tipik 75 mA, azami 140 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (izole taraf beslemesi)",
+          "v_min": 3.15,
+          "v_typ": 5.0,
+          "v_max": 5.25,
+          "i_typ_ma": 75,
+          "i_max_ma": 140,
+          "note": "dahili izoleli DC/DC dahil — akım bütçesinde büyük kalem"
+        }
+      ],
+      "isolation_v": 2500,
+      "note": "harici izole besleme gerekmez; giriş tarafında 10 µF + 100 nF şart"
+    },
+    "notes": "Hız sürüme göre değişir; kesin değer için sürümün datasheet'ine bakın.",
+    "source": "manuel"
+  },
+  {
+    "part_number": "TLE6250G",
+    "aliases": [
+      "TLE6250GV33",
+      "TLE6250"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Infineon",
+      "parca_numarasi": "TLE6250G",
+      "komponent_tipi": "CAN alıcı-verici",
+      "tanim": "1 Mbps CAN hat çevirici; V33 sürümü 3.3 V lojik I/O ile çalışır (hat tarafı 5 V)."
+    },
+    "ne_ise_yarar": "TXD lojik verisini CANH/CANL diferansiyel çiftine sürer, hattaki baskın/çekinik seviyeleri RXD'ye çevirir. Kısa devre ve aşırı sıcaklık koruması, düşük güç modu vardır; hat uçları 120R ile sonlandırılır.",
+    "teknik_ozellikler": {
+      "hiz": "1 Mbps",
+      "besleme": "5 V (V33: I/O 3.3 V)",
+      "standart": "ISO 11898",
+      "Önerilen besleme gerilimi": "VCC: 5 V",
+      "Besleme akımı": "VCC: tipik 10 mA, azami 70 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 10,
+          "i_max_ma": 70
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "DS90LV019",
+    "aliases": [
+      "DS90LV019TM/NOPB",
+      "DS90LV019TMTC"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments (National)",
+      "parca_numarasi": "DS90LV019",
+      "komponent_tipi": "LVDS sürücü/alıcı",
+      "tanim": "Tek kanal LVDS hat sürücüsü + alıcısı bir arada; 3.3 V, yüksek hızlı noktadan-noktaya bağlantılar için."
+    },
+    "ne_ise_yarar": "Sürücü tek uçlu lojik veriyi ~350 mV'luk düşük salınımlı diferansiyel LVDS çiftine çevirir; alıcı karşı yöndeki LVDS çiftini lojiğe döndürür. Düşük EMI ve düşük güçle yüz MHz'ler mertebesinde veri taşır.",
+    "teknik_ozellikler": {
+      "besleme": "3.3 V",
+      "standart": "TIA/EIA-644 (LVDS)",
+      "kanal": "1 TX + 1 RX",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 25 mA, azami 45 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 25,
+          "i_max_ma": 45
+        }
+      ],
+      "note": "LVDS — hat sonunda 100 Ω farksal sonlandırma zorunlu"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TMP100",
+    "aliases": [
+      "TMP100NA/3K",
+      "TMP100NA"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TMP100",
+      "komponent_tipi": "I2C sıcaklık sensörü",
+      "tanim": "12-bit çözünürlüklü (0.0625°C) I2C/SMBus dijital sıcaklık sensörü, SOT23-6."
+    },
+    "ne_ise_yarar": "Dahili bant aralığı sensörünün gerilimi sigma-delta ADC ile sayısallaştırılır; sıcaklık kaydı I2C'den okunur. ADD0/ADD1 pinleriyle aynı hatta birden çok adres seçilir. -55..+125°C aralığında ±1-2°C doğruluk sunar.",
+    "teknik_ozellikler": {
+      "arayuz": "I2C/SMBus",
+      "cozunurluk": "9-12 bit",
+      "besleme": "2.7-5.5 V",
+      "kilif": "SOT23-6",
+      "Önerilen besleme gerilimi": "V+: 3.3 V",
+      "Besleme akımı": "V+: tipik 0.045 mA, azami 0.075 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "V+",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.045,
+          "i_max_ma": 0.075,
+          "note": "dönüşüm sırasında ~45 µA, bekleme ~0.1 µA"
+        }
+      ],
+      "note": "I2C — SDA/SCL pull-up gerekir; ADD0/ADD1 ile adres seçilir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TMP101",
+    "aliases": [
+      "TMP101NA/250",
+      "TMP101NA"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TMP101",
+      "komponent_tipi": "I2C sıcaklık sensörü (ALERT çıkışlı)",
+      "tanim": "TMP100'ün ALERT (termostat) çıkışlı sürümü: eşik aşımında kesme üretir."
+    },
+    "ne_ise_yarar": "TMP100 ile aynı ölçüm çekirdeği; ek olarak programlanabilir T_HIGH/T_LOW eşikleri ve ALERT pini vardır — sıcaklık pencere dışına çıkınca pin aktifleşip işlemciye kesme verir.",
+    "teknik_ozellikler": {
+      "arayuz": "I2C/SMBus",
+      "cozunurluk": "9-12 bit",
+      "ozellik": "ALERT/termostat çıkışı",
+      "Besleme gerilimi aralığı": "V+: 2.7-5.5 V",
+      "Önerilen besleme gerilimi": "V+: 3.3 V",
+      "Besleme akımı": "V+: tipik 0.045 mA, azami 0.075 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "V+",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.045,
+          "i_max_ma": 0.075
+        }
+      ],
+      "note": "ALERT çıkışı açık-drain — pull-up gerekir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LM75B",
+    "aliases": [
+      "LM75BD",
+      "LM75BDP",
+      "LM75BIM"
+    ],
+    "temel_bilgiler": {
+      "uretici": "NXP / TI",
+      "parca_numarasi": "LM75B",
+      "komponent_tipi": "I2C sıcaklık sensörü",
+      "tanim": "Endüstri standardı I2C sıcaklık sensörü (11-bit, 0.125°C) + termostat (OS) çıkışı."
+    },
+    "ne_ise_yarar": "Sıcaklık sürekli ölçülüp Temp kaydına yazılır; I2C'den okunur. T_OS/T_HYST eşikleriyle OS pini karşılaştırıcı ya da kesme modunda çalışır. A0-A2 pinleri 8 adres seçtirir.",
+    "teknik_ozellikler": {
+      "arayuz": "I2C",
+      "cozunurluk": "11 bit (0.125°C)",
+      "besleme": "2.8-5.5 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 0.25 mA, azami 1 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 2.8,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.25,
+          "i_max_ma": 1.0
+        }
+      ],
+      "note": "OS çıkışı açık-drain — pull-up gerekir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "ADT7420",
+    "aliases": [
+      "ADT7420UCPZ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "ADT7420",
+      "komponent_tipi": "I2C hassas sıcaklık sensörü",
+      "tanim": "±0.25°C doğruluklu, 16-bit çözünürlüklü I2C sıcaklık sensörü — kalibrasyon gerektirmez."
+    },
+    "ne_ise_yarar": "Fabrika ayarlı bant aralığı sensörü + 16-bit sigma-delta ADC; veriler doğrudan °C cinsinden kayıtlardan okunur. CT/INT pinleri eşik aşımı bildirimi verir.",
+    "teknik_ozellikler": {
+      "arayuz": "I2C",
+      "dogruluk": "±0.25°C (tip)",
+      "cozunurluk": "16 bit (0.0078°C)",
+      "Besleme gerilimi aralığı": "VDD: 2.7-5.5 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 0.21 mA, azami 0.7 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.21,
+          "i_max_ma": 0.7
+        }
+      ],
+      "note": "±0.25 °C doğruluk; INT/CT çıkışları açık-drain"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "BME280",
+    "temel_bilgiler": {
+      "uretici": "Bosch Sensortec",
+      "parca_numarasi": "BME280",
+      "komponent_tipi": "I2C/SPI çevresel sensör (basınç+nem+sıcaklık)",
+      "tanim": "Barometrik basınç, bağıl nem ve sıcaklığı tek pakette ölçen dijital sensör; I2C veya SPI ile okunur."
+    },
+    "ne_ise_yarar": "MEMS basınç hücresi, kapasitif nem sensörü ve sıcaklık sensörünün ham verileri dahili ADC ile sayısallaştırılır; çip içi kalibrasyon katsayılarıyla telafi edilmiş değerler hesaplanır. Uyku/tek-atım/normal modlarıyla tüketim ayarlanır.",
+    "teknik_ozellikler": {
+      "arayuz": "I2C / SPI",
+      "basinc": "300-1100 hPa",
+      "nem": "0-100 %RH",
+      "besleme": "1.8-3.6 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V · VDDIO: 3.3 V",
+      "Besleme akımı": "VDD: tipik 0.0036 mA, azami 0.7 mA · VDDIO: 0.001 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 1.71,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 0.0036,
+          "i_max_ma": 0.7,
+          "note": "1 Hz ölçümde ~3.6 µA; sürekli modda daha yüksek"
+        },
+        {
+          "name": "VDDIO",
+          "v_min": 1.2,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 0.001
+        }
+      ],
+      "note": "VDD ve VDDIO ayrıdır — seviye uyumu VDDIO ile sağlanır"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LIS3DH",
+    "aliases": [
+      "LIS3DHTR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "STMicroelectronics",
+      "parca_numarasi": "LIS3DH",
+      "komponent_tipi": "I2C/SPI 3 eksen ivmeölçer",
+      "tanim": "Düşük güçlü 3 eksen MEMS ivmeölçer; ±2/4/8/16 g aralıkları, I2C/SPI arayüz, dahili FIFO."
+    },
+    "ne_ise_yarar": "MEMS kapasitif algılama yapısındaki yer değiştirme dahili ADC ile örneklenir; eksen verileri kayıtlardan/FIFO'dan okunur. Hareket/serbest düşme algılama kesmeleri INT pinlerine yönlendirilebilir.",
+    "teknik_ozellikler": {
+      "arayuz": "I2C / SPI",
+      "aralik": "±2..±16 g",
+      "besleme": "1.71-3.6 V",
+      "Önerilen besleme gerilimi": "Vdd: 3.3 V · Vdd_IO: 3.3 V",
+      "Besleme akımı": "Vdd: tipik 0.011 mA, azami 0.185 mA · Vdd_IO: 0.001 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "Vdd",
+          "v_min": 1.71,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 0.011,
+          "i_max_ma": 0.185,
+          "note": "düşük güç modunda ~2 µA, normal modda ~11 µA"
+        },
+        {
+          "name": "Vdd_IO",
+          "v_min": 1.71,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 0.001
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "ADXL345",
+    "aliases": [
+      "ADXL345BCCZ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices",
+      "parca_numarasi": "ADXL345",
+      "komponent_tipi": "I2C/SPI 3 eksen ivmeölçer",
+      "tanim": "13-bit çözünürlüklü, ±2..±16 g aralıklı klasik dijital ivmeölçer; tap/aktivite/serbest düşme algılama dahili."
+    },
+    "ne_ise_yarar": "MEMS sensör verisi dahili ADC ve sayısal filtrelerden geçer; FIFO'lu kayıtlar I2C veya SPI'dan okunur. Eşik tabanlı olaylar (tek/çift vuruş, hareketsizlik) INT1/INT2 pinlerine atanır.",
+    "teknik_ozellikler": {
+      "arayuz": "I2C / SPI",
+      "cozunurluk": "13 bit @ ±16 g",
+      "besleme": "2.0-3.6 V",
+      "Önerilen besleme gerilimi": "VS: 3.3 V · VDD I/O: 3.3 V",
+      "Besleme akımı": "VS: tipik 0.14 mA, azami 0.2 mA · VDD I/O: 0.005 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VS",
+          "v_min": 2.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 0.14,
+          "i_max_ma": 0.2
+        },
+        {
+          "name": "VDD I/O",
+          "v_min": 1.7,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 0.005
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MAX31855",
+    "aliases": [
+      "MAX31855K",
+      "MAX31855KASA"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Maxim (Analog Devices)",
+      "parca_numarasi": "MAX31855",
+      "komponent_tipi": "SPI termokupl dönüştürücü",
+      "tanim": "Termokupl gerilimini soğuk nokta telafisiyle 14-bit sıcaklığa çeviren SPI çıkışlı entegre (K/J/N/T… tipleri ayrı sürümlerdir)."
+    },
+    "ne_ise_yarar": "T+/T- girişindeki mikrovolt seviyeli termokupl işareti yükseltilip ADC ile ölçülür; çip üzerindeki sıcaklık sensörü soğuk nokta telafisi yapar. 32-bit SPI okuması sıcaklık + hata bayraklarını (açık devre, kısa devre) verir.",
+    "teknik_ozellikler": {
+      "arayuz": "SPI (yalnız okuma)",
+      "cozunurluk": "0.25°C",
+      "besleme": "3.0-3.6 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 0.9 mA, azami 1.5 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 0.9,
+          "i_max_ma": 1.5
+        }
+      ],
+      "note": "termokupl girişi soğuk uç dengelemeli; SPI yalnız okuma"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LMZ14203",
+    "aliases": [
+      "LMZ14203HTZ/NOPB",
+      "LMZ14203TZE-ADJ/NOPB",
+      "LMZ14203TZ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments (National)",
+      "parca_numarasi": "LMZ14203",
+      "komponent_tipi": "DC/DC buck güç modülü",
+      "tanim": "SIMPLE SWITCHER güç modülü: 6-42 V girişten 3 A'ya kadar ayarlanabilir çıkış; bobin pakete dahildir."
+    },
+    "ne_ise_yarar": "Dahili anahtarlamalı buck dönüştürücü + entegre bobin: yalnız giriş/çıkış kondansatörleri ve FB direnç bölücüsüyle çalışır. Çıkış gerilimi FB bölücüsüyle 0.8 V referansa göre ayarlanır; EN ve SS pinleriyle açma/yumuşak kalkış kontrol edilir.",
+    "teknik_ozellikler": {
+      "giris": "6-42 V",
+      "cikis": "0.8-6 V ayarlı",
+      "akim": "3 A",
+      "tip": "senkron olmayan buck modül (TO-PMOD)",
+      "Önerilen besleme gerilimi": "VIN: 12 V",
+      "Çıkış akımı": "3000 mA (azami)"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "v_min": 6.0,
+          "v_typ": 12.0,
+          "v_max": 42.0,
+          "i_max_ma": 3000
+        }
+      ],
+      "i_out_max_ma": 3000
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LMZ10505",
+    "aliases": [
+      "LMZ10505TZE-ADJ",
+      "LMZ10505TZ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments (National)",
+      "parca_numarasi": "LMZ10505",
+      "komponent_tipi": "DC/DC buck güç modülü",
+      "tanim": "2.95-5.5 V girişten 5 A çıkışlı, bobini dahili SIMPLE SWITCHER buck modülü."
+    },
+    "ne_ise_yarar": "Tek 5 V/3.3 V rayından daha düşük çekirdek gerilimleri üretmek için kullanılır; FB bölücüsüyle 0.8-5 V arası ayarlanır. Dahili kompanzasyon ve bobin sayesinde tasarım yalnız C_in/C_out + iki dirence iner.",
+    "teknik_ozellikler": {
+      "giris": "2.95-5.5 V",
+      "cikis": "0.8-5 V ayarlı",
+      "akim": "5 A",
+      "Önerilen besleme gerilimi": "VIN: 5 V",
+      "Çıkış akımı": "5000 mA (azami)"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "v_min": 2.95,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_max_ma": 5000
+        }
+      ],
+      "i_out_max_ma": 5000
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TPS54618",
+    "aliases": [
+      "TPS54618RTET",
+      "TPS54618RTER"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TPS54618",
+      "komponent_tipi": "DC/DC senkron buck dönüştürücü",
+      "tanim": "2.95-6 V giriş, 6 A senkron buck; dahili FET'li, harici bobinle çalışan yüksek verimli dönüştürücü."
+    },
+    "ne_ise_yarar": "Dahili üst/alt MOSFET'ler PWM ile anahtarlanır; harici LC filtre çıkışı düzler. FB bölücüsü 0.8 V referansla karşılaştırılır; frekans RT pini ile ayarlanır ya da harici saate kilitlenir. Güç kademeleri FPGA/işlemci çekirdek raylarında yaygındır.",
+    "teknik_ozellikler": {
+      "giris": "2.95-6 V",
+      "akim": "6 A",
+      "frekans": "200 kHz-2 MHz",
+      "kilif": "WQFN-16",
+      "Önerilen besleme gerilimi": "VIN: 5 V",
+      "Çıkış akımı": "6000 mA (azami)",
+      "Standby (quiescent) akımı": "2 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "v_min": 2.95,
+          "v_typ": 5.0,
+          "v_max": 6.0,
+          "i_typ_ma": 2,
+          "i_max_ma": 6000
+        }
+      ],
+      "i_out_max_ma": 6000,
+      "quiescent_ma": 2,
+      "note": "senkron buck, 2 MHz; çıkış 0.8 V'tan itibaren ayarlanır"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LT3580",
+    "aliases": [
+      "LT3580IMS8E#PBF",
+      "LT3580EMS8E#PBF"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Linear Technology (Analog Devices)",
+      "parca_numarasi": "LT3580",
+      "komponent_tipi": "DC/DC boost/inverting dönüştürücü",
+      "tanim": "2 A anahtarlı, 42 V'a kadar çıkış verebilen yükseltici (boost) veya eviren (inverting) DC/DC."
+    },
+    "ne_ise_yarar": "Dahili güç anahtarı harici bobini kurup bırakarak girişten yüksek (veya negatif topolojiyle eviren) çıkış üretir; FB bölücüsü çıkışı referansa kilitler. SYNC ile frekans senkronlanabilir; SS yumuşak kalkış sağlar. Analog besleme raylarının (+/-) üretiminde yaygındır.",
+    "teknik_ozellikler": {
+      "anahtar": "2 A / 42 V",
+      "topoloji": "boost / inverting",
+      "kilif": "MSOP-8E",
+      "Besleme gerilimi aralığı": "VIN: 2.5-32 V",
+      "Önerilen besleme gerilimi": "VIN: 12 V",
+      "Besleme akımı": "VIN: tipik 1 mA, azami 2000 mA",
+      "Çıkış akımı": "2000 mA (azami)"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "v_min": 2.5,
+          "v_typ": 12.0,
+          "v_max": 32.0,
+          "i_typ_ma": 1.0,
+          "i_max_ma": 2000,
+          "note": "boşta ~1 mA; anahtar akımı 2 A sınırlı"
+        }
+      ],
+      "i_out_max_ma": 2000,
+      "note": "boost/inverting — çıkış akımı topolojiye ve gerilim oranına bağlıdır"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LTC3260",
+    "aliases": [
+      "LTC3260IDE#PBF",
+      "LTC3260EDE"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Linear Technology (Analog Devices)",
+      "parca_numarasi": "LTC3260",
+      "komponent_tipi": "Eviren şarj pompası + çift LDO",
+      "tanim": "Pozitif girişten negatif ray üreten eviren şarj pompası ve ardında düşük gürültülü pozitif+negatif LDO çifti."
+    },
+    "ne_ise_yarar": "Kondansatör anahtarlamalı şarj pompası VIN'den -VIN üretir; LDO+ ve LDO- katları bu raylardan temiz, ayarlanabilir pozitif/negatif çıkışlar verir. Bobin gerektirmez; hassas analog (op-amp/ADC) beslemeleri için idealdir.",
+    "teknik_ozellikler": {
+      "giris": "4.5-32 V",
+      "cikis": "±LDO (ayarlı)",
+      "topoloji": "inverting charge pump",
+      "Önerilen besleme gerilimi": "VIN: 12 V",
+      "Besleme akımı": "VIN: 100 mA",
+      "Çıkış akımı": "100 mA (azami)"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "v_min": 4.5,
+          "v_typ": 12.0,
+          "v_max": 32.0,
+          "i_max_ma": 100
+        }
+      ],
+      "i_out_max_ma": 100,
+      "note": "eviren şarj pompası + çift LDO; ±50 mA kanal başına"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LT3090",
+    "aliases": [
+      "LT3090IMSE#PBF",
+      "LT3090EMSE#PBF"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Linear Technology (Analog Devices)",
+      "parca_numarasi": "LT3090",
+      "komponent_tipi": "Negatif LDO regülatör",
+      "tanim": "600 mA negatif çıkışlı, düşük gürültülü, ayarlanabilir LDO; akım referanslı mimarisiyle paralellenebilir."
+    },
+    "ne_ise_yarar": "SET pinindeki hassas akım kaynağı ve harici direnç çıkış gerilimini belirler (V_OUT = -I_SET × R_SET); hata yükselteci geçiş elemanını bu değere kilitler. Negatif analog rayların (-5 V gibi) temiz beslenmesinde kullanılır.",
+    "teknik_ozellikler": {
+      "cikis": "negatif, ayarlı",
+      "akim": "600 mA",
+      "gurultu": "çok düşük",
+      "Besleme gerilimi aralığı": "VIN (negatif): -36--1.5 V",
+      "Önerilen besleme gerilimi": "VIN (negatif): -12 V",
+      "Çıkış akımı": "600 mA (azami)"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN (negatif)",
+          "v_min": -36.0,
+          "v_typ": -12.0,
+          "v_max": -1.5,
+          "i_max_ma": 600
+        }
+      ],
+      "i_out_max_ma": 600
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LT3010",
+    "aliases": [
+      "LT3010HMS8E#TR",
+      "LT3010EMS8E"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Linear Technology (Analog Devices)",
+      "parca_numarasi": "LT3010",
+      "komponent_tipi": "Yüksek gerilim mikro güç LDO",
+      "tanim": "80 V girişe dayanan, 50 mA çıkışlı mikro güç LDO — yüksek gerilim raylarından yardımcı besleme üretir."
+    },
+    "ne_ise_yarar": "Geniş giriş aralığındaki gerilimi lineer olarak düşürür; FB bölücüsüyle çıkış 1.275 V referansa göre ayarlanır. Çok düşük sükunet akımı sayesinde sürekli enerjili hatlarda bekleme beslemesi olarak kullanılır.",
+    "teknik_ozellikler": {
+      "giris": "1.5-80 V",
+      "akim": "50 mA",
+      "kilif": "MSOP-8E",
+      "Önerilen besleme gerilimi": "VIN: 24 V",
+      "Çıkış akımı": "50 mA (azami)",
+      "Dropout gerilimi": "0.3 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "v_min": 3.0,
+          "v_typ": 24.0,
+          "v_max": 80.0,
+          "i_typ_ma": 0.03,
+          "i_max_ma": 50
+        }
+      ],
+      "i_out_max_ma": 50,
+      "dropout_v": 0.3
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LT1963A",
+    "aliases": [
+      "LT1963AEFE#PBF",
+      "LT1963AES8",
+      "LT1963AEQ"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Linear Technology (Analog Devices)",
+      "parca_numarasi": "LT1963A",
+      "komponent_tipi": "LDO regülatör (1.5 A)",
+      "tanim": "1.5 A, düşük gürültülü, hızlı geçici yanıtlı LDO; sabit ve ayarlanabilir sürümleri vardır."
+    },
+    "ne_ise_yarar": "Klasik LDO: hata yükselteci FB/SENSE gerilimini referansa kilitleyerek geçiş transistörünü sürer. Düşük dropout (~340 mV) ve düşük çıkış gürültüsüyle FPGA/analog raylarında kullanılır; SHDN pini ile kapatılır.",
+    "teknik_ozellikler": {
+      "akim": "1.5 A",
+      "dropout": "~340 mV",
+      "gurultu": "40 uVrms",
+      "Besleme gerilimi aralığı": "VIN: 2.1-20 V",
+      "Önerilen besleme gerilimi": "VIN: 5 V",
+      "Çıkış akımı": "1500 mA (azami)",
+      "Standby (quiescent) akımı": "1 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "v_min": 2.1,
+          "v_typ": 5.0,
+          "v_max": 20.0,
+          "i_typ_ma": 1,
+          "i_max_ma": 1500
+        }
+      ],
+      "i_out_max_ma": 1500,
+      "dropout_v": 0.34,
+      "quiescent_ma": 1.0
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LT1964",
+    "aliases": [
+      "LT1964ES5-SD",
+      "LT1964ES5-5",
+      "LT1964IS5"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Linear Technology (Analog Devices)",
+      "parca_numarasi": "LT1964",
+      "komponent_tipi": "Negatif LDO regülatör (200 mA)",
+      "tanim": "200 mA negatif LDO; SD sürümü ayarlanabilir, düşük gürültülü — küçük negatif analog raylar için."
+    },
+    "ne_ise_yarar": "Negatif girişten daha az negatif, regüle çıkış üretir; ADJ sürümünde FB bölücüsü çıkışı -1.21 V referansa kilitler. Op-amp/ADC negatif beslemelerinin temizlenmesinde kullanılır.",
+    "teknik_ozellikler": {
+      "akim": "200 mA",
+      "cikis": "negatif (ayarlı/sabit)",
+      "kilif": "SOT23-5 (S5)",
+      "Besleme gerilimi aralığı": "VIN (negatif): -20--1.9 V",
+      "Önerilen besleme gerilimi": "VIN (negatif): -5 V",
+      "Çıkış akımı": "200 mA (azami)",
+      "Dropout gerilimi": "0.34 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN (negatif)",
+          "v_min": -20.0,
+          "v_typ": -5.0,
+          "v_max": -1.9,
+          "i_max_ma": 200
+        }
+      ],
+      "i_out_max_ma": 200,
+      "dropout_v": 0.34
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MIC5205",
+    "aliases": [
+      "MIC5205YM5",
+      "MIC5205-3.3YM5",
+      "MIC5205BM5"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Micrel (Microchip)",
+      "parca_numarasi": "MIC5205",
+      "komponent_tipi": "LDO regülatör (150 mA)",
+      "tanim": "150 mA, düşük gürültülü SOT23-5 LDO; BYP pinine kondansatörle referans gürültüsü süzülür."
+    },
+    "ne_ise_yarar": "Küçük LDO: EN ile açılır, sabit sürümlerde direkt çıkış, ADJ sürümünde bölücüyle 1.242 V referansa göre ayar. RF/analog bloklara sessiz besleme için yaygındır.",
+    "teknik_ozellikler": {
+      "akim": "150 mA",
+      "besleme": "2.5-16 V",
+      "kilif": "SOT23-5",
+      "Önerilen besleme gerilimi": "VIN: 5 V",
+      "Çıkış akımı": "150 mA (azami)",
+      "Dropout gerilimi": "0.165 V",
+      "Standby (quiescent) akımı": "0.6 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "v_min": 2.5,
+          "v_typ": 5.0,
+          "v_max": 16.0,
+          "i_typ_ma": 0.6,
+          "i_max_ma": 150
+        }
+      ],
+      "i_out_max_ma": 150,
+      "dropout_v": 0.165,
+      "quiescent_ma": 0.6
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LTC4414",
+    "aliases": [
+      "LTC4414IMS8#TRPBF",
+      "LTC4414EMS8"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Linear Technology (Analog Devices)",
+      "parca_numarasi": "LTC4414",
+      "komponent_tipi": "PowerPath ideal diyot denetleyicisi",
+      "tanim": "Harici P-kanal MOSFET'i 'ideal diyot' gibi sürerek iki güç kaynağı arasında düşük kayıplı otomatik seçim yapar."
+    },
+    "ne_ise_yarar": "MOSFET üzerindeki gerilim düşümünü ~20 mV'ta tutacak şekilde geyti sürer; kaynak gerilimi düşünce MOSFET'i kapatıp diğer kaynağa kesintisiz geçiş sağlar. Diyot OR'lamaya göre çok daha az ısı üretir (36 V'a kadar).",
+    "teknik_ozellikler": {
+      "giris": "3.5-36 V",
+      "dusum": "~20 mV (regüle)",
+      "uygulama": "kaynak seçimi / yedekleme",
+      "Önerilen besleme gerilimi": "VIN: 12 V",
+      "Besleme akımı": "VIN: tipik 0.06 mA, azami 0.1 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VIN",
+          "v_min": 3.5,
+          "v_typ": 12.0,
+          "v_max": 36.0,
+          "i_typ_ma": 0.06,
+          "i_max_ma": 0.1,
+          "note": "ideal diyot DENETLEYİCİSİ — güç yolu harici P-MOSFET üzerindedir"
+        }
+      ],
+      "note": "akım kapasitesini seçilen MOSFET belirler, entegre değil"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TPS2552",
+    "aliases": [
+      "TPS2552DBVT-1",
+      "TPS2553DBVT"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TPS2552",
+      "komponent_tipi": "Akım sınırlı güç dağıtım anahtarı",
+      "tanim": "Ayarlanabilir hassas akım sınırlı yüksek taraf güç anahtarı; aşırı yükte rayı çökertmeden sınırlar."
+    },
+    "ne_ise_yarar": "Dahili MOSFET EN ile açılır; ILIM direnciyle belirlenen akım aşılırsa sabit akım moduna geçer ve FAULT bildirir. Aşırı sıcaklıkta kapanır. Alt sistemlerin/harici portların korumalı beslenmesinde kullanılır.",
+    "teknik_ozellikler": {
+      "giris": "2.5-6.5 V",
+      "sinir": "75 mA-1.7 A (RILIM ile)",
+      "kilif": "SOT23-6",
+      "Önerilen besleme gerilimi": "IN: 5 V",
+      "Besleme akımı": "IN: tipik 0.08 mA, azami 1900 mA",
+      "Çıkış akımı": "1900 mA (azami)"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "IN",
+          "v_min": 2.5,
+          "v_typ": 5.0,
+          "v_max": 6.5,
+          "i_typ_ma": 0.08,
+          "i_max_ma": 1900
+        }
+      ],
+      "i_out_max_ma": 1900
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "EPCQ256",
+    "aliases": [
+      "EPCQ256SI16N"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Altera (Intel)",
+      "parca_numarasi": "EPCQ256",
+      "komponent_tipi": "FPGA konfigürasyon flash (seri/quad)",
+      "tanim": "256 Mbit seri NOR flash; Altera/Intel FPGA'larının Active Serial (x1/x4) konfigürasyon belleği."
+    },
+    "ne_ise_yarar": "Açılışta FPGA, AS modunda DCLK üretip flash'tan bit akışını (x1 veya x4 veri hattıyla) okuyarak kendini yapılandırır. Programlama JTAG üzerinden FPGA aracılığıyla (Serial Flash Loader) yapılır. Komut seti standart SPI NOR'a benzer.",
+    "teknik_ozellikler": {
+      "kapasite": "256 Mbit",
+      "arayuz": "Active Serial x1/x4 (SPI tabanlı)",
+      "besleme": "3.0-3.6 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 20 mA, azami 40 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 20,
+          "i_max_ma": 40,
+          "note": "okuma sırasında; FPGA konfigürasyonunda tepe akım"
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "W25Q64JV",
+    "aliases": [
+      "W25Q64JVSSIQ",
+      "W25Q64FV",
+      "W25Q64"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Winbond",
+      "parca_numarasi": "W25Q64JV",
+      "komponent_tipi": "QSPI NOR flash",
+      "tanim": "64 Mbit (8 MB) seri NOR flash; standart/dual/quad SPI, 133 MHz'e kadar."
+    },
+    "ne_ise_yarar": "Komut tabanlı SPI protokolü: Read/Fast Read (x1/x2/x4), Page Program (256 B) ve 4K/32K/64K silme komutları. Quad modda IO0-IO3 birlikte veri taşır (XIP destekli). WP/HOLD pinleri quad modda IO2/IO3 olur.",
+    "teknik_ozellikler": {
+      "kapasite": "64 Mbit",
+      "arayuz": "SPI / Dual / Quad",
+      "hiz": "133 MHz",
+      "besleme": "2.7-3.6 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 15 mA, azami 25 mA",
+      "Pin başına azami çıkış akımı": "8 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "/CS"
+      },
+      {
+        "pin": "2",
+        "ad": "DO",
+        "gorev": "IO1"
+      },
+      {
+        "pin": "3",
+        "ad": "/WP",
+        "gorev": "IO2"
+      },
+      {
+        "pin": "4",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "5",
+        "ad": "DI",
+        "gorev": "IO0"
+      },
+      {
+        "pin": "6",
+        "ad": "CLK"
+      },
+      {
+        "pin": "7",
+        "ad": "/HOLD",
+        "gorev": "IO3"
+      },
+      {
+        "pin": "8",
+        "ad": "VCC",
+        "tip": "power_in"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 15,
+          "i_max_ma": 25,
+          "note": "quad okuma ~15 mA, silme ~20 mA, bekleme ~1 µA"
+        }
+      ],
+      "io_current_max_ma": 8
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MX25L12835F",
+    "aliases": [
+      "MX25L12835FM2I",
+      "MX25L12833F"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Macronix",
+      "parca_numarasi": "MX25L12835F",
+      "komponent_tipi": "QSPI NOR flash",
+      "tanim": "128 Mbit (16 MB) 3 V seri NOR flash; quad I/O ve XIP destekli."
+    },
+    "ne_ise_yarar": "Standart SPI NOR komut seti (Read/PP/SE/BE/CE); quad çıkış ve quad I/O komutlarıyla 4 hat üzerinden okuma yapılır. FPGA bit akışı ve işlemci kodu saklamada yaygındır.",
+    "teknik_ozellikler": {
+      "kapasite": "128 Mbit",
+      "arayuz": "SPI / Quad",
+      "besleme": "2.65-3.6 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 20 mA, azami 30 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 20,
+          "i_max_ma": 30
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "N25Q128A",
+    "aliases": [
+      "N25Q128A13ESE40",
+      "MT25QL128"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Micron",
+      "parca_numarasi": "N25Q128A",
+      "komponent_tipi": "QSPI NOR flash",
+      "tanim": "128 Mbit seri NOR flash (Micron N25Q/MT25Q ailesi); dual/quad I/O, XIP."
+    },
+    "ne_ise_yarar": "SPI komut setiyle okunur/programlanır; quad modda 4 veri hattı kullanılır. FPGA konfigürasyonu ve gömülü kod depolamada yaygındır; MT25Q ailesi aynı komut setinin devamıdır.",
+    "teknik_ozellikler": {
+      "kapasite": "128 Mbit",
+      "arayuz": "SPI / Dual / Quad",
+      "besleme": "3 V (A13 sürümü)",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 15 mA, azami 25 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 15,
+          "i_max_ma": 25
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "AT24CM01",
+    "aliases": [
+      "AT24CM01-XHD-B",
+      "AT24CM01-SSHD"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip (Atmel)",
+      "parca_numarasi": "AT24CM01",
+      "komponent_tipi": "I2C EEPROM (1 Mbit)",
+      "tanim": "1 Mbit (128 KB) I2C EEPROM; 256 baytlık sayfa yazma, 1 MHz'e kadar hat hızı."
+    },
+    "ne_ise_yarar": "I2C adresi + 17-bit kelime adresiyle okunur/yazılır (adresin üst biti cihaz adresine gömülüdür); yazmalar sayfa tamponuna alınıp ~5 ms'de kalıcılaşır. Kalibrasyon/konfigürasyon verisi saklamada kullanılır.",
+    "teknik_ozellikler": {
+      "kapasite": "1 Mbit",
+      "arayuz": "I2C (1 MHz)",
+      "sayfa": "256 B",
+      "dayanim": "1M yazma",
+      "Besleme gerilimi aralığı": "VCC: 1.7-5.5 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 3 mA, azami 5 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 1.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 3.0,
+          "i_max_ma": 5.0,
+          "note": "yazma çevrimi sırasında ~3 mA, bekleme ~1 µA"
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "24LC256",
+    "aliases": [
+      "24LC256-I/SN",
+      "24LC256T",
+      "AT24C256C"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip",
+      "parca_numarasi": "24LC256",
+      "komponent_tipi": "I2C EEPROM (256 Kbit)",
+      "tanim": "Klasik 256 Kbit (32 KB) I2C EEPROM; A0-A2 ile 8 cihaz aynı hatta adreslenir."
+    },
+    "ne_ise_yarar": "I2C ile 16-bit kelime adresi gönderilip ardışık okunur/yazılır; 64 baytlık sayfa yazımı ~5 ms sürer. WP pini yazmaya karşı korur.",
+    "teknik_ozellikler": {
+      "kapasite": "256 Kbit",
+      "arayuz": "I2C (400 kHz/1 MHz)",
+      "sayfa": "64 B",
+      "Besleme gerilimi aralığı": "VCC: 1.7-5.5 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 3 mA, azami 5 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "A0"
+      },
+      {
+        "pin": "2",
+        "ad": "A1"
+      },
+      {
+        "pin": "3",
+        "ad": "A2"
+      },
+      {
+        "pin": "4",
+        "ad": "VSS",
+        "tip": "power_in"
+      },
+      {
+        "pin": "5",
+        "ad": "SDA"
+      },
+      {
+        "pin": "6",
+        "ad": "SCL"
+      },
+      {
+        "pin": "7",
+        "ad": "WP"
+      },
+      {
+        "pin": "8",
+        "ad": "VCC",
+        "tip": "power_in"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 1.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 3.0,
+          "i_max_ma": 5.0
+        }
+      ],
+      "note": "I2C — SDA/SCL hatlarında pull-up gerekir; WP pini boşta bırakılmamalı"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "25LC256",
+    "aliases": [
+      "25LC256-I/SN",
+      "25AA256"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip",
+      "parca_numarasi": "25LC256",
+      "komponent_tipi": "SPI EEPROM (256 Kbit)",
+      "tanim": "256 Kbit SPI EEPROM; basit READ/WRITE/WREN komut setiyle 10 MHz'e kadar çalışır."
+    },
+    "ne_ise_yarar": "SPI komutları: WREN ile yazma izni açılır, WRITE ile 64 baytlık sayfa yazılır, READ ile ardışık okunur; STATUS kaydı meşguliyeti bildirir. HOLD ve WP donanım kilitleri vardır.",
+    "teknik_ozellikler": {
+      "kapasite": "256 Kbit",
+      "arayuz": "SPI (10 MHz)",
+      "sayfa": "64 B",
+      "Besleme gerilimi aralığı": "VCC: 1.8-5.5 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 3 mA, azami 5 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "/CS"
+      },
+      {
+        "pin": "2",
+        "ad": "SO"
+      },
+      {
+        "pin": "3",
+        "ad": "/WP"
+      },
+      {
+        "pin": "4",
+        "ad": "VSS",
+        "tip": "power_in"
+      },
+      {
+        "pin": "5",
+        "ad": "SI"
+      },
+      {
+        "pin": "6",
+        "ad": "SCK"
+      },
+      {
+        "pin": "7",
+        "ad": "/HOLD"
+      },
+      {
+        "pin": "8",
+        "ad": "VCC",
+        "tip": "power_in"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 1.8,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 3.0,
+          "i_max_ma": 5.0
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "CY7C1051DV33",
+    "aliases": [
+      "CY7C1051DV33-10BAXI",
+      "CY7C1051DV33-10ZSXI"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Cypress (Infineon)",
+      "parca_numarasi": "CY7C1051DV33",
+      "komponent_tipi": "Asenkron SRAM (512K×16, 3.3 V)",
+      "tanim": "8 Mbit (512K×16) 3.3 V asenkron SRAM, 10 ns erişim; FPGA/DSP yanında hızlı veri tamponu."
+    },
+    "ne_ise_yarar": "Adres/veri/kontrol (CE, OE, WE, BHE/BLE) hatlarıyla saatsiz okunur/yazılır: adres kararlı olduktan 10 ns sonra veri geçerlidir. Byte enable pinleri 16-bit veri yolunun tek baytını seçtirir.",
+    "teknik_ozellikler": {
+      "boyut": "512K × 16 (8 Mbit)",
+      "erisim": "10 ns",
+      "besleme": "3.3 V",
+      "tip": "asenkron SRAM",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 85 mA, azami 140 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 85,
+          "i_max_ma": 140,
+          "note": "asenkron SRAM — erişim frekansıyla akım artar"
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "IS61WV102416",
+    "aliases": [
+      "IS61WV102416BLL",
+      "IS61WV102416ALL"
+    ],
+    "temel_bilgiler": {
+      "uretici": "ISSI",
+      "parca_numarasi": "IS61WV102416",
+      "komponent_tipi": "Asenkron SRAM (1M×16, 3.3 V)",
+      "tanim": "16 Mbit (1M×16) 3.3 V asenkron SRAM, 8-10 ns erişim."
+    },
+    "ne_ise_yarar": "Klasik asenkron SRAM arayüzü (CE/OE/WE + byte enable); saat gerektirmez, adres değişiminden erişim süresi sonra veri hazırdır. Görüntü/sinyal işleme tamponlarında yaygındır.",
+    "teknik_ozellikler": {
+      "boyut": "1M × 16 (16 Mbit)",
+      "erisim": "8-10 ns",
+      "besleme": "2.4-3.6 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 90 mA, azami 150 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 90,
+          "i_max_ma": 150
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "23LC1024",
+    "aliases": [
+      "23LC1024-I/SN",
+      "23A1024"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip",
+      "parca_numarasi": "23LC1024",
+      "komponent_tipi": "SPI seri SRAM (1 Mbit)",
+      "tanim": "1 Mbit SPI/SDI/SQI seri SRAM — sınırsız yazma dayanımlı küçük harici RAM."
+    },
+    "ne_ise_yarar": "READ/WRITE komutları 24-bit adresle çalışır; byte/sayfa/ardışık modlar MODE kaydından seçilir. SQI modda 4 hat üzerinden 20 MHz'e kadar veri taşır; içerik güç kesilince silinir (uçucu).",
+    "teknik_ozellikler": {
+      "kapasite": "1 Mbit",
+      "arayuz": "SPI / SDI / SQI (20 MHz)",
+      "besleme": "2.5-5.5 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 5 mA, azami 10 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 2.5,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 5.0,
+          "i_max_ma": 10.0
+        }
+      ]
+    },
+    "source": "manuel"
+  }
+]

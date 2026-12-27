@@ -1,0 +1,776 @@
+[
+  {
+    "part_number": "MR25H256",
+    "aliases": [
+      "MR25H256ACDF",
+      "MR25H256CDC"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Everspin",
+      "parca_numarasi": "MR25H256",
+      "komponent_tipi": "SPI MRAM (256 Kbit)",
+      "tanim": "256 Kbit manyetorezistif RAM: kalıcı (non-volatile) ama SRAM hızında ve sınırsız yazma dayanımlı, SPI arayüzlü."
+    },
+    "ne_ise_yarar": "Veri manyetik tünel eklemlerinde (MTJ) saklanır — güç kesilse de kalır, yazma gecikmesi ve dayanım sınırı yoktur (EEPROM/flash'taki sayfa/silme kavramları yok). SPI komut seti seri EEPROM'larla (25xx) uyumludur: WREN + WRITE ile anında yazılır, READ ile ardışık okunur.",
+    "teknik_ozellikler": {
+      "kapasite": "256 Kbit",
+      "arayuz": "SPI (40 MHz)",
+      "dayanim": "sınırsız yazma",
+      "besleme": "2.7-3.6 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 2 mA, azami 6 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 2.0,
+          "i_max_ma": 6.0,
+          "note": "MRAM — yazmada sınırsız çevrim, bekleme ~2 µA"
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MR4A16B",
+    "aliases": [
+      "MR4A16BCYS35",
+      "MR4A16BUYS35"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Everspin",
+      "parca_numarasi": "MR4A16B",
+      "komponent_tipi": "Paralel MRAM (1M×16, 16 Mbit)",
+      "tanim": "16 Mbit (1M×16) asenkron paralel MRAM; SRAM ile birebir uyumlu arayüz, 35 ns erişim, kalıcı veri."
+    },
+    "ne_ise_yarar": "Asenkron SRAM gibi bağlanır ve kullanılır (adres/veri + CE/OE/WE/byte enable); fark, verinin manyetik hücrelerde kalıcı olmasıdır. Pil beslemeli SRAM + EEPROM kombinasyonlarının yerini tek çiple alır; kritik kayıt/loglama alanlarında yaygındır.",
+    "teknik_ozellikler": {
+      "boyut": "1M × 16",
+      "erisim": "35 ns",
+      "besleme": "3.3 V",
+      "dayanim": "sınırsız yazma",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 75 mA, azami 120 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 75,
+          "i_max_ma": 120,
+          "note": "paralel MRAM, aktif okuma/yazmada yüksek akım"
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "FM25V10",
+    "aliases": [
+      "FM25V10-G",
+      "FM25V10-GTR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Cypress (Infineon) / Ramtron",
+      "parca_numarasi": "FM25V10",
+      "komponent_tipi": "SPI FRAM (1 Mbit)",
+      "tanim": "1 Mbit ferroelektrik RAM: SPI arayüzlü, yazma gecikmesiz ve ~10^14 döngü dayanımlı kalıcı bellek."
+    },
+    "ne_ise_yarar": "Veri ferroelektrik kristalin polarizasyonunda saklanır; yazma SRAM hızında biter (EEPROM'daki ~5 ms bekleme yoktur). Komut seti 25xx SPI EEPROM uyumludur (WREN/WRITE/READ), bu yüzden çoğu tasarımda EEPROM yerine doğrudan takılır. Sık veri kaydı (sayaç, olay logu) için idealdir.",
+    "teknik_ozellikler": {
+      "kapasite": "1 Mbit",
+      "arayuz": "SPI (40 MHz)",
+      "dayanim": "10^14 yazma",
+      "besleme": "2.0-3.6 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 2.5 mA, azami 4 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 2.5,
+          "i_max_ma": 4.0,
+          "note": "FRAM — yazma anında ek akım yok, bekleme ~50 µA"
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MB85RC256V",
+    "aliases": [
+      "MB85RC256VPF",
+      "MB85RC256"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Fujitsu",
+      "parca_numarasi": "MB85RC256V",
+      "komponent_tipi": "I2C FRAM (256 Kbit)",
+      "tanim": "256 Kbit I2C ferroelektrik RAM; 24LC256 EEPROM ile aynı arayüz, ama gecikmesiz ve pratik sınırsız yazma."
+    },
+    "ne_ise_yarar": "I2C'de 16-bit adresle okunur/yazılır; sayfa tamponu ve yazma beklemesi olmadığından her bayt anında kalıcılaşır. EEPROM dayanım sınırının sorun olduğu sık-güncellenen ayar/sayaç verilerinde birebir muadil olarak kullanılır.",
+    "teknik_ozellikler": {
+      "kapasite": "256 Kbit",
+      "arayuz": "I2C (1 MHz)",
+      "dayanim": "10^12 yazma",
+      "besleme": "3.0-5.5 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 0.15 mA, azami 0.5 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 0.15,
+          "i_max_ma": 0.5
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "MT29F4G08",
+    "aliases": [
+      "MT29F4G08ABADAWP",
+      "MT29F4G08ABBDA"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Micron",
+      "parca_numarasi": "MT29F4G08",
+      "komponent_tipi": "NAND flash (4 Gbit SLC, x8)",
+      "tanim": "4 Gbit SLC NAND flash, 8-bit ONFI arayüzü; sayfa tabanlı okuma/yazma, blok tabanlı silme."
+    },
+    "ne_ise_yarar": "Komut/adres/veri aynı 8-bit yol üzerinden (CLE/ALE/WE/RE ile) multiplekslenir. Okuma-yazma sayfa (~2-4 KB + spare) birimiyle, silme blok (~64-256 sayfa) birimiyle yapılır. Hatalı bloklar fabrikadan işaretlidir; ECC ve kötü blok yönetimi denetleyici/yazılım tarafından yapılmak zorundadır. Büyük veri/loglama ve dosya sistemleri (UBIFS/YAFFS) için kullanılır.",
+    "teknik_ozellikler": {
+      "kapasite": "4 Gbit (512 MB)",
+      "arayuz": "ONFI x8 (asenkron)",
+      "sayfa": "2048+64 B",
+      "besleme": "3.3 V (ABA)",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 30 mA, azami 50 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 30,
+          "i_max_ma": 50,
+          "note": "program/silme sırasında tepe akım; bekleme ~50 µA"
+        }
+      ],
+      "note": "NAND — ECC ZORUNLUDUR, kötü blok yönetimi denetleyicide yapılır"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "K9F1G08U0",
+    "aliases": [
+      "K9F1G08U0E",
+      "K9F1G08U0D",
+      "K9F1G08U0F"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Samsung",
+      "parca_numarasi": "K9F1G08U0",
+      "komponent_tipi": "NAND flash (1 Gbit SLC, x8)",
+      "tanim": "1 Gbit SLC NAND flash, x8 arayüz; gömülü Linux/bootloader depolamada çok yaygın klasik parça."
+    },
+    "ne_ise_yarar": "Standart NAND komut seti (00h okuma, 80h/10h programlama, 60h/D0h silme); 2 KB sayfa + 64 B spare. 1-bit ECC (E sürümünde 8-bit önerilir) ve kötü blok tablosu yönetimi gerektirir.",
+    "teknik_ozellikler": {
+      "kapasite": "1 Gbit (128 MB)",
+      "arayuz": "x8 asenkron NAND",
+      "sayfa": "2048+64 B",
+      "besleme": "2.7-3.6 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 30 mA, azami 50 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 30,
+          "i_max_ma": 50
+        }
+      ],
+      "note": "NAND — ECC ve kötü blok tablosu gerekir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "DP83848",
+    "aliases": [
+      "DP83848IVV",
+      "DP83848CVV",
+      "DP83848IVVX"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments (National)",
+      "parca_numarasi": "DP83848",
+      "komponent_tipi": "Ethernet PHY (10/100)",
+      "tanim": "Endüstriyel 10/100 Mbps Ethernet fiziksel katman çevirici; MAC'e MII veya RMII ile bağlanır."
+    },
+    "ne_ise_yarar": "MAC'ten gelen dijital çerçeveleri 10BASE-T/100BASE-TX hat kodlamasına (Manchester/MLT-3) çevirip izolasyon trafosu üzerinden RJ45'e sürer; alış yönünde eşitleme ve saat geri kazanımı yapar. Otomatik uzlaşma (auto-negotiation) hız/dupleksi belirler; MDIO/MDC üzerinden kayıtları okunup yazılır.",
+    "teknik_ozellikler": {
+      "hiz": "10/100 Mbps",
+      "mac_arayuz": "MII / RMII",
+      "yonetim": "MDIO",
+      "besleme": "3.3 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 90 mA, azami 130 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 90,
+          "i_max_ma": 130
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LAN8720A",
+    "aliases": [
+      "LAN8720AI-CP",
+      "LAN8720A-CP"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip (SMSC)",
+      "parca_numarasi": "LAN8720A",
+      "komponent_tipi": "Ethernet PHY (10/100, RMII)",
+      "tanim": "Küçük kılıflı (QFN-24) 10/100 PHY; yalnız RMII arayüzü, 50 MHz tek saatle çalışır — STM32/gömülü kartlarda çok yaygın."
+    },
+    "ne_ise_yarar": "RMII'nin 2-bitlik veri yolu 50 MHz referans saatle çalışır (harici osilatör ya da PHY'den MAC'e). Hat tarafı trafo üzerinden RJ45'e gider; auto-negotiation ve HP Auto-MDIX dahilidir. MDIO ile durum/kontrol kayıtlarına erişilir.",
+    "teknik_ozellikler": {
+      "hiz": "10/100 Mbps",
+      "mac_arayuz": "RMII (50 MHz)",
+      "kilif": "QFN-24",
+      "besleme": "3.3 V (dahili 1.2 V regülatör)",
+      "Önerilen besleme gerilimi": "VDD (1.2 V dahili): 3.3 V",
+      "Besleme akımı": "VDD (1.2 V dahili): tipik 50 mA, azami 75 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD (1.2 V dahili)",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 50,
+          "i_max_ma": 75
+        }
+      ],
+      "note": "RMII; 50 MHz saat kaynağı ve REXT direnci kritiktir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "KSZ9031",
+    "aliases": [
+      "KSZ9031RNXIA",
+      "KSZ9031RNXCA",
+      "KSZ9031MNG"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip (Micrel)",
+      "parca_numarasi": "KSZ9031",
+      "komponent_tipi": "Ethernet PHY (10/100/1000, RGMII)",
+      "tanim": "Gigabit Ethernet PHY; MAC'e RGMII ile bağlanır, FPGA/işlemcili kartlarda en yaygın GbE çeviricilerden."
+    },
+    "ne_ise_yarar": "1000BASE-T'de dört çift üzerinden PAM-5 kodlamayla tam çift yönlü 1 Gbps taşır; echo/NEXT iptali dahili DSP ile yapılır. RGMII zamanlaması için çip içi gecikme (skew) ayarları kayıtlardan yapılır; MDIO ile yönetilir, strap pinleriyle adres/mod seçilir.",
+    "teknik_ozellikler": {
+      "hiz": "10/100/1000 Mbps",
+      "mac_arayuz": "RGMII",
+      "yonetim": "MDIO",
+      "besleme": "3.3 V + çekirdek (dahili LDO seçenekli)",
+      "Önerilen besleme gerilimi": "VDDIO: 3.3 V",
+      "Besleme akımı": "VDDIO: tipik 150 mA, azami 220 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDDIO",
+          "v_min": 1.8,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 150,
+          "i_max_ma": 220
+        }
+      ],
+      "note": "gigabit PHY — akım bütçesinde ihmal edilmemeli"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "88E1111",
+    "aliases": [
+      "88E1111-B2-NDC1C000",
+      "88E1111-B1-CAA1C000"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Marvell",
+      "parca_numarasi": "88E1111",
+      "komponent_tipi": "Ethernet PHY (10/100/1000)",
+      "tanim": "Klasik gigabit PHY; GMII/RGMII/SGMII arayüz seçenekleriyle FPGA geliştirme kartlarının standart parçası."
+    },
+    "ne_ise_yarar": "MAC arayüzü konfigürasyon pinleri/kayıtlarıyla GMII, RGMII veya SGMII (SerDes) olarak seçilir; hat tarafı 10/100/1000BASE-T auto-negotiation yapar. MDIO üzerinden geniş kayıt seti (link durumu, kablo tanılama) sunar.",
+    "teknik_ozellikler": {
+      "hiz": "10/100/1000 Mbps",
+      "mac_arayuz": "GMII / RGMII / SGMII",
+      "yonetim": "MDIO",
+      "Besleme gerilimi aralığı": "VDDC (çekirdek 1.0/1.2 V): 1.14-1.26 V · VDDO (I/O): 1.7-3.6 V · AVDD (analog): 2.375-2.625 V",
+      "Önerilen besleme gerilimi": "VDDC (çekirdek 1.0/1.2 V): 1.2 V · VDDO (I/O): 2.5 V · AVDD (analog): 2.5 V",
+      "Besleme akımı": "VDDC (çekirdek 1.0/1.2 V): tipik 300 mA, azami 450 mA · VDDO (I/O): tipik 80 mA, azami 200 mA · AVDD (analog): tipik 150 mA, azami 250 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDDC (çekirdek 1.0/1.2 V)",
+          "v_min": 1.14,
+          "v_typ": 1.2,
+          "v_max": 1.26,
+          "i_typ_ma": 300,
+          "i_max_ma": 450,
+          "note": "gigabit bağlantıda yüksek; 10/100'de belirgin düşer"
+        },
+        {
+          "name": "VDDO (I/O)",
+          "v_min": 1.7,
+          "v_typ": 2.5,
+          "v_max": 3.6,
+          "i_typ_ma": 80,
+          "i_max_ma": 200
+        },
+        {
+          "name": "AVDD (analog)",
+          "v_min": 2.375,
+          "v_typ": 2.5,
+          "v_max": 2.625,
+          "i_typ_ma": 150,
+          "i_max_ma": 250,
+          "note": "hat sürücü beslemesi — ayrı filtrelenmeli"
+        }
+      ],
+      "note": "gigabit PHY toplamda ~0.7-1 W çeker; güç bütçesinde büyük kalemdir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TFP410",
+    "aliases": [
+      "TFP410PAP",
+      "TFP410MPAPREP"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TFP410",
+      "komponent_tipi": "DVI verici (TMDS transmitter)",
+      "tanim": "PanelBus DVI vericisi: 24-bit paralel RGB'yi 165 MHz'e kadar TMDS seri hatlarına çevirir (tek link DVI)."
+    },
+    "ne_ise_yarar": "Piksel saatiyle gelen paralel RGB veriyi 8b/10b benzeri TMDS kodlamayla üç veri çifti + saat çiftine serileştirir; DVI konektörüne AC kuplajlı diferansiyel hatlarla gider. I2C veya pin-strap ile yapılandırılır; DDC hattı monitör EDID okumaya ayrılır.",
+    "teknik_ozellikler": {
+      "cikis": "TMDS (tek link DVI)",
+      "piksel_saat": "25-165 MHz",
+      "giris": "12/24-bit paralel RGB",
+      "besleme": "3.3 V",
+      "Önerilen besleme gerilimi": "VCC (dijital): 3.3 V · PVCC (TMDS analog): 3.3 V",
+      "Besleme akımı": "VCC (dijital): tipik 100 mA, azami 160 mA · PVCC (TMDS analog): tipik 80 mA, azami 140 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (dijital)",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 100,
+          "i_max_ma": 160
+        },
+        {
+          "name": "PVCC (TMDS analog)",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 80,
+          "i_max_ma": 140,
+          "note": "TMDS hat sürücü beslemesi"
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "TFP401",
+    "aliases": [
+      "TFP401PZP",
+      "TFP401APZP"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TFP401",
+      "komponent_tipi": "DVI alıcı (TMDS receiver)",
+      "tanim": "PanelBus DVI alıcısı: TMDS seri hatlarını çözüp 24-bit paralel RGB + piksel saati üretir (165 MHz'e kadar)."
+    },
+    "ne_ise_yarar": "Üç TMDS veri çiftindeki seri akışı saat çiftinden kilitlenen PLL ile örnekler, 10-bit sembolleri çözerek paralel RGB'ye döndürür. Ekran denetleyicisiz TFT panelleri doğrudan sürmek ya da DVI görüntüyü FPGA'ya almak için kullanılır.",
+    "teknik_ozellikler": {
+      "giris": "TMDS (tek link DVI)",
+      "piksel_saat": "25-165 MHz",
+      "cikis": "24-bit paralel RGB",
+      "besleme": "3.3 V",
+      "Önerilen besleme gerilimi": "VCC (dijital): 3.3 V · PVCC (TMDS analog): 3.3 V",
+      "Besleme akımı": "VCC (dijital): tipik 120 mA, azami 200 mA · PVCC (TMDS analog): tipik 60 mA, azami 120 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (dijital)",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 120,
+          "i_max_ma": 200
+        },
+        {
+          "name": "PVCC (TMDS analog)",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 60,
+          "i_max_ma": 120
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "GS2971",
+    "aliases": [
+      "GS2971A",
+      "GS2971A-IBE3"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Semtech (Gennum)",
+      "parca_numarasi": "GS2971",
+      "komponent_tipi": "SDI alıcı/deserializer (3G/HD/SD)",
+      "tanim": "3G/HD/SD-SDI alıcısı: 75 ohm koaksiyel SDI işaretini çözüp paralel video (SMPTE) + saat olarak verir."
+    },
+    "ne_ise_yarar": "Girişteki SDI akışından saat geri kazanımı (CDR) yapar, scrambling'i çözer ve 10/20-bit paralel SMPTE veri yoluna aktarır; ANC/ses verileri ayrıştırılabilir. Genelde önünde adaptif kablo eşitleyici (EQ) kullanılır. Yayıncılık ve görüntü aktarım kartlarının standart alıcısıdır.",
+    "teknik_ozellikler": {
+      "standart": "SMPTE 424M/292M/259M (3G/HD/SD-SDI)",
+      "hiz": "2.97 Gbps'e kadar",
+      "cikis": "paralel SMPTE + saat",
+      "Besleme gerilimi aralığı": "VDD (çekirdek 1.8 V): 1.71-1.89 V · VDDO (I/O): 1.71-3.465 V",
+      "Önerilen besleme gerilimi": "VDD (çekirdek 1.8 V): 1.8 V · VDDO (I/O): 3.3 V",
+      "Besleme akımı": "VDD (çekirdek 1.8 V): tipik 250 mA, azami 400 mA · VDDO (I/O): tipik 60 mA, azami 150 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD (çekirdek 1.8 V)",
+          "v_min": 1.71,
+          "v_typ": 1.8,
+          "v_max": 1.89,
+          "i_typ_ma": 250,
+          "i_max_ma": 400,
+          "note": "3G-SDI modunda yüksek"
+        },
+        {
+          "name": "VDDO (I/O)",
+          "v_min": 1.71,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 60,
+          "i_max_ma": 150
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "GS2972",
+    "aliases": [
+      "GS2972-IBE3"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Semtech (Gennum)",
+      "parca_numarasi": "GS2972",
+      "komponent_tipi": "SDI verici/serializer (3G/HD/SD)",
+      "tanim": "3G/HD/SD-SDI serileştiricisi: paralel SMPTE videoyu scrambling ile SDI seri akışına çevirir."
+    },
+    "ne_ise_yarar": "Paralel video verisini SMPTE scrambling/NRZI kodlamayla 2.97 Gbps'e kadar serileştirir; çıkış katı 75 ohm koaksiyel hatta kablo sürücüsüyle (ör. LMH0303) verilir. GS2971 ile alıcı-verici çifti oluşturur.",
+    "teknik_ozellikler": {
+      "standart": "SMPTE 424M/292M/259M",
+      "hiz": "270 Mbps - 2.97 Gbps",
+      "giris": "paralel SMPTE",
+      "Önerilen besleme gerilimi": "VDD (çekirdek 1.8 V): 1.8 V · VDDO (I/O): 3.3 V",
+      "Besleme akımı": "VDD (çekirdek 1.8 V): tipik 250 mA, azami 400 mA · VDDO (I/O): tipik 60 mA, azami 150 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD (çekirdek 1.8 V)",
+          "v_min": 1.71,
+          "v_typ": 1.8,
+          "v_max": 1.89,
+          "i_typ_ma": 250,
+          "i_max_ma": 400
+        },
+        {
+          "name": "VDDO (I/O)",
+          "v_min": 1.71,
+          "v_typ": 3.3,
+          "v_max": 3.465,
+          "i_typ_ma": 60,
+          "i_max_ma": 150
+        }
+      ]
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LMH0303",
+    "aliases": [
+      "LMH0303SQ",
+      "LMH0303SQE/NOPB"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments (National)",
+      "parca_numarasi": "LMH0303",
+      "komponent_tipi": "SDI kablo sürücüsü (3G)",
+      "tanim": "3G-SDI kablo sürücüsü: serializer çıkışını SMPTE şablonuna uygun 800 mVpp ile 75 ohm koaksiyel hatta sürer."
+    },
+    "ne_ise_yarar": "Diferansiyel girişi tek uçlu 75 ohm çıkışa çevirir; yükselme/düşme süreleri SMPTE göz şablonunu sağlayacak şekilde kontrollüdür. Çıkış gerilimi ve kenar hızları SD/HD/3G hızlarına uyar.",
+    "teknik_ozellikler": {
+      "hiz": "2.97 Gbps'e kadar",
+      "cikis": "800 mVpp, 75 ohm",
+      "standart": "SMPTE 424M/292M/259M",
+      "Besleme gerilimi aralığı": "VCC: 3-3.6 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 110 mA, azami 160 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 110,
+          "i_max_ma": 160,
+          "note": "75 Ω kablo sürerken; çıkış genliği yüksek"
+        }
+      ],
+      "note": "SDI kablo sürücüsü — çıkışta 75 Ω sonlandırma ve DC blok kondansatörü gerekir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LMH0344",
+    "aliases": [
+      "LMH0344SQ",
+      "LMH0344SQE/NOPB"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments (National)",
+      "parca_numarasi": "LMH0344",
+      "komponent_tipi": "SDI adaptif kablo eşitleyici (3G)",
+      "tanim": "3G-SDI adaptif kablo eşitleyicisi: uzun koaksiyel kablonun yüksek frekans kaybını telafi edip temiz işaret verir."
+    },
+    "ne_ise_yarar": "Giriş işaretinin spektrumuna göre eşitleme miktarını otomatik ayarlar (adaptif EQ); 3G'de ~140 m Belden 1694A'ya kadar kabloyu telafi eder. Çıkışı alıcı/deserializer'a (ör. GS2971) verilir; taşıyıcı yok algılama (carrier detect) çıkışı vardır.",
+    "teknik_ozellikler": {
+      "hiz": "270 Mbps - 2.97 Gbps",
+      "esitleme": "~140 m @ 3G (Belden 1694A)",
+      "giris": "75 ohm koaksiyel",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 150 mA, azami 220 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 3.6,
+          "i_typ_ma": 150,
+          "i_max_ma": 220
+        }
+      ],
+      "note": "adaptif eşitleyici — giriş tarafında 75 Ω uyum kritiktir"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "INA219",
+    "aliases": [
+      "INA219AID",
+      "INA219BID",
+      "INA219AIDCNR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "INA219",
+      "komponent_tipi": "I2C güç/akım monitörü",
+      "tanim": "Yüksek taraf akım şönt ve bus gerilim monitörü; akım, gerilim ve gücü I2C'den okutan klasik entegre."
+    },
+    "ne_ise_yarar": "Şönt direncinin iki ucundaki mV'luk düşümü 12-bit ADC ile ölçer, aynı anda bus gerilimini (0-26 V) okur; kalibrasyon kaydıyla akım/güç değerlerini donanımda hesaplar. A0/A1 pinleriyle 16 adres seçilir.",
+    "teknik_ozellikler": {
+      "arayuz": "I2C",
+      "bus_gerilim": "0-26 V",
+      "cozunurluk": "12 bit",
+      "adres": "16 seçenek",
+      "Besleme gerilimi aralığı": "VS: 3-5.5 V",
+      "Önerilen besleme gerilimi": "VS: 3.3 V",
+      "Besleme akımı": "VS: tipik 0.7 mA, azami 1 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VS",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.7,
+          "i_max_ma": 1.0
+        }
+      ],
+      "note": "bus gerilimi ölçüm girişi 26 V'a kadar (besleme 5 V olsa bile)"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "INA226",
+    "aliases": [
+      "INA226AIDGSR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "INA226",
+      "komponent_tipi": "I2C güç/akım monitörü (hassas, alarm çıkışlı)",
+      "tanim": "INA219'un hassas sürümü: 16-bit, ±%0.1 kazanç hatası, programlanabilir ALERT çıkışı ile akım/gerilim/güç ölçümü."
+    },
+    "ne_ise_yarar": "Şönt ve bus gerilimini 16-bit ADC ile ortalamalı ölçer; kalibrasyonla akım/güç hesaplar. Eşik aşımında (aşırı akım/gerilim/güç) ALERT pini kesme üretir — besleme sağlığı izlemede ve güç bütçesi doğrulamada kullanılır.",
+    "teknik_ozellikler": {
+      "arayuz": "I2C",
+      "cozunurluk": "16 bit",
+      "bus_gerilim": "0-36 V",
+      "ozellik": "ALERT eşiği",
+      "Besleme gerilimi aralığı": "VS: 2.7-5.5 V",
+      "Önerilen besleme gerilimi": "VS: 3.3 V",
+      "Besleme akımı": "VS: tipik 0.33 mA, azami 0.42 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VS",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.33,
+          "i_max_ma": 0.42
+        }
+      ],
+      "note": "bus gerilimi ölçüm girişi 36 V'a kadar"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LTC2945",
+    "aliases": [
+      "LTC2945CMS#PBF",
+      "LTC2945IMS#PBF"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Linear Technology (Analog Devices)",
+      "parca_numarasi": "LTC2945",
+      "komponent_tipi": "Geniş aralıklı I2C güç monitörü",
+      "tanim": "0-80 V (dahili beslemeyle 4-80 V) aralığında akım/gerilim/güç ölçen I2C güç monitörü; min/maks kaydı ve alarm eşikleri dahili."
+    },
+    "ne_ise_yarar": "Yüksek taraf şönt düşümünü ve giriş gerilimini 12-bit ADC ile ölçer, gücü çip içinde çarparak hesaplar; min/maks değerleri saklar, eşik aşımlarında ALERT üretir. Yüksek gerilimli dağıtım raylarının (24/48 V) izlenmesinde kullanılır.",
+    "teknik_ozellikler": {
+      "arayuz": "I2C",
+      "gerilim": "0-80 V",
+      "cozunurluk": "12 bit",
+      "ozellik": "min/maks + alarm",
+      "Besleme gerilimi aralığı": "VDD: 2.7-80 V",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 0.75 mA, azami 1.2 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 80.0,
+          "i_typ_ma": 0.75,
+          "i_max_ma": 1.2,
+          "note": "besleme doğrudan izlenen raydan alınabilir (80 V'a kadar)"
+        }
+      ],
+      "note": "I2C güç monitörü; şönt Kelvin bağlanmalı"
+    },
+    "source": "manuel"
+  },
+  {
+    "part_number": "LTC2909",
+    "aliases": [
+      "LTC2909ITS8-5#PBF",
+      "LTC2909IDDB-2.5#TRMPBF",
+      "LTC2909CTS8-3.3"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Linear Technology (Analog Devices)",
+      "parca_numarasi": "LTC2909",
+      "komponent_tipi": "Gerilim izleyici / supervisor",
+      "tanim": "Hassas gerilim izleyici (supervisor): izlenen ray eşiğin altına düşünce RESET çıkışını aktifler; ayarlanabilir ve sabit eşikli sürümleri vardır."
+    },
+    "ne_ise_yarar": "Dahili referansla giriş bölücüsünü karşılaştırır; ray eşik altına inince RESET'i çeker ve gerilim dönene kadar + zaman aşımı süresince tutar. Pozitif ve (ADJ sürümünde) negatif rayları da izleyebilir; işlemci/FPGA'nın kararsız beslemeyle çalışmasını önler.",
+    "teknik_ozellikler": {
+      "islev": "besleme izleme + reset",
+      "esik": "sabit (2.5/3.3/5 V…) veya ayarlı",
+      "cikis": "RESET (açık drain/push-pull sürüme göre)",
+      "Besleme gerilimi aralığı": "VCC: 1.5-6 V",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 0.02 mA, azami 0.05 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "v_min": 1.5,
+          "v_typ": 3.3,
+          "v_max": 6.0,
+          "i_typ_ma": 0.02,
+          "i_max_ma": 0.05
+        }
+      ],
+      "note": "supervisor — RST çıkışı açık-drain, pull-up gerekir"
+    },
+    "notes": "Kartlarda PMON/VSPV etiketiyle geçer (ör. PMON301, U23/U29). Reset zinciri sorunlarında ilk bakılacak parçadır.",
+    "source": "manuel"
+  }
+]

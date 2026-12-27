@@ -1,0 +1,88 @@
+{
+  "part_number": "AMS1117-3.3",
+  "aliases": [
+    "AMS1117-33",
+    "AMS1117CD-3.3",
+    "AMS1117CE-3.3"
+  ],
+  "temel_bilgiler": {
+    "uretici": "Advanced Monolithic Systems",
+    "parca_numarasi": "AMS1117-3.3",
+    "komponent_tipi": "LDO gerilim regülatörü (sabit 3.3 V)",
+    "tanim": "1 A, sabit 3.3 V çıkışlı düşük düşümlü (LDO) doğrusal regülatör, SOT-223."
+  },
+  "ne_ise_yarar": "Dahili bant aralığı referansı ve hata yükselteci, çıkış gerilimini yükten bağımsız 3.3 V'ta tutar. Dropout ~1.1-1.3 V olduğundan giriş en az ~4.5 V olmalıdır (tipik 5 V girişten 3.3 V üretir). Kararlılık için çıkışta ≥22 uF tantal/elektrolitik (veya uygun seramik) kondansatör gerekir. Aşırı akım ve termal koruma dahilidir.",
+  "teknik_ozellikler": {
+    "cikis": "3.3 V ±%1",
+    "akim": "1 A (maks)",
+    "dropout": "~1.3 V @ 1 A",
+    "giris_maks": "15 V",
+    "kilif": "SOT-223",
+    "Besleme gerilimi aralığı": "VIN: 4.75-15 V",
+    "Önerilen besleme gerilimi": "VIN: 5 V",
+    "Çıkış akımı": "1000 mA (azami)",
+    "Standby (quiescent) akımı": "5 mA"
+  },
+  "pinler": [
+    {
+      "pin": "1",
+      "ad": "GND",
+      "tip": "power_in",
+      "gorev": "ADJ versiyonunda ADJ"
+    },
+    {
+      "pin": "2",
+      "ad": "VOUT",
+      "tip": "output",
+      "gorev": "3.3 V çıkış — kılıf sırtı/tab da VOUT",
+      "elektriksel": "azami 1000 mA · 3.3 V çıkış; ≥22 µF tantal/seramik gerekir"
+    },
+    {
+      "pin": "3",
+      "ad": "VIN",
+      "tip": "power_in",
+      "gorev": "Giriş, tipik 5 V",
+      "elektriksel": "azami 15 V"
+    }
+  ],
+  "electrical": {
+    "supply": [
+      {
+        "name": "VIN",
+        "pins": [
+          "3"
+        ],
+        "v_min": 4.75,
+        "v_typ": 5.0,
+        "v_max": 15.0,
+        "i_typ_ma": 5,
+        "i_max_ma": 1000,
+        "note": "dropout ~1.1 V @ 1 A — 3.3 V çıkış için giriş en az 4.4 V olmalı"
+      }
+    ],
+    "ground_pins": [
+      "1"
+    ],
+    "i_out_max_ma": 1000,
+    "v_out": 3.3,
+    "dropout_v": 1.1,
+    "quiescent_ma": 5,
+    "pins": {
+      "1": {
+        "type": "gnd"
+      },
+      "2": {
+        "type": "output",
+        "i_max_ma": 1000,
+        "note": "3.3 V çıkış; ≥22 µF tantal/seramik gerekir"
+      },
+      "3": {
+        "type": "power_in",
+        "v_max": 15.0
+      }
+    }
+  },
+  "notes": "Kart açıkken beklenen: VIN pini 5 V, VOUT pini 3.3 V, GND 0 V. Çıkış 3.3 V'tan belirgin düşükse giriş gerilimini (dropout) ve çıkış kondansatörünü kontrol edin.",
+  "datasheet": "AMS1117 datasheet",
+  "source": "manuel"
+}

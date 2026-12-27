@@ -1,0 +1,101 @@
+{
+  "part_number": "CP2102N-A02-GQFN28",
+  "aliases": [
+    "CP2102N",
+    "CP2102"
+  ],
+  "temel_bilgiler": {
+    "uretici": "Silicon Labs",
+    "parca_numarasi": "CP2102N-A02-GQFN28",
+    "komponent_tipi": "USB-UART köprüsü",
+    "tanim": "USB 2.0 tam hız - UART köprü entegresi; sürücüyle sanal COM port olarak görünür, QFN28."
+  },
+  "ne_ise_yarar": "USB veri hattından (D+/D-) gelen paketleri dahili denetleyiciyle UART çerçevelerine çevirir (300 bps - 3 Mbaud). Dahili 3.3 V regülatörü vardır: REGIN 5 V (VBUS) beslenirse VDD pininde 3.3 V üretir ve I/O bu seviyede çalışır. Dahili osilatör kullanır, harici kristal gerekmez. Yapılandırma (VID/PID, açıklama) dahili EEPROM/OTP'de tutulur.",
+  "teknik_ozellikler": {
+    "usb": "USB 2.0 Full-Speed (12 Mbps)",
+    "baud": "300 bps - 3 Mbaud",
+    "besleme": "3.0-3.6 V (VDD) ya da REGIN 4.4-5.25 V",
+    "kilif": "QFN28 5x5 mm",
+    "Önerilen besleme gerilimi": "VDD: 3.3 V · VBUS (USB algılama): 5 V",
+    "Besleme akımı": "VDD: tipik 17 mA, azami 26 mA",
+    "Pin başına azami çıkış akımı": "10 mA",
+    "Logic HIGH/LOW seviyeleri": "VIH min 2 V · VIL maks 0.8 V"
+  },
+  "pinler": [
+    {
+      "pin": "2",
+      "ad": "GND",
+      "tip": "power_in"
+    },
+    {
+      "pin": "3",
+      "ad": "RSTb",
+      "gorev": "Aktif-düşük reset, dahili pull-up"
+    },
+    {
+      "pin": "6",
+      "ad": "VDD",
+      "tip": "power_in",
+      "gorev": "3.3 V — dahili regülatör çıkışı veya harici besleme"
+    },
+    {
+      "pin": "7",
+      "ad": "REGIN",
+      "gorev": "Dahili regülatör girişi, tipik VBUS 5 V"
+    },
+    {
+      "pin": "8",
+      "ad": "VBUS",
+      "tip": "power_in",
+      "gorev": "USB besleme algısı"
+    },
+    {
+      "pin": "9",
+      "ad": "D-",
+      "gorev": "USB verisi"
+    },
+    {
+      "pin": "10",
+      "ad": "D+",
+      "gorev": "USB verisi"
+    },
+    {
+      "pin": "20",
+      "ad": "RXD",
+      "gorev": "UART alma girişi"
+    },
+    {
+      "pin": "21",
+      "ad": "TXD",
+      "gorev": "UART gönderme çıkışı"
+    }
+  ],
+  "electrical": {
+    "supply": [
+      {
+        "name": "VDD",
+        "v_min": 3.0,
+        "v_typ": 3.3,
+        "v_max": 3.6,
+        "i_typ_ma": 17,
+        "i_max_ma": 26,
+        "note": "aktif haberleşmede ~17 mA; süspansiyonda <100 µA"
+      },
+      {
+        "name": "VBUS (USB algılama)",
+        "v_min": 4.0,
+        "v_typ": 5.0,
+        "v_max": 5.25,
+        "note": "USB besleme algılama girişi — dahili regülatör girişi olarak da kullanılabilir"
+      }
+    ],
+    "logic": {
+      "vih_min": 2.0,
+      "vil_max": 0.8
+    },
+    "io_current_max_ma": 10
+  },
+  "notes": "Kısmi pinout — GPIO/modem pinleri için datasheet'e bakın. Kart açıkken beklenen: VDD≈3.3 V, VBUS≈5 V (USB takılıyken), TXD boşta HIGH (≈3.3 V).",
+  "datasheet": "CP2102N datasheet (Silicon Labs)",
+  "source": "manuel"
+}

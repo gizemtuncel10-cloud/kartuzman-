@@ -1,0 +1,164 @@
+{
+  "part_number": "74LVC125APW",
+  "aliases": [
+    "74LVC125A",
+    "74LVC125",
+    "SN74LVC125A"
+  ],
+  "temel_bilgiler": {
+    "uretici": "Nexperia / TI (çok kaynaklı)",
+    "parca_numarasi": "74LVC125APW",
+    "komponent_tipi": "Lojik — dörtlü üç-durumlu tampon (buffer)",
+    "tanim": "Dört kanallı üç-durumlu (3-state) tampon; her kanalın ayrı aktif-düşük çıkış-enable ucu var, 1.2-3.6 V, TSSOP14."
+  },
+  "ne_ise_yarar": "Her kanal, OE ucu LOW iken A girişini Y çıkışına aynen aktarır; OE HIGH iken çıkış yüksek empedansa (Hi-Z) düşer. LVC ailesi 1.2-3.6 V beslemeyle çalışır ve girişleri 5 V'a toleranslıdır — bu yüzden seviye uyumlama ve hat sürme (ör. HDMI/DVI CEC, SPI tamponu) için sık kullanılır. Çıkışlar ±24 mA sürebilir.",
+  "teknik_ozellikler": {
+    "besleme": "1.2-3.6 V",
+    "giris_tolerans": "5 V",
+    "cikis_akimi": "±24 mA @ 3.3 V",
+    "kilif": "TSSOP14",
+    "Önerilen besleme gerilimi": "VCC: 3.3 V",
+    "Besleme akımı": "VCC: tipik 0.01 mA, azami 0.02 mA",
+    "Pin başına azami çıkış akımı": "24 mA",
+    "Logic HIGH/LOW seviyeleri": "VIH min 2 V · VIL maks 0.8 V · VOH min 2.4 V · VOL maks 0.55 V"
+  },
+  "pinler": [
+    {
+      "pin": "1",
+      "ad": "1OE",
+      "tip": "input",
+      "gorev": "Kanal 1 enable, aktif-düşük",
+      "elektriksel": "azami 5.5 V · 5 V toleranslı"
+    },
+    {
+      "pin": "2",
+      "ad": "1A",
+      "tip": "input",
+      "gorev": "Giriş",
+      "elektriksel": "azami 5.5 V"
+    },
+    {
+      "pin": "3",
+      "ad": "1Y",
+      "tip": "output",
+      "gorev": "Çıkış",
+      "elektriksel": "azami 24 mA"
+    },
+    {
+      "pin": "4",
+      "ad": "2OE"
+    },
+    {
+      "pin": "5",
+      "ad": "2A"
+    },
+    {
+      "pin": "6",
+      "ad": "2Y",
+      "tip": "output",
+      "elektriksel": "azami 24 mA"
+    },
+    {
+      "pin": "7",
+      "ad": "GND",
+      "tip": "power_in"
+    },
+    {
+      "pin": "8",
+      "ad": "3Y",
+      "tip": "output",
+      "elektriksel": "azami 24 mA"
+    },
+    {
+      "pin": "9",
+      "ad": "3A"
+    },
+    {
+      "pin": "10",
+      "ad": "3OE"
+    },
+    {
+      "pin": "11",
+      "ad": "4Y",
+      "tip": "output",
+      "elektriksel": "azami 24 mA"
+    },
+    {
+      "pin": "12",
+      "ad": "4A"
+    },
+    {
+      "pin": "13",
+      "ad": "4OE"
+    },
+    {
+      "pin": "14",
+      "ad": "VCC",
+      "tip": "power_in",
+      "elektriksel": "azami 3.6 V"
+    }
+  ],
+  "electrical": {
+    "supply": [
+      {
+        "name": "VCC",
+        "pins": [
+          "14"
+        ],
+        "v_min": 1.65,
+        "v_typ": 3.3,
+        "v_max": 3.6,
+        "i_typ_ma": 0.01,
+        "i_max_ma": 0.02,
+        "note": "statik akım çok düşük; dinamik akım frekansla artar"
+      }
+    ],
+    "ground_pins": [
+      "7"
+    ],
+    "logic": {
+      "vih_min": 2.0,
+      "vil_max": 0.8,
+      "voh_min": 2.4,
+      "vol_max": 0.55
+    },
+    "io_current_max_ma": 24,
+    "pins": {
+      "1": {
+        "type": "input",
+        "v_max": 5.5,
+        "note": "5 V toleranslı"
+      },
+      "2": {
+        "type": "input",
+        "v_max": 5.5
+      },
+      "3": {
+        "type": "output",
+        "i_max_ma": 24
+      },
+      "6": {
+        "type": "output",
+        "i_max_ma": 24
+      },
+      "7": {
+        "type": "gnd"
+      },
+      "8": {
+        "type": "output",
+        "i_max_ma": 24
+      },
+      "11": {
+        "type": "output",
+        "i_max_ma": 24
+      },
+      "14": {
+        "type": "power_in",
+        "v_max": 3.6
+      }
+    }
+  },
+  "notes": "Kart açıkken beklenen: VCC (pin 14) besleme rayında, GND (pin 7) 0 V; OE pinleri GND'ye bağlıysa kanal sürekli aktif, Y çıkışı A girişini izler.",
+  "datasheet": "74LVC125A datasheet",
+  "source": "manuel"
+}

@@ -1,0 +1,1268 @@
+[
+  {
+    "part_number": "A4988",
+    "aliases": [
+      "A4988SETTR-T",
+      "A4988ET"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Allegro MicroSystems",
+      "parca_numarasi": "A4988",
+      "komponent_tipi": "Motor sürücü — bipolar step motor, mikroadım (1/16'ya kadar)",
+      "tanim": "İki tam köprülü (dual full-bridge) step motor sürücüsü; STEP/DIR arayüzü, akım sınırı VREF ile ayarlanır, 8-35 V motor beslemesi, faz başına ~1 A (soğutmasız)."
+    },
+    "ne_ise_yarar": "Her STEP darbesi dahili çevirici (translator) tarafından bir mikroadıma dönüştürülür; DIR yönü belirler, MS1/MS2/MS3 mikroadım çözünürlüğünü (tam, 1/2, 1/4, 1/8, 1/16) seçer. Akım sınırlaması sabit-kapalı-süreli (fixed off-time) PWM ile yapılır: faz akımı, alt taraftaki RS (sense) direnci üzerinden ölçülüp VREF ile karşılaştırılır — I_TripMax ≈ VREF / (8 × RS). Bu yüzden VREF potansiyometresi motor akımını doğrudan belirler. SLEEP ve ENABLE (aktif-düşük) uçları vardır; RESET çeviriciyi ev konumuna alır.",
+    "teknik_ozellikler": {
+      "motor_beslemesi": "8-35 V",
+      "lojik_beslemesi": "3-5.5 V",
+      "faz_akimi": "1 A (soğutmasız) / 2 A (soğutmalı)",
+      "mikroadim": "1, 1/2, 1/4, 1/8, 1/16",
+      "akim_ayari": "VREF, I ≈ VREF / (8 × RS)",
+      "koruma": "aşırı sıcaklık, düşük gerilim kilidi (UVLO), kilitlenme",
+      "Besleme gerilimi aralığı": "VMOT (motor): 8-35 V · VDD (lojik): 3-5.5 V",
+      "Önerilen besleme gerilimi": "VMOT (motor): 12 V · VDD (lojik): 5 V",
+      "Besleme akımı": "VMOT (motor): tipik 1000 mA, azami 2000 mA · VDD (lojik): tipik 5 mA, azami 10 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 2.2 V · VIL maks 0.8 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VMOT (motor)",
+          "v_min": 8.0,
+          "v_typ": 12.0,
+          "v_max": 35.0,
+          "i_typ_ma": 1000,
+          "i_max_ma": 2000,
+          "note": "faz başına 1 A soğutmasız, 2 A zorlanmış soğutmayla"
+        },
+        {
+          "name": "VDD (lojik)",
+          "v_min": 3.0,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 5,
+          "i_max_ma": 10
+        }
+      ],
+      "logic": {
+        "vih_min": 2.2,
+        "vil_max": 0.8
+      },
+      "note": "VMOT ve VDD AYRI raylardır; lojik 3.3/5 V, motor 12/24 V"
+    },
+    "pin_functions": {
+      "VMOT": "motor beslemesi — 8-35 V, yakınına 100 µF elektrolitik şart",
+      "VDD": "lojik besleme — 3-5.5 V",
+      "GND": "lojik ve güç toprakları (kart üzerinde birleşir)",
+      "1A/1B": "motor sargı 1",
+      "2A/2B": "motor sargı 2",
+      "STEP": "adım darbesi girişi (yükselen kenar)",
+      "DIR": "yön girişi",
+      "MS1/MS2/MS3": "mikroadım seçimi (dahili 100k pull-down)",
+      "ENABLE": "çıkış izni, aktif-düşük",
+      "RESET": "aktif-düşük, çeviriciyi ev konumuna alır — kullanılmıyorsa SLEEP'e bağlanır",
+      "SLEEP": "aktif-düşük uyku; çalışması için HIGH olmalı",
+      "VREF": "akım sınırı referans gerilimi (I ≈ VREF / (8 × RS))"
+    },
+    "notes": "VMOT ucuna 100 µF elektrolitik ŞART (aksi halde gerilim sıçraması entegreyi bozar). Motor bağlıyken güç açık/kapalı yapılmamalı. Pin numaraları QFN28 kılıfına göredir ve modül baskılarıyla karışabildiği için işlev listesi verilmiştir. Kart açıkken beklenen: VDD lojik rayda, VMOT motor rayında, SLEEP ve RESET HIGH.",
+    "datasheet": "A4988 datasheet (Allegro)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "DRV8825",
+    "aliases": [
+      "DRV8825PWPR"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "DRV8825",
+      "komponent_tipi": "Motor sürücü — bipolar step motor, 1/32 mikroadım",
+      "tanim": "A4988 ile pin-uyumlu modül standardı; 8.2-45 V motor beslemesi, faz başına 1.5 A (soğutmasız 2.5 A'e kadar), 1/32 mikroadım."
+    },
+    "ne_ise_yarar": "STEP/DIR arayüzü ve dahili çevirici A4988 ile aynı mantıkta çalışır; farkı daha yüksek gerilim (45 V), daha yüksek akım ve 1/32 mikroadım desteğidir. Akım sınırı: I_TripMax = VREF / (5 × RS) — A4988'den FARKLI katsayı; aynı VREF ile daha yüksek akım verir, bu yüzden modül değiştirirken potansiyometre yeniden ayarlanmalıdır. nFAULT açık-drain çıkışı aşırı akım/sıcaklık durumunda LOW olur.",
+    "teknik_ozellikler": {
+      "motor_beslemesi": "8.2-45 V",
+      "lojik_beslemesi": "3-5.25 V",
+      "faz_akimi": "1.5 A sürekli / 2.5 A tepe",
+      "mikroadim": "1/1 … 1/32",
+      "akim_ayari": "VREF, I = VREF / (5 × RS)",
+      "koruma": "aşırı akım, aşırı sıcaklık, UVLO, nFAULT çıkışı",
+      "Besleme gerilimi aralığı": "VMOT (motor): 8.2-45 V · VDD (lojik): 3-5.25 V",
+      "Önerilen besleme gerilimi": "VMOT (motor): 24 V · VDD (lojik): 3.3 V",
+      "Besleme akımı": "VMOT (motor): tipik 1500 mA, azami 2500 mA · VDD (lojik): tipik 5 mA, azami 8 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 2.2 V · VIL maks 0.7 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VMOT (motor)",
+          "v_min": 8.2,
+          "v_typ": 24.0,
+          "v_max": 45.0,
+          "i_typ_ma": 1500,
+          "i_max_ma": 2500
+        },
+        {
+          "name": "VDD (lojik)",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 5.25,
+          "i_typ_ma": 5,
+          "i_max_ma": 8
+        }
+      ],
+      "logic": {
+        "vih_min": 2.2,
+        "vil_max": 0.7
+      }
+    },
+    "pin_functions": {
+      "VMOT": "motor beslemesi — 8.2-45 V, 100 µF şart",
+      "VDD/VCP": "lojik besleme 3-5.25 V; VCP yük pompası kondansatörü",
+      "AOUT1/AOUT2": "motor sargı A",
+      "BOUT1/BOUT2": "motor sargı B",
+      "STEP/DIR": "adım ve yön girişi",
+      "MODE0/MODE1/MODE2": "mikroadım seçimi (1/1 … 1/32)",
+      "nENBL": "çıkış izni, aktif-düşük",
+      "nRESET/nSLEEP": "aktif-düşük reset ve uyku",
+      "nFAULT": "hata çıkışı, açık-drain — pull-up gerekir",
+      "VREF": "akım sınırı referansı (I = VREF / (5 × RS))"
+    },
+    "notes": "A4988 ile MODÜL pinleri uyumludur ama akım formülü farklıdır (5×RS, 8×RS değil) — yer değiştirince VREF yeniden ayarlanmalı. nFAULT hattında pull-up gerekir.",
+    "datasheet": "DRV8825 datasheet (TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "TMC2209",
+    "aliases": [
+      "TMC2209-LA",
+      "TMC2209SILENT"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Trinamic / Analog Devices",
+      "parca_numarasi": "TMC2209",
+      "komponent_tipi": "Motor sürücü — sessiz step motor (StealthChop), UART yapılandırmalı",
+      "tanim": "1/256 mikroadım interpolasyonu ve StealthChop2 sessiz sürüş; 4.75-29 V motor beslemesi, 1.7 A RMS (2.8 A tepe), UART ile akım/mod ayarı ve StallGuard sensörsüz durma algılama."
+    },
+    "ne_ise_yarar": "StealthChop, gerilim modlu PWM ile sargı akımını sinüzoidal üretir — duyulabilir anahtarlama gürültüsü kalkar. Yüksek hızda otomatik olarak SpreadCycle (akım modlu) moduna geçilebilir. Tek telli UART (PDN_UART) üzerinden akım (IRUN/IHOLD), mikroadım, mod ve StallGuard eşiği yazmaçlara yazılır; MS1/MS2 pinleri hem mikroadım hem UART adresi seçer. DIAG çıkışı StallGuard ile motorun mekanik olarak durduğunu bildirir (sensörsüz endstop). Akım, VREF ve sense direnci ile birlikte yazmaç değerinden belirlenir.",
+    "teknik_ozellikler": {
+      "motor_beslemesi": "4.75-29 V",
+      "lojik_beslemesi": "VCC_IO 3.0-5.25 V",
+      "faz_akimi": "1.7 A RMS / 2.8 A tepe",
+      "mikroadim": "1/256 interpolasyonlu",
+      "ozellik": "StealthChop2 (sessiz), SpreadCycle, StallGuard4, UART",
+      "koruma": "aşırı akım, aşırı sıcaklık, kısa devre, UVLO",
+      "Besleme gerilimi aralığı": "VS (motor): 4.75-29 V · VCC_IO (lojik): 3-5.25 V",
+      "Önerilen besleme gerilimi": "VS (motor): 24 V · VCC_IO (lojik): 3.3 V",
+      "Besleme akımı": "VS (motor): tipik 1700 mA, azami 2800 mA · VCC_IO (lojik): tipik 1 mA, azami 5 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VS (motor)",
+          "v_min": 4.75,
+          "v_typ": 24.0,
+          "v_max": 29.0,
+          "i_typ_ma": 1700,
+          "i_max_ma": 2800,
+          "note": "1.7 A RMS sürekli, 2.8 A tepe"
+        },
+        {
+          "name": "VCC_IO (lojik)",
+          "v_min": 3.0,
+          "v_typ": 3.3,
+          "v_max": 5.25,
+          "i_typ_ma": 1,
+          "i_max_ma": 5,
+          "note": "MCU I/O gerilimiyle AYNI raya bağlanmalı"
+        }
+      ],
+      "logic": {
+        "note": "eşikler VCC_IO'ya göredir"
+      }
+    },
+    "pin_functions": {
+      "VS": "motor beslemesi — 4.75-29 V",
+      "VDD": "dahili 5 V regülatör çıkışı / lojik referans",
+      "VCC_IO": "lojik I/O gerilimi — 3.3 V ya da 5 V (MCU ile aynı olmalı)",
+      "OA1/OA2, OB1/OB2": "motor sargı çıkışları",
+      "STEP/DIR": "adım ve yön",
+      "MS1/MS2": "mikroadım + UART adres seçimi",
+      "PDN_UART": "tek telli UART (yapılandırma)",
+      "DIAG": "StallGuard / hata çıkışı",
+      "INDEX": "mikroadım sayacı sıfır göstergesi",
+      "EN": "çıkış izni, aktif-düşük",
+      "VREF": "analog akım referansı"
+    },
+    "notes": "VCC_IO mutlaka MCU'nun I/O rayına bağlanmalı — 5 V MCU ile 3.3 V VCC_IO karışırsa seviye uyumsuzluğu olur. UART kullanılacaksa PDN_UART hattına 1k seri direnç önerilir. Pin numaraları QFN28'e göre değişir; işlev listesi verilmiştir.",
+    "datasheet": "TMC2209 datasheet (Trinamic/ADI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "DRV8833",
+    "aliases": [
+      "DRV8833PWP",
+      "DRV8833C"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "DRV8833",
+      "komponent_tipi": "Motor sürücü — çift H-köprü (DC motor / tek step motor)",
+      "tanim": "İki H-köprü; iki DC motoru ya da bir bipolar step motoru sürer. 2.7-10.8 V besleme, kanal başına 1.5 A RMS (2 A tepe), düşük RDS(on) MOSFET çıkış katı."
+    },
+    "ne_ise_yarar": "Her köprü iki giriş (xIN1/xIN2) ile sürülür: 10 ileri, 01 geri, 00 serbest (coast), 11 fren (brake). PWM doğrudan bu girişlere uygulanır. nSLEEP LOW iken entegre uykuya girer. Akım sınırlaması, alt taraf sense dirençleri (xISEN) üzerinden dahili karşılaştırıcı ile yapılır: I_limit = V_trip(0.2 V) / R_sense. nFAULT açık-drain çıkışı aşırı akım/sıcaklıkta LOW olur.",
+    "teknik_ozellikler": {
+      "besleme": "2.7-10.8 V (tek besleme)",
+      "kanal": "2 H-köprü",
+      "akim": "1.5 A RMS / 2 A tepe (kanal başına)",
+      "akim_siniri": "sense direnci ile, V_trip ≈ 0.2 V",
+      "koruma": "aşırı akım, aşırı sıcaklık, UVLO, nFAULT",
+      "Önerilen besleme gerilimi": "VM (motor): 5 V",
+      "Logic HIGH/LOW seviyeleri": "VIH min 1.5 V · VIL maks 0.5 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VM (motor)",
+          "v_min": 2.7,
+          "v_typ": 5.0,
+          "v_max": 10.8,
+          "i_typ_ma": 1500,
+          "i_max_ma": 2000,
+          "note": "kanal başına 1.5 A RMS / 2 A tepe"
+        }
+      ],
+      "logic": {
+        "vih_min": 1.5,
+        "vil_max": 0.5,
+        "note": "3.3 V ve 5 V lojikle doğrudan sürülebilir"
+      },
+      "pins": {}
+    },
+    "pin_functions": {
+      "VM": "motor beslemesi — 2.7-10.8 V",
+      "GND": "toprak (kılıf altı termal ped ile birlikte)",
+      "AIN1/AIN2": "A köprüsü girişleri",
+      "BIN1/BIN2": "B köprüsü girişleri",
+      "AOUT1/AOUT2": "A köprüsü çıkışları",
+      "BOUT1/BOUT2": "B köprüsü çıkışları",
+      "AISEN/BISEN": "alt taraf akım algılama (sense direnci GND'ye)",
+      "nSLEEP": "aktif-düşük uyku — çalışması için HIGH",
+      "nFAULT": "hata çıkışı, açık-drain — pull-up gerekir",
+      "VINT/CP": "dahili regülatör ve yük pompası kondansatörleri"
+    },
+    "notes": "Tek besleme entegresidir: ayrı lojik rayı yoktur, girişler 3.3/5 V lojikle doğrudan sürülür. nSLEEP boşta bırakılmamalı (dahili pull-down var, HIGH çekilmezse çalışmaz). nFAULT pull-up ister.",
+    "datasheet": "DRV8833 datasheet (TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "DRV8871",
+    "aliases": [
+      "DRV8871DDA"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "DRV8871",
+      "komponent_tipi": "Motor sürücü — tek H-köprü, dahili akım sınırlı (DC motor)",
+      "tanim": "6.5-45 V besleme, 3.6 A tepe akım; akım sınırı tek dirençle (ILIM) ayarlanır, harici sense direnci gerekmez. 8 pinli HSOP."
+    },
+    "ne_ise_yarar": "IN1/IN2 girişleri köprüyü sürer (ileri/geri/fren/serbest). Akım sınırı ILIM pinine bağlanan direnç ile belirlenir: I_TRIP ≈ V_ILIM(0.5 V) × K / R_ILIM — böylece motor kalkışında akım donanımsal olarak kırpılır ve sigortasız bir yumuşak kalkış elde edilir. Dahili yük pompası üst taraf NMOS'ları sürer; ayrı besleme gerekmez.",
+    "teknik_ozellikler": {
+      "besleme": "6.5-45 V",
+      "kanal": "1 H-köprü",
+      "akim": "3.6 A tepe",
+      "akim_siniri": "tek direnç (ILIM), harici sense gerekmez",
+      "koruma": "aşırı akım, aşırı sıcaklık, UVLO",
+      "Önerilen besleme gerilimi": "VM (motor): 12 V",
+      "Logic HIGH/LOW seviyeleri": "VIH min 1.5 V · VIL maks 0.5 V"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "2",
+        "ad": "IN1",
+        "tip": "input",
+        "gorev": "Köprü girişi 1",
+        "elektriksel": "azami 5.75 V"
+      },
+      {
+        "pin": "3",
+        "ad": "IN2",
+        "tip": "input",
+        "gorev": "Köprü girişi 2",
+        "elektriksel": "azami 5.75 V"
+      },
+      {
+        "pin": "4",
+        "ad": "ILIM",
+        "tip": "unspecified",
+        "gorev": "Akım sınırı direnci GND'ye",
+        "elektriksel": "ILIM direnci — açık bırakılırsa akım sınırı devre dışı"
+      },
+      {
+        "pin": "5",
+        "ad": "OUT2",
+        "gorev": "Motor çıkışı 2"
+      },
+      {
+        "pin": "6",
+        "ad": "VM",
+        "tip": "power_in",
+        "gorev": "Motor beslemesi",
+        "elektriksel": "azami 45 V"
+      },
+      {
+        "pin": "7",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "8",
+        "ad": "OUT1",
+        "gorev": "Motor çıkışı 1"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VM (motor)",
+          "pins": [
+            "6"
+          ],
+          "v_min": 6.5,
+          "v_typ": 12.0,
+          "v_max": 45.0,
+          "i_typ_ma": 1000,
+          "i_max_ma": 3600,
+          "note": "3.6 A tepe; sürekli akım termal tasarıma bağlı"
+        }
+      ],
+      "ground_pins": [
+        "1",
+        "7"
+      ],
+      "logic": {
+        "vih_min": 1.5,
+        "vil_max": 0.5
+      },
+      "pins": {
+        "1": {
+          "type": "gnd"
+        },
+        "2": {
+          "type": "input",
+          "v_max": 5.75
+        },
+        "3": {
+          "type": "input",
+          "v_max": 5.75
+        },
+        "4": {
+          "type": "analog",
+          "note": "ILIM direnci — açık bırakılırsa akım sınırı devre dışı"
+        },
+        "6": {
+          "type": "power_in",
+          "v_max": 45.0
+        },
+        "7": {
+          "type": "gnd"
+        }
+      }
+    },
+    "notes": "IN1/IN2 girişleri 5.75 V'u aşmamalıdır — 12/24 V lojikle doğrudan sürülemez. VM ucuna yakın en az 100 µF elektrolitik gerekir.",
+    "datasheet": "DRV8871 datasheet (TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "TB6612FNG",
+    "aliases": [
+      "TB6612",
+      "TB6612FNG,C,8,EL"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Toshiba",
+      "parca_numarasi": "TB6612FNG",
+      "komponent_tipi": "Motor sürücü — çift H-köprü (MOSFET çıkışlı, L298N alternatifi)",
+      "tanim": "İki DC motor kanalı, kanal başına 1.2 A sürekli (3.2 A tepe); MOSFET çıkış katı sayesinde L298N'e göre çok daha az gerilim düşümü ve ısınma. Ayrı VM (2.5-13.5 V) ve VCC (2.7-5.5 V) beslemeleri."
+    },
+    "ne_ise_yarar": "Her kanal AIN1/AIN2 (ya da BIN1/BIN2) ve PWM girişiyle sürülür: 10/01 dönüş yönü, 11 kısa devre freni, 00 serbest. PWMA/PWMB girişlerine uygulanan darbe genişliği hızı belirler. STBY (standby) LOW iken entegre kapanır — çalışması için HIGH olmalıdır. Çıkış katı N-kanal MOSFET olduğu için köprü üzerindeki düşüm ~0.5 V mertebesindedir (L298N'de ~2-3 V).",
+    "teknik_ozellikler": {
+      "motor_beslemesi": "2.5-13.5 V",
+      "lojik_beslemesi": "2.7-5.5 V",
+      "akim": "1.2 A sürekli / 3.2 A tepe (kanal başına)",
+      "cikis_kati": "MOSFET (düşük düşüm)",
+      "pwm_frekansi": "100 kHz'e kadar",
+      "Besleme gerilimi aralığı": "VM (motor): 2.5-13.5 V · VCC (lojik): 2.7-5.5 V",
+      "Önerilen besleme gerilimi": "VM (motor): 6 V · VCC (lojik): 3.3 V",
+      "Logic HIGH/LOW seviyeleri": "VIH min 2 V · VIL maks 0.8 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VM (motor)",
+          "v_min": 2.5,
+          "v_typ": 6.0,
+          "v_max": 13.5,
+          "i_typ_ma": 1200,
+          "i_max_ma": 3200,
+          "note": "kanal başına 1.2 A sürekli, 3.2 A tepe"
+        },
+        {
+          "name": "VCC (lojik)",
+          "v_min": 2.7,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 1.5,
+          "i_max_ma": 3
+        }
+      ],
+      "logic": {
+        "vih_min": 2.0,
+        "vil_max": 0.8
+      }
+    },
+    "pin_functions": {
+      "VM": "motor beslemesi — 2.5-13.5 V",
+      "VCC": "lojik beslemesi — 2.7-5.5 V (MCU rayı)",
+      "GND": "toprak",
+      "AIN1/AIN2, BIN1/BIN2": "yön girişleri",
+      "PWMA/PWMB": "hız (PWM) girişleri",
+      "AO1/AO2, BO1/BO2": "motor çıkışları",
+      "STBY": "standby, çalışmak için HIGH"
+    },
+    "notes": "STBY pini boşta bırakılırsa motor dönmez — en sık yapılan hata budur; HIGH'a çekilmeli. VM ve VCC AYRI raylardır. L298N'in modern yerine geçenidir.",
+    "datasheet": "TB6612FNG datasheet (Toshiba)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "L293D",
+    "aliases": [
+      "L293",
+      "L293DD"
+    ],
+    "temel_bilgiler": {
+      "uretici": "STMicroelectronics / TI",
+      "parca_numarasi": "L293D",
+      "komponent_tipi": "Motor sürücü — dörtlü yarım köprü (kuadrupl half-bridge), dahili diyotlu",
+      "tanim": "Dört yarım köprü (iki H-köprü olarak kullanılır); kanal başına 600 mA, dahili sönümleme diyotlu (L293D). Bipolar transistör çıkışı — üzerinde ~1.5-2 V düşüm olur."
+    },
+    "ne_ise_yarar": "1A/2A girişleri EN1 (enable) izniyle OUT1/OUT2 çıkışlarını sürer; aynı düzen 3A/4A + EN2 için geçerlidir. İki yarım köprü birleştirilerek bir DC motor iki yönlü sürülür. L293D'de yük sönümleme diyotları entegre içindedir (L293'te harici gerekir). Çıkış katı Darlington/bipolar olduğundan üzerinde önemli gerilim düşümü ve ısınma vardır; motora ulaşan gerilim VS'den 1.5-2 V düşüktür.",
+    "teknik_ozellikler": {
+      "motor_beslemesi": "4.5-36 V",
+      "lojik_beslemesi": "4.5-7 V (5 V)",
+      "kanal": "4 yarım köprü (2 H-köprü)",
+      "akim": "600 mA sürekli / 1.2 A tepe (kanal başına)",
+      "dusum": "~1.5-2 V (bipolar çıkış katı)",
+      "diyot": "L293D'de dahili sönümleme diyotları var",
+      "Besleme gerilimi aralığı": "VS (motor): 4.5-36 V · VSS (lojik): 4.5-7 V",
+      "Önerilen besleme gerilimi": "VS (motor): 12 V · VSS (lojik): 5 V",
+      "Logic HIGH/LOW seviyeleri": "VIH min 2.3 V · VIL maks 1.5 V"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "EN1",
+        "tip": "input",
+        "gorev": "Kanal 1-2 izni"
+      },
+      {
+        "pin": "2",
+        "ad": "1A",
+        "tip": "input",
+        "gorev": "Giriş 1"
+      },
+      {
+        "pin": "3",
+        "ad": "OUT1",
+        "gorev": "Çıkış 1"
+      },
+      {
+        "pin": "4",
+        "ad": "GND",
+        "tip": "power_in",
+        "gorev": "Isı yolu"
+      },
+      {
+        "pin": "5",
+        "ad": "GND",
+        "tip": "power_in",
+        "gorev": "Isı yolu"
+      },
+      {
+        "pin": "6",
+        "ad": "OUT2",
+        "gorev": "Çıkış 2"
+      },
+      {
+        "pin": "7",
+        "ad": "2A",
+        "tip": "input",
+        "gorev": "Giriş 2"
+      },
+      {
+        "pin": "8",
+        "ad": "VS",
+        "tip": "power_in",
+        "gorev": "Motor beslemesi",
+        "elektriksel": "azami 36 V"
+      },
+      {
+        "pin": "9",
+        "ad": "EN2",
+        "tip": "input",
+        "gorev": "Kanal 3-4 izni"
+      },
+      {
+        "pin": "10",
+        "ad": "3A",
+        "tip": "input",
+        "gorev": "Giriş 3"
+      },
+      {
+        "pin": "11",
+        "ad": "OUT3",
+        "gorev": "Çıkış 3"
+      },
+      {
+        "pin": "12",
+        "ad": "GND",
+        "tip": "power_in",
+        "gorev": "Isı yolu"
+      },
+      {
+        "pin": "13",
+        "ad": "GND",
+        "tip": "power_in",
+        "gorev": "Isı yolu"
+      },
+      {
+        "pin": "14",
+        "ad": "OUT4",
+        "gorev": "Çıkış 4"
+      },
+      {
+        "pin": "15",
+        "ad": "4A",
+        "tip": "input",
+        "gorev": "Giriş 4"
+      },
+      {
+        "pin": "16",
+        "ad": "VSS",
+        "tip": "power_in",
+        "gorev": "Lojik beslemesi, 5 V",
+        "elektriksel": "azami 7 V"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VS (motor)",
+          "pins": [
+            "8"
+          ],
+          "v_min": 4.5,
+          "v_typ": 12.0,
+          "v_max": 36.0,
+          "i_typ_ma": 600,
+          "i_max_ma": 1200,
+          "note": "kanal başına 600 mA sürekli, 1.2 A tepe"
+        },
+        {
+          "name": "VSS (lojik)",
+          "pins": [
+            "16"
+          ],
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 7.0,
+          "i_typ_ma": 16,
+          "i_max_ma": 60
+        }
+      ],
+      "ground_pins": [
+        "4",
+        "5",
+        "12",
+        "13"
+      ],
+      "logic": {
+        "vih_min": 2.3,
+        "vil_max": 1.5
+      },
+      "pins": {
+        "1": {
+          "type": "input"
+        },
+        "2": {
+          "type": "input"
+        },
+        "4": {
+          "type": "gnd"
+        },
+        "5": {
+          "type": "gnd"
+        },
+        "7": {
+          "type": "input"
+        },
+        "8": {
+          "type": "power_in",
+          "v_max": 36.0
+        },
+        "9": {
+          "type": "input"
+        },
+        "10": {
+          "type": "input"
+        },
+        "12": {
+          "type": "gnd"
+        },
+        "13": {
+          "type": "gnd"
+        },
+        "15": {
+          "type": "input"
+        },
+        "16": {
+          "type": "power_in",
+          "v_max": 7.0
+        }
+      }
+    },
+    "notes": "4-5-12-13 pinleri hem GND hem ısı yoludur; bakır alana geniş bağlanmalıdır. Verim düşüktür — yeni tasarımlarda TB6612FNG/DRV8833 tercih edilir. Lojik beslemesi (16) 5 V olmalıdır; 3.3 V MCU ile girişler yine sürülebilir (VIH 2.3 V).",
+    "datasheet": "L293D datasheet (ST/TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "L298N",
+    "aliases": [
+      "L298",
+      "L298HN",
+      "L298P"
+    ],
+    "temel_bilgiler": {
+      "uretici": "STMicroelectronics",
+      "parca_numarasi": "L298N",
+      "komponent_tipi": "Motor sürücü — çift tam köprü (yüksek akım, harici diyot gerektirir)",
+      "tanim": "İki tam köprü, kanal başına 2 A sürekli (3 A tepe), 46 V'a kadar motor beslemesi; Multiwatt15 kılıf. Harici sönümleme diyotları ZORUNLUDUR."
+    },
+    "ne_ise_yarar": "IN1/IN2 + ENA ile A köprüsü, IN3/IN4 + ENB ile B köprüsü sürülür. Alt taraf emitör uçları (SENSE A/B) dışarı verilmiştir; buraya konan düşük değerli direnç üzerinden motor akımı ölçülebilir (kullanılmıyorsa GND'ye bağlanır). Çıkış katı bipolar olduğundan köprü üzerinde ~2-3 V düşüm ve ciddi ısınma olur — soğutucu gerekir. Entegrede diyot yoktur; her çıkışa hızlı diyotlar (ör. 1N5822) eklenmelidir.",
+    "teknik_ozellikler": {
+      "motor_beslemesi": "2.5-46 V",
+      "lojik_beslemesi": "4.5-7 V",
+      "akim": "2 A sürekli / 3 A tepe (kanal başına)",
+      "dusum": "~2-3 V toplam (üst+alt bipolar)",
+      "diyot": "HARİCİ hızlı diyot zorunlu",
+      "Besleme gerilimi aralığı": "VS (motor): 2.5-46 V · VSS (lojik): 4.5-7 V",
+      "Önerilen besleme gerilimi": "VS (motor): 12 V · VSS (lojik): 5 V",
+      "Logic HIGH/LOW seviyeleri": "VIH min 2.3 V · VIL maks 1.5 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VS (motor)",
+          "v_min": 2.5,
+          "v_typ": 12.0,
+          "v_max": 46.0,
+          "i_typ_ma": 2000,
+          "i_max_ma": 3000,
+          "note": "kanal başına 2 A sürekli, 3 A tepe"
+        },
+        {
+          "name": "VSS (lojik)",
+          "v_min": 4.5,
+          "v_typ": 5.0,
+          "v_max": 7.0,
+          "i_typ_ma": 13,
+          "i_max_ma": 70
+        }
+      ],
+      "logic": {
+        "vih_min": 2.3,
+        "vil_max": 1.5
+      }
+    },
+    "pin_functions": {
+      "VS": "motor beslemesi — 2.5-46 V",
+      "VSS": "lojik beslemesi — 4.5-7 V",
+      "GND": "toprak",
+      "IN1/IN2, IN3/IN4": "yön girişleri",
+      "ENA/ENB": "kanal izni (PWM buradan uygulanır)",
+      "OUT1/OUT2, OUT3/OUT4": "motor çıkışları",
+      "SENSE A/SENSE B": "alt taraf akım algılama uçları"
+    },
+    "notes": "Sönümleme diyotları unutulursa motor kapanışındaki endüktif sıçrama entegreyi bozar. Soğutucu şart. Verim düşük — 12 V'ta motora ~9-10 V ulaşır; yeni tasarımlarda MOSFET'li sürücüler (TB6612FNG, DRV8871) tercih edilmelidir.",
+    "datasheet": "L298N datasheet (ST)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "DRV8323",
+    "aliases": [
+      "DRV8323R",
+      "DRV8323S",
+      "DRV8323H"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "DRV8323",
+      "komponent_tipi": "Gate driver — üç fazlı BLDC/PMSM (akım algılama yükselteçli)",
+      "tanim": "Üç yarım köprü için harici MOSFET sürücüsü; 6-60 V, ayarlanabilir kapı akımı (1 A kaynak / 2 A batırma), dahili yük pompası ve üç akım algılama yükselteci (DRV8323R'de sense direnci dahil)."
+    },
+    "ne_ise_yarar": "Altı PWM girişi (ya da 3x PWM modu) üç yarım köprüyü sürer; üst taraf NMOS'lar bootstrap/yük pompası ile sürülür. Kapı sürme akımı SPI/donanım ile ayarlanabilir — böylece anahtarlama hızı ve EMI dengelenir. Dahili ölü zaman (dead time) üst-alt çakışmasını engeller. VDS izleme ile MOSFET aşırı akımı algılanır, nFAULT çıkışı LOW olur. Üç akım algılama yükselteci motor faz akımını FOC denetimi için ölçekler.",
+    "teknik_ozellikler": {
+      "besleme": "6-60 V",
+      "kanal": "3 yarım köprü (6 MOSFET)",
+      "kapi_akimi": "1 A kaynak / 2 A batırma (ayarlanabilir)",
+      "akim_algilama": "3 kanal dahili yükselteç",
+      "arayuz": "SPI (DRV8323S) ya da donanım (DRV8323H)",
+      "koruma": "VDS aşırı akım, aşırı sıcaklık, UVLO, nFAULT",
+      "Önerilen besleme gerilimi": "VM (güç): 24 V · DVDD (dahili 3.3 V çıkış): 3.3 V",
+      "Besleme akımı": "VM (güç): tipik 10 mA, azami 30 mA · DVDD (dahili 3.3 V çıkış): 30 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 1.5 V · VIL maks 0.5 V"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VM (güç)",
+          "v_min": 6.0,
+          "v_typ": 24.0,
+          "v_max": 60.0,
+          "i_typ_ma": 10,
+          "i_max_ma": 30,
+          "note": "kapı sürme akımı anahtarlama frekansıyla artar"
+        },
+        {
+          "name": "DVDD (dahili 3.3 V çıkış)",
+          "v_typ": 3.3,
+          "i_max_ma": 30,
+          "note": "harici yük için en fazla ~30 mA"
+        }
+      ],
+      "logic": {
+        "vih_min": 1.5,
+        "vil_max": 0.5
+      },
+      "gate_drive_current_ma": {
+        "source": 1000,
+        "sink": 2000
+      }
+    },
+    "pin_functions": {
+      "VM": "güç girişi — 6-60 V",
+      "VDRAIN": "MOSFET drain algılama (VDS koruması)",
+      "GHA/GHB/GHC": "üst taraf kapı çıkışları",
+      "GLA/GLB/GLC": "alt taraf kapı çıkışları",
+      "SHA/SHB/SHC": "üst taraf kaynak (bootstrap referansı)",
+      "SPA/SNA …": "akım algılama yükselteci girişleri (faz başına)",
+      "SOA/SOB/SOC": "akım algılama yükselteci çıkışları",
+      "INHA/INLA …": "PWM girişleri",
+      "nFAULT": "hata çıkışı, açık-drain",
+      "ENABLE": "etkinleştirme",
+      "DVDD": "dahili 3.3 V lojik regülatör çıkışı",
+      "CP/VCP": "yük pompası kondansatörleri"
+    },
+    "notes": "BLDC/FOC sürücülerin merkezidir; MOSFET'ler harici seçilir. Bootstrap kondansatörleri ve VCP/CP kondansatörleri şarttır. Pin numaraları kılıfa (QFN40/HTSSOP) göre değiştiğinden işlev listesi verilmiştir.",
+    "datasheet": "DRV8323 datasheet (TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "IR2110",
+    "aliases": [
+      "IR2110S",
+      "IRS2110"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Infineon (International Rectifier)",
+      "parca_numarasi": "IR2110",
+      "komponent_tipi": "Gate driver — yüksek/alçak taraf, bootstrap (yarım köprü)",
+      "tanim": "Bir yarım köprünün üst ve alt MOSFET/IGBT kapılarını sürer; üst taraf bootstrap ile 500 V'a kadar yüzer, 2 A tepe kapı akımı, ayrı lojik beslemesi (VDD 3.3-20 V)."
+    },
+    "ne_ise_yarar": "Alt taraf sürücü doğrudan VCC ile beslenir. Üst taraf sürücü, VB-VS arasındaki bootstrap kondansatörüyle beslenir: alt MOSFET iletimdeyken VS ≈ GND olur ve bootstrap diyodu üzerinden kondansatör VCC'ye şarj olur; üst MOSFET iletime geçince VS yükselir ve kondansatör kapı sürmeyi yüzer referansta sürdürür. SD (shutdown) girişi her iki çıkışı kapatır. Ölü zaman DAHİLİ DEĞİLDİR — üst/alt çakışmasını (shoot-through) önlemek denetleyicinin sorumluluğundadır.",
+    "teknik_ozellikler": {
+      "surucu_beslemesi": "10-20 V (VCC)",
+      "lojik_beslemesi": "3.3-20 V (VDD)",
+      "yuzer_gerilim": "600 V'a kadar (VS)",
+      "kapi_akimi": "2 A tepe (kaynak ve batırma)",
+      "olu_zaman": "YOK — denetleyici sağlamalı",
+      "Besleme gerilimi aralığı": "VCC (sürücü): 10-20 V · VDD (lojik): 3.3-20 V",
+      "Önerilen besleme gerilimi": "VCC (sürücü): 15 V · VDD (lojik): 5 V",
+      "Besleme akımı": "VCC (sürücü): tipik 1.5 mA, azami 5 mA · VDD (lojik): 0.3 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "LO",
+        "gorev": "Alt taraf kapı çıkışı"
+      },
+      {
+        "pin": "2",
+        "ad": "COM",
+        "tip": "power_in",
+        "gorev": "Alt taraf dönüş/güç toprağı"
+      },
+      {
+        "pin": "3",
+        "ad": "VCC",
+        "tip": "power_in",
+        "gorev": "Alt taraf sürücü beslemesi, 10-20 V",
+        "elektriksel": "azami 20 V"
+      },
+      {
+        "pin": "4",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "5",
+        "ad": "VS",
+        "tip": "unspecified",
+        "gorev": "Üst taraf yüzer dönüş — yarım köprü orta noktası",
+        "elektriksel": "yüzer referans — 500 V'a kadar"
+      },
+      {
+        "pin": "6",
+        "ad": "VB",
+        "tip": "power_in",
+        "gorev": "Üst taraf yüzer besleme — bootstrap kondansatörü"
+      },
+      {
+        "pin": "7",
+        "ad": "HO",
+        "gorev": "Üst taraf kapı çıkışı"
+      },
+      {
+        "pin": "8",
+        "ad": "NC",
+        "tip": "no_connect"
+      },
+      {
+        "pin": "9",
+        "ad": "VDD",
+        "tip": "power_in",
+        "gorev": "Lojik beslemesi, 3.3-20 V",
+        "elektriksel": "azami 20 V"
+      },
+      {
+        "pin": "10",
+        "ad": "HIN",
+        "tip": "input",
+        "gorev": "Üst taraf lojik girişi"
+      },
+      {
+        "pin": "11",
+        "ad": "SD",
+        "tip": "input",
+        "gorev": "Kapatma girişi",
+        "elektriksel": "kapatma — boşta bırakılmamalı"
+      },
+      {
+        "pin": "12",
+        "ad": "LIN",
+        "tip": "input",
+        "gorev": "Alt taraf lojik girişi"
+      },
+      {
+        "pin": "13",
+        "ad": "VSS",
+        "tip": "power_in",
+        "gorev": "Lojik toprağı"
+      },
+      {
+        "pin": "14",
+        "ad": "NC",
+        "tip": "no_connect"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (sürücü)",
+          "pins": [
+            "3"
+          ],
+          "v_min": 10.0,
+          "v_typ": 15.0,
+          "v_max": 20.0,
+          "i_typ_ma": 1.5,
+          "i_max_ma": 5,
+          "note": "kapı yükü ve frekansla artar"
+        },
+        {
+          "name": "VDD (lojik)",
+          "pins": [
+            "9"
+          ],
+          "v_min": 3.3,
+          "v_typ": 5.0,
+          "v_max": 20.0,
+          "i_typ_ma": 0.3
+        },
+        {
+          "name": "VB (üst taraf, bootstrap)",
+          "pins": [
+            "6"
+          ],
+          "note": "VS'ye göre 10-20 V; bootstrap kondansatörü ve diyodu ile üretilir"
+        }
+      ],
+      "ground_pins": [
+        "2",
+        "13"
+      ],
+      "gate_drive_current_ma": {
+        "source": 2000,
+        "sink": 2000
+      },
+      "pins": {
+        "2": {
+          "type": "gnd"
+        },
+        "3": {
+          "type": "power_in",
+          "v_max": 20.0
+        },
+        "5": {
+          "type": "analog",
+          "note": "yüzer referans — 500 V'a kadar"
+        },
+        "9": {
+          "type": "power_in",
+          "v_max": 20.0
+        },
+        "10": {
+          "type": "input"
+        },
+        "11": {
+          "type": "input",
+          "note": "kapatma — boşta bırakılmamalı"
+        },
+        "12": {
+          "type": "input"
+        },
+        "13": {
+          "type": "gnd"
+        }
+      }
+    },
+    "notes": "Bootstrap diyodu hızlı olmalı (ör. UF4007) ve kondansatör tipik 1-10 µF seçilir. VSS ile COM ayrı pinlerdir; tek noktadan birleştirilmelidir. Ölü zaman verilmezse üst-alt çakışması MOSFET'leri anında bozar.",
+    "datasheet": "IR2110 datasheet (Infineon)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "IR2104",
+    "aliases": [
+      "IRS2104",
+      "IR2104S"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Infineon (International Rectifier)",
+      "parca_numarasi": "IR2104",
+      "komponent_tipi": "Gate driver — yarım köprü, dahili ölü zamanlı (tek PWM girişi)",
+      "tanim": "Tek PWM girişinden üst ve alt kapıyı tümleyen (complementary) şekilde sürer; 520 ns dahili ölü zaman sayesinde çakışma riskini kaldırır. 10-20 V sürücü beslemesi, 600 V yüzer."
+    },
+    "ne_ise_yarar": "IN girişi HIGH iken HO aktif, LOW iken LO aktif olur; geçişte dahili 520 ns ölü zaman uygulanır. SD (aktif-düşük) girişi her iki çıkışı kapatır — motor sürücülerde 'coast' için kullanılır. Üst taraf beslemesi IR2110'daki gibi bootstrap kondansatörüyle üretilir. Tek PWM hattı yeterli olduğu için MCU pini tasarrufu sağlar.",
+    "teknik_ozellikler": {
+      "surucu_beslemesi": "10-20 V",
+      "yuzer_gerilim": "600 V",
+      "kapi_akimi": "130 mA kaynak / 270 mA batırma",
+      "olu_zaman": "520 ns (dahili)",
+      "giris": "tek PWM + SD",
+      "Önerilen besleme gerilimi": "VCC (sürücü): 12 V",
+      "Besleme akımı": "VCC (sürücü): tipik 0.5 mA, azami 3 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "IN",
+        "tip": "input",
+        "gorev": "PWM girişi"
+      },
+      {
+        "pin": "2",
+        "ad": "SD",
+        "tip": "input",
+        "gorev": "Kapatma, aktif-düşük",
+        "elektriksel": "aktif-düşük kapatma — pull-up ile HIGH tutulmalı"
+      },
+      {
+        "pin": "3",
+        "ad": "VCC",
+        "tip": "power_in",
+        "gorev": "Sürücü beslemesi 10-20 V",
+        "elektriksel": "azami 20 V"
+      },
+      {
+        "pin": "4",
+        "ad": "COM",
+        "tip": "power_in",
+        "gorev": "Toprak"
+      },
+      {
+        "pin": "5",
+        "ad": "LO",
+        "gorev": "Alt taraf kapı çıkışı"
+      },
+      {
+        "pin": "6",
+        "ad": "VS",
+        "tip": "unspecified",
+        "gorev": "Üst taraf yüzer dönüş",
+        "elektriksel": "yüzer referans"
+      },
+      {
+        "pin": "7",
+        "ad": "HO",
+        "gorev": "Üst taraf kapı çıkışı"
+      },
+      {
+        "pin": "8",
+        "ad": "VB",
+        "tip": "power_in",
+        "gorev": "Üst taraf yüzer besleme"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC (sürücü)",
+          "pins": [
+            "3"
+          ],
+          "v_min": 10.0,
+          "v_typ": 12.0,
+          "v_max": 20.0,
+          "i_typ_ma": 0.5,
+          "i_max_ma": 3
+        },
+        {
+          "name": "VB (üst taraf, bootstrap)",
+          "pins": [
+            "8"
+          ],
+          "note": "VS'ye göre 10-20 V"
+        }
+      ],
+      "ground_pins": [
+        "4"
+      ],
+      "gate_drive_current_ma": {
+        "source": 130,
+        "sink": 270
+      },
+      "pins": {
+        "1": {
+          "type": "input"
+        },
+        "2": {
+          "type": "input",
+          "note": "aktif-düşük kapatma — pull-up ile HIGH tutulmalı"
+        },
+        "3": {
+          "type": "power_in",
+          "v_max": 20.0
+        },
+        "4": {
+          "type": "gnd"
+        },
+        "6": {
+          "type": "analog",
+          "note": "yüzer referans"
+        }
+      }
+    },
+    "notes": "IR2110'dan farkı: tek giriş + dahili ölü zaman. SD boşta bırakılmamalı; pull-up ile HIGH tutulmalıdır, aksi halde çıkışlar kapalı kalır.",
+    "datasheet": "IR2104 datasheet (Infineon)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "ULN2803A",
+    "aliases": [
+      "ULN2803",
+      "ULN2803ADW"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments / ST",
+      "parca_numarasi": "ULN2803A",
+      "komponent_tipi": "Sürücü dizisi — sekizli Darlington (röle/step motor/LED batırma)",
+      "tanim": "Sekiz adet Darlington çıkış; her kanal 500 mA batırır (sink), 50 V'a kadar dayanır, dahili sönümleme diyotları vardır. ULN2003A'nın 8 kanallı sürümü."
+    },
+    "ne_ise_yarar": "Her giriş bir seri direnç üzerinden Darlington çiftinin tabanını sürer; çıkış açık kolektördür ve yükü GND'ye çeker (yük artı uca bağlanır). COM pinine bağlanan dahili diyotlar endüktif yükün (röle, step motor sargısı) kapanış sıçramasını besleme rayına aktarır — bu yüzden COM mutlaka yük beslemesine bağlanmalıdır. Çıkışta ~1 V doyma gerilimi düşer.",
+    "teknik_ozellikler": {
+      "kanal": "8 Darlington",
+      "kanal_akimi": "500 mA sink",
+      "cikis_gerilimi": "50 V'a kadar",
+      "doyma_gerilimi": "~1 V @ 350 mA",
+      "diyot": "dahili sönümleme (COM ucu)",
+      "Besleme gerilimi aralığı": "COM (yük beslemesi / diyot ucu): 50 V",
+      "Pin başına azami çıkış akımı": "500 mA",
+      "Toplam sink akımı": "2500 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 2.4 V"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "IN1"
+      },
+      {
+        "pin": "2",
+        "ad": "IN2"
+      },
+      {
+        "pin": "3",
+        "ad": "IN3"
+      },
+      {
+        "pin": "4",
+        "ad": "IN4"
+      },
+      {
+        "pin": "5",
+        "ad": "IN5"
+      },
+      {
+        "pin": "6",
+        "ad": "IN6"
+      },
+      {
+        "pin": "7",
+        "ad": "IN7"
+      },
+      {
+        "pin": "8",
+        "ad": "IN8"
+      },
+      {
+        "pin": "9",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "10",
+        "ad": "COM",
+        "tip": "power_in",
+        "gorev": "Sönümleme diyot ortak ucu — yük beslemesine",
+        "elektriksel": "azami 50 V"
+      },
+      {
+        "pin": "11",
+        "ad": "OUT8",
+        "tip": "open_collector",
+        "elektriksel": "azami 500 mA"
+      },
+      {
+        "pin": "12",
+        "ad": "OUT7",
+        "tip": "open_collector",
+        "elektriksel": "azami 500 mA"
+      },
+      {
+        "pin": "13",
+        "ad": "OUT6",
+        "tip": "open_collector",
+        "elektriksel": "azami 500 mA"
+      },
+      {
+        "pin": "14",
+        "ad": "OUT5",
+        "tip": "open_collector",
+        "elektriksel": "azami 500 mA"
+      },
+      {
+        "pin": "15",
+        "ad": "OUT4",
+        "tip": "open_collector",
+        "elektriksel": "azami 500 mA"
+      },
+      {
+        "pin": "16",
+        "ad": "OUT3",
+        "tip": "open_collector",
+        "elektriksel": "azami 500 mA"
+      },
+      {
+        "pin": "17",
+        "ad": "OUT2",
+        "tip": "open_collector",
+        "elektriksel": "azami 500 mA"
+      },
+      {
+        "pin": "18",
+        "ad": "OUT1",
+        "tip": "open_collector",
+        "elektriksel": "azami 500 mA"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "COM (yük beslemesi / diyot ucu)",
+          "pins": [
+            "10"
+          ],
+          "v_max": 50.0,
+          "note": "besleme değil, sönümleme diyodu ortak ucu — yük rayına bağlanır"
+        }
+      ],
+      "ground_pins": [
+        "9"
+      ],
+      "logic": {
+        "vih_min": 2.4,
+        "note": "5 V lojikle doğrudan; 3.3 V'ta akım azalır"
+      },
+      "io_current_max_ma": 500,
+      "pins": {
+        "9": {
+          "type": "gnd"
+        },
+        "10": {
+          "type": "power_in",
+          "v_max": 50.0
+        },
+        "11": {
+          "type": "open_collector",
+          "i_max_ma": 500
+        },
+        "12": {
+          "type": "open_collector",
+          "i_max_ma": 500
+        },
+        "13": {
+          "type": "open_collector",
+          "i_max_ma": 500
+        },
+        "14": {
+          "type": "open_collector",
+          "i_max_ma": 500
+        },
+        "15": {
+          "type": "open_collector",
+          "i_max_ma": 500
+        },
+        "16": {
+          "type": "open_collector",
+          "i_max_ma": 500
+        },
+        "17": {
+          "type": "open_collector",
+          "i_max_ma": 500
+        },
+        "18": {
+          "type": "open_collector",
+          "i_max_ma": 500
+        }
+      },
+      "total_sink_max_ma": 2500
+    },
+    "notes": "Yalnız BATIRIR (sink), kaynak akım veremez — yük artı uca, çıkış eksi uca bağlanır. Endüktif yükte COM pini yük beslemesine bağlanmazsa entegre bozulur. Toplam paket akımı termal olarak sınırlıdır (tüm kanallar aynı anda 500 mA çekemez).",
+    "datasheet": "ULN2803A datasheet (TI)",
+    "source": "manuel"
+  }
+]

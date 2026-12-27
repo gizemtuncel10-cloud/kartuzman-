@@ -1,0 +1,1475 @@
+[
+  {
+    "part_number": "PCF8574",
+    "aliases": [
+      "PCF8574T",
+      "PCF8574N",
+      "PCF8574AT",
+      "PCF8574A"
+    ],
+    "temel_bilgiler": {
+      "uretici": "NXP / TI (çok kaynaklı)",
+      "parca_numarasi": "PCF8574",
+      "komponent_tipi": "I/O genişletici — 8 bit, I2C (yarı iki yönlü, quasi-bidirectional)",
+      "tanim": "I2C üzerinden 8 adet genel amaçlı I/O sunar; her pin hem giriş hem çıkış olarak kullanılabilir, kesme (INT) çıkışı vardır. DIP16/SO16/TSSOP16."
+    },
+    "ne_ise_yarar": "Çıkış katı 'quasi-bidirectional'dır: pin LOW'a güçlü çeker (25 mA batırma), HIGH'a yalnız zayıf akım kaynağı (~100 µA) ile çeker. Bu yüzden LED'ler pine katot değil anot tarafından (sink) bağlanır ve giriş olarak kullanılacak pin önce '1' yazılarak serbest bırakılır. Adres A2..A0 pinleriyle seçilir: PCF8574 için 0x20-0x27, PCF8574A için 0x38-0x3F. Herhangi bir girişte değişim olduğunda INT açık-drain çıkışı LOW'a çekilir; hatta pull-up gerekir.",
+    "teknik_ozellikler": {
+      "besleme": "2.5-6 V",
+      "kanal": "8 I/O",
+      "arayuz": "I2C, 100 kHz (standart mod)",
+      "adres": "0x20-0x27 (PCF8574) / 0x38-0x3F (PCF8574A)",
+      "cikis_akimi": "25 mA sink / ~100 µA source (pin başına)",
+      "toplam_sink": "80 mA (paket sınırı)",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 0.04 mA, azami 0.1 mA",
+      "Pin başına azami çıkış akımı": "25 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 0.7 V · VIL maks 0.3 V"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "A0",
+        "gorev": "Adres biti 0"
+      },
+      {
+        "pin": "2",
+        "ad": "A1",
+        "gorev": "Adres biti 1"
+      },
+      {
+        "pin": "3",
+        "ad": "A2",
+        "gorev": "Adres biti 2"
+      },
+      {
+        "pin": "4",
+        "ad": "P0",
+        "tip": "bidirectional",
+        "gorev": "I/O 0",
+        "elektriksel": "azami 25 mA · LOW'a 25 mA batırır, HIGH'a ~100 µA kaynak"
+      },
+      {
+        "pin": "5",
+        "ad": "P1",
+        "tip": "bidirectional",
+        "gorev": "I/O 1",
+        "elektriksel": "azami 25 mA"
+      },
+      {
+        "pin": "6",
+        "ad": "P2",
+        "tip": "bidirectional",
+        "gorev": "I/O 2",
+        "elektriksel": "azami 25 mA"
+      },
+      {
+        "pin": "7",
+        "ad": "P3",
+        "tip": "bidirectional",
+        "gorev": "I/O 3",
+        "elektriksel": "azami 25 mA"
+      },
+      {
+        "pin": "8",
+        "ad": "VSS",
+        "tip": "power_in",
+        "gorev": "GND"
+      },
+      {
+        "pin": "9",
+        "ad": "P4",
+        "tip": "bidirectional",
+        "gorev": "I/O 4",
+        "elektriksel": "azami 25 mA"
+      },
+      {
+        "pin": "10",
+        "ad": "P5",
+        "tip": "bidirectional",
+        "gorev": "I/O 5",
+        "elektriksel": "azami 25 mA"
+      },
+      {
+        "pin": "11",
+        "ad": "P6",
+        "tip": "bidirectional",
+        "gorev": "I/O 6",
+        "elektriksel": "azami 25 mA"
+      },
+      {
+        "pin": "12",
+        "ad": "P7",
+        "tip": "bidirectional",
+        "gorev": "I/O 7",
+        "elektriksel": "azami 25 mA"
+      },
+      {
+        "pin": "13",
+        "ad": "INT",
+        "tip": "open_collector",
+        "gorev": "Kesme çıkışı, açık-drain, aktif-düşük",
+        "elektriksel": "azami 25 mA · pull-up gerekir"
+      },
+      {
+        "pin": "14",
+        "ad": "SCL",
+        "tip": "input",
+        "gorev": "I2C saat"
+      },
+      {
+        "pin": "15",
+        "ad": "SDA",
+        "tip": "open_collector",
+        "gorev": "I2C veri, açık-drain",
+        "elektriksel": "I2C hattı — pull-up gerekir"
+      },
+      {
+        "pin": "16",
+        "ad": "VDD",
+        "tip": "power_in",
+        "gorev": "Besleme"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "pins": [
+            "16"
+          ],
+          "v_min": 2.5,
+          "v_typ": 3.3,
+          "v_max": 6.0,
+          "i_typ_ma": 0.04,
+          "i_max_ma": 0.1,
+          "note": "boşta ~40 µA; yük akımı I/O pinlerinden ayrıca çekilir"
+        }
+      ],
+      "ground_pins": [
+        "8"
+      ],
+      "logic": {
+        "vih_min": 0.7,
+        "vil_max": 0.3,
+        "note": "eşikler VDD oranıdır: VIH≥0.7×VDD, VIL≤0.3×VDD"
+      },
+      "io_current_max_ma": 25,
+      "pins": {
+        "4": {
+          "type": "bidir",
+          "i_max_ma": 25,
+          "note": "LOW'a 25 mA batırır, HIGH'a ~100 µA kaynak"
+        },
+        "5": {
+          "type": "bidir",
+          "i_max_ma": 25
+        },
+        "6": {
+          "type": "bidir",
+          "i_max_ma": 25
+        },
+        "7": {
+          "type": "bidir",
+          "i_max_ma": 25
+        },
+        "8": {
+          "type": "gnd"
+        },
+        "9": {
+          "type": "bidir",
+          "i_max_ma": 25
+        },
+        "10": {
+          "type": "bidir",
+          "i_max_ma": 25
+        },
+        "11": {
+          "type": "bidir",
+          "i_max_ma": 25
+        },
+        "12": {
+          "type": "bidir",
+          "i_max_ma": 25
+        },
+        "13": {
+          "type": "open_drain",
+          "i_max_ma": 25,
+          "note": "pull-up gerekir"
+        },
+        "14": {
+          "type": "input"
+        },
+        "15": {
+          "type": "open_drain",
+          "note": "I2C hattı — pull-up gerekir"
+        },
+        "16": {
+          "type": "power_in"
+        }
+      },
+      "total_sink_max_ma": 80
+    },
+    "notes": "Kart açıkken beklenen: VDD (16) rayda, VSS (8) 0 V, SDA/SCL hatlarında pull-up (tipik 4.7k), INT hattında pull-up. Pin HIGH sürerken akım veremez — LED/röle sürerken sink bağlantısı kullanın.",
+    "datasheet": "PCF8574 datasheet (NXP)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "MCP23017",
+    "aliases": [
+      "MCP23017-E/SP",
+      "MCP23017T"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip",
+      "parca_numarasi": "MCP23017",
+      "komponent_tipi": "I/O genişletici — 16 bit, I2C (push-pull çıkış)",
+      "tanim": "I2C üzerinden 16 GPIO (iki 8 bitlik port: GPA/GPB); dahili pull-up, port başına kesme çıkışı, push-pull çıkış katı. SPI kardeşi MCP23S17."
+    },
+    "ne_ise_yarar": "Her pin IODIR yazmacıyla giriş/çıkış yapılır; girişlerde 100k dahili pull-up (GPPU) etkinleştirilebilir. Çıkışlar gerçek push-pull olduğu için hem kaynak hem batırma yapabilir (±25 mA). GPINTEN/DEFVAL/INTCON yazmaçlarıyla pin değişimi ya da sabit değerle karşılaştırma kesmesi üretilir; INTA (GPA) ve INTB (GPB) çıkışları ayrıdır ve açık-drain ya da push-pull yapılandırılabilir. Adres A2..A0 ile 0x20-0x27 arasında seçilir.",
+    "teknik_ozellikler": {
+      "besleme": "1.8-5.5 V",
+      "kanal": "16 GPIO (2×8)",
+      "arayuz": "I2C, 1.7 MHz'e kadar",
+      "adres": "0x20-0x27",
+      "cikis_akimi": "±25 mA (push-pull)",
+      "dahili_pullup": "100k (yazılımla açılır)",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 1 mA, azami 1.5 mA",
+      "Pin başına azami çıkış akımı": "25 mA",
+      "Toplam sink akımı": "150 mA",
+      "Logic HIGH/LOW seviyeleri": "VIH min 0.8 V · VIL maks 0.2 V"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "GPB0"
+      },
+      {
+        "pin": "2",
+        "ad": "GPB1"
+      },
+      {
+        "pin": "3",
+        "ad": "GPB2"
+      },
+      {
+        "pin": "4",
+        "ad": "GPB3"
+      },
+      {
+        "pin": "5",
+        "ad": "GPB4"
+      },
+      {
+        "pin": "6",
+        "ad": "GPB5"
+      },
+      {
+        "pin": "7",
+        "ad": "GPB6"
+      },
+      {
+        "pin": "8",
+        "ad": "GPB7"
+      },
+      {
+        "pin": "9",
+        "ad": "VDD",
+        "tip": "power_in",
+        "gorev": "Besleme"
+      },
+      {
+        "pin": "10",
+        "ad": "VSS",
+        "tip": "power_in",
+        "gorev": "GND"
+      },
+      {
+        "pin": "11",
+        "ad": "NC",
+        "tip": "no_connect",
+        "gorev": "MCP23S17'de CS"
+      },
+      {
+        "pin": "12",
+        "ad": "SCL",
+        "tip": "input",
+        "gorev": "I2C saat",
+        "elektriksel": "I2C SCL — pull-up gerekir"
+      },
+      {
+        "pin": "13",
+        "ad": "SDA",
+        "tip": "open_collector",
+        "gorev": "I2C veri",
+        "elektriksel": "I2C SDA — pull-up gerekir"
+      },
+      {
+        "pin": "14",
+        "ad": "NC",
+        "tip": "no_connect",
+        "gorev": "MCP23S17'de SO"
+      },
+      {
+        "pin": "15",
+        "ad": "A0",
+        "gorev": "Adres"
+      },
+      {
+        "pin": "16",
+        "ad": "A1",
+        "gorev": "Adres"
+      },
+      {
+        "pin": "17",
+        "ad": "A2",
+        "gorev": "Adres"
+      },
+      {
+        "pin": "18",
+        "ad": "RESET",
+        "tip": "input",
+        "gorev": "Aktif-düşük",
+        "elektriksel": "dahili harici pull-up gerekir · RESET boşta bırakılmamalı; VDD'ye çekilmeli"
+      },
+      {
+        "pin": "19",
+        "ad": "INTB",
+        "tip": "output",
+        "gorev": "Port B kesmesi",
+        "elektriksel": "azami 25 mA · INTB, yapılandırmaya göre açık-drain olabilir"
+      },
+      {
+        "pin": "20",
+        "ad": "INTA",
+        "tip": "output",
+        "gorev": "Port A kesmesi",
+        "elektriksel": "azami 25 mA · INTA, yapılandırmaya göre açık-drain olabilir"
+      },
+      {
+        "pin": "21",
+        "ad": "GPA0"
+      },
+      {
+        "pin": "22",
+        "ad": "GPA1"
+      },
+      {
+        "pin": "23",
+        "ad": "GPA2"
+      },
+      {
+        "pin": "24",
+        "ad": "GPA3"
+      },
+      {
+        "pin": "25",
+        "ad": "GPA4"
+      },
+      {
+        "pin": "26",
+        "ad": "GPA5"
+      },
+      {
+        "pin": "27",
+        "ad": "GPA6"
+      },
+      {
+        "pin": "28",
+        "ad": "GPA7"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "pins": [
+            "9"
+          ],
+          "v_min": 1.8,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 1.0,
+          "i_max_ma": 1.5,
+          "note": "aktif I2C haberleşmede ~1 mA"
+        }
+      ],
+      "ground_pins": [
+        "10"
+      ],
+      "logic": {
+        "vih_min": 0.8,
+        "vil_max": 0.2,
+        "note": "eşikler VDD oranıdır: VIH≥0.8×VDD, VIL≤0.2×VDD"
+      },
+      "io_current_max_ma": 25,
+      "pins": {
+        "9": {
+          "type": "power_in"
+        },
+        "10": {
+          "type": "gnd"
+        },
+        "12": {
+          "type": "input",
+          "note": "I2C SCL — pull-up gerekir"
+        },
+        "13": {
+          "type": "open_drain",
+          "note": "I2C SDA — pull-up gerekir"
+        },
+        "18": {
+          "type": "input",
+          "pull": "harici pull-up gerekir",
+          "note": "RESET boşta bırakılmamalı; VDD'ye çekilmeli"
+        },
+        "19": {
+          "type": "output",
+          "i_max_ma": 25,
+          "note": "INTB, yapılandırmaya göre açık-drain olabilir"
+        },
+        "20": {
+          "type": "output",
+          "i_max_ma": 25,
+          "note": "INTA, yapılandırmaya göre açık-drain olabilir"
+        }
+      },
+      "total_sink_max_ma": 150
+    },
+    "notes": "Kart açıkken beklenen: VDD (9) rayda, VSS (10) 0 V, RESET (18) VDD'ye çekili (doğrudan ya da pull-up ile), SDA/SCL pull-up'lı. PCF8574'ten farkı: gerçek push-pull çıkış ve dahili pull-up.",
+    "datasheet": "MCP23017 datasheet (Microchip)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "MCP23S17",
+    "aliases": [
+      "MCP23S17-E/SP"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Microchip",
+      "parca_numarasi": "MCP23S17",
+      "komponent_tipi": "I/O genişletici — 16 bit, SPI",
+      "tanim": "MCP23017'nin SPI arayüzlü kardeşi: 16 GPIO, dahili pull-up, iki kesme çıkışı; 10 MHz SPI."
+    },
+    "ne_ise_yarar": "Yazmaç kümesi MCP23017 ile aynıdır; erişim I2C yerine SPI ile yapılır. Çerçeve: opcode (0100 A2 A1 A0 R/W) + yazmaç adresi + veri. Donanım adresleme (HAEN biti) açılırsa aynı SPI hattında A2..A0 ile 8 adete kadar cihaz paylaşılabilir; her cihazın yine de ayrı CS'i olabilir. Çıkışlar push-pull, ±25 mA.",
+    "teknik_ozellikler": {
+      "besleme": "1.8-5.5 V",
+      "kanal": "16 GPIO (2×8)",
+      "arayuz": "SPI, 10 MHz",
+      "cikis_akimi": "±25 mA (push-pull)",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 1 mA, azami 1.5 mA",
+      "Pin başına azami çıkış akımı": "25 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "GPB0"
+      },
+      {
+        "pin": "2",
+        "ad": "GPB1"
+      },
+      {
+        "pin": "3",
+        "ad": "GPB2"
+      },
+      {
+        "pin": "4",
+        "ad": "GPB3"
+      },
+      {
+        "pin": "5",
+        "ad": "GPB4"
+      },
+      {
+        "pin": "6",
+        "ad": "GPB5"
+      },
+      {
+        "pin": "7",
+        "ad": "GPB6"
+      },
+      {
+        "pin": "8",
+        "ad": "GPB7"
+      },
+      {
+        "pin": "9",
+        "ad": "VDD",
+        "tip": "power_in",
+        "gorev": "Besleme"
+      },
+      {
+        "pin": "10",
+        "ad": "VSS",
+        "tip": "power_in",
+        "gorev": "GND"
+      },
+      {
+        "pin": "11",
+        "ad": "CS",
+        "tip": "input",
+        "gorev": "Yonga seçimi, aktif-düşük",
+        "elektriksel": "CS — boşta bırakılmamalı"
+      },
+      {
+        "pin": "12",
+        "ad": "SCK",
+        "tip": "input",
+        "gorev": "SPI saat"
+      },
+      {
+        "pin": "13",
+        "ad": "SI",
+        "tip": "input",
+        "gorev": "SPI veri girişi, MOSI"
+      },
+      {
+        "pin": "14",
+        "ad": "SO",
+        "tip": "output",
+        "gorev": "SPI veri çıkışı, MISO",
+        "elektriksel": "azami 25 mA"
+      },
+      {
+        "pin": "15",
+        "ad": "A0"
+      },
+      {
+        "pin": "16",
+        "ad": "A1"
+      },
+      {
+        "pin": "17",
+        "ad": "A2"
+      },
+      {
+        "pin": "18",
+        "ad": "RESET",
+        "tip": "input",
+        "gorev": "Aktif-düşük",
+        "elektriksel": "RESET VDD'ye çekilmeli"
+      },
+      {
+        "pin": "19",
+        "ad": "INTB",
+        "tip": "output",
+        "elektriksel": "azami 25 mA"
+      },
+      {
+        "pin": "20",
+        "ad": "INTA",
+        "tip": "output",
+        "elektriksel": "azami 25 mA"
+      },
+      {
+        "pin": "21",
+        "ad": "GPA0"
+      },
+      {
+        "pin": "22",
+        "ad": "GPA1"
+      },
+      {
+        "pin": "23",
+        "ad": "GPA2"
+      },
+      {
+        "pin": "24",
+        "ad": "GPA3"
+      },
+      {
+        "pin": "25",
+        "ad": "GPA4"
+      },
+      {
+        "pin": "26",
+        "ad": "GPA5"
+      },
+      {
+        "pin": "27",
+        "ad": "GPA6"
+      },
+      {
+        "pin": "28",
+        "ad": "GPA7"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "pins": [
+            "9"
+          ],
+          "v_min": 1.8,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 1.0,
+          "i_max_ma": 1.5
+        }
+      ],
+      "ground_pins": [
+        "10"
+      ],
+      "io_current_max_ma": 25,
+      "pins": {
+        "9": {
+          "type": "power_in"
+        },
+        "10": {
+          "type": "gnd"
+        },
+        "11": {
+          "type": "input",
+          "note": "CS — boşta bırakılmamalı"
+        },
+        "12": {
+          "type": "input"
+        },
+        "13": {
+          "type": "input"
+        },
+        "14": {
+          "type": "output",
+          "i_max_ma": 25
+        },
+        "18": {
+          "type": "input",
+          "note": "RESET VDD'ye çekilmeli"
+        },
+        "19": {
+          "type": "output",
+          "i_max_ma": 25
+        },
+        "20": {
+          "type": "output",
+          "i_max_ma": 25
+        }
+      }
+    },
+    "notes": "Kart açıkken beklenen: VDD (9) rayda, VSS (10) 0 V, CS bir MCU pinine bağlı ve pull-up'lı, RESET VDD'ye çekili.",
+    "datasheet": "MCP23S17 datasheet (Microchip)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "PCA9555",
+    "aliases": [
+      "PCA9555PW",
+      "TCA9555",
+      "PCA9555D"
+    ],
+    "temel_bilgiler": {
+      "uretici": "NXP / TI",
+      "parca_numarasi": "PCA9555",
+      "komponent_tipi": "I/O genişletici — 16 bit, I2C (push-pull, yapılandırma yazmaçlı)",
+      "tanim": "16 GPIO, I2C; giriş/çıkış yönü ve polarite ters çevirme yazmaçlarıyla ayarlanır, INT açık-drain kesme çıkışı vardır. TSSOP24/SO24."
+    },
+    "ne_ise_yarar": "Dört yazmaç grubu vardır: giriş portu (okuma), çıkış portu (yazma), polarite ters çevirme ve yapılandırma (yön). PCF8574'ten farkı gerçek push-pull çıkış katı ve yön yazmacıdır. Girişteki her değişimde INT açık-drain çıkışı LOW olur ve giriş portu okununca temizlenir. Adres A2..A0 ile 0x20-0x27.",
+    "teknik_ozellikler": {
+      "besleme": "2.3-5.5 V",
+      "kanal": "16 GPIO (2×8)",
+      "arayuz": "I2C, 400 kHz",
+      "adres": "0x20-0x27",
+      "cikis_akimi": "10 mA sink / 10 mA source (pin başına)",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 0.09 mA, azami 0.2 mA",
+      "Pin başına azami çıkış akımı": "25 mA",
+      "Toplam sink akımı": "100 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "INT",
+        "tip": "open_collector",
+        "gorev": "Kesme, açık-drain, aktif-düşük",
+        "elektriksel": "INT — pull-up gerekir"
+      },
+      {
+        "pin": "2",
+        "ad": "A1"
+      },
+      {
+        "pin": "3",
+        "ad": "A2"
+      },
+      {
+        "pin": "4",
+        "ad": "P00"
+      },
+      {
+        "pin": "5",
+        "ad": "P01"
+      },
+      {
+        "pin": "6",
+        "ad": "P02"
+      },
+      {
+        "pin": "7",
+        "ad": "P03"
+      },
+      {
+        "pin": "8",
+        "ad": "P04"
+      },
+      {
+        "pin": "9",
+        "ad": "P05"
+      },
+      {
+        "pin": "10",
+        "ad": "P06"
+      },
+      {
+        "pin": "11",
+        "ad": "P07"
+      },
+      {
+        "pin": "12",
+        "ad": "VSS",
+        "tip": "power_in",
+        "gorev": "GND"
+      },
+      {
+        "pin": "13",
+        "ad": "P10"
+      },
+      {
+        "pin": "14",
+        "ad": "P11"
+      },
+      {
+        "pin": "15",
+        "ad": "P12"
+      },
+      {
+        "pin": "16",
+        "ad": "P13"
+      },
+      {
+        "pin": "17",
+        "ad": "P14"
+      },
+      {
+        "pin": "18",
+        "ad": "P15"
+      },
+      {
+        "pin": "19",
+        "ad": "P16"
+      },
+      {
+        "pin": "20",
+        "ad": "P17"
+      },
+      {
+        "pin": "21",
+        "ad": "A0"
+      },
+      {
+        "pin": "22",
+        "ad": "SCL",
+        "tip": "input",
+        "elektriksel": "I2C SCL — pull-up gerekir"
+      },
+      {
+        "pin": "23",
+        "ad": "SDA",
+        "tip": "open_collector",
+        "elektriksel": "I2C SDA — pull-up gerekir"
+      },
+      {
+        "pin": "24",
+        "ad": "VDD",
+        "tip": "power_in",
+        "gorev": "Besleme"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "pins": [
+            "24"
+          ],
+          "v_min": 2.3,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.09,
+          "i_max_ma": 0.2
+        }
+      ],
+      "ground_pins": [
+        "12"
+      ],
+      "io_current_max_ma": 25,
+      "pins": {
+        "1": {
+          "type": "open_drain",
+          "note": "INT — pull-up gerekir"
+        },
+        "12": {
+          "type": "gnd"
+        },
+        "22": {
+          "type": "input",
+          "note": "I2C SCL — pull-up gerekir"
+        },
+        "23": {
+          "type": "open_drain",
+          "note": "I2C SDA — pull-up gerekir"
+        },
+        "24": {
+          "type": "power_in"
+        }
+      },
+      "total_sink_max_ma": 100
+    },
+    "notes": "Kart açıkken beklenen: VDD (24) rayda, VSS (12) 0 V, SDA/SCL ve INT hatlarında pull-up.",
+    "datasheet": "PCA9555 datasheet (NXP)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "TCA9535",
+    "aliases": [
+      "TCA9535PWR",
+      "PCA9535"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments / NXP",
+      "parca_numarasi": "TCA9535",
+      "komponent_tipi": "I/O genişletici — 16 bit, I2C (PCA9555 uyumlu)",
+      "tanim": "PCA9535/PCA9555 yazmaç haritasıyla uyumlu 16 bit I2C genişletici; 1.65-5.5 V geniş besleme aralığı, açık-drain INT çıkışı."
+    },
+    "ne_ise_yarar": "Yazmaç düzeni PCA9555 ile aynıdır (giriş, çıkış, polarite, yapılandırma). TCA9535'in farkı daha düşük besleme sınırı (1.65 V) ve daha düşük boşta akımdır; seviye uyumu gerektiren 1.8 V sistemlerde tercih edilir. INT çıkışı açık-drain'dir ve giriş portu okununca temizlenir.",
+    "teknik_ozellikler": {
+      "besleme": "1.65-5.5 V",
+      "kanal": "16 GPIO",
+      "arayuz": "I2C, 400 kHz",
+      "adres": "0x20-0x27",
+      "bosta_akim": "~20 µA",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 0.02 mA, azami 0.1 mA",
+      "Pin başına azami çıkış akımı": "25 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "INT",
+        "tip": "open_collector",
+        "gorev": "Açık-drain",
+        "elektriksel": "pull-up gerekir"
+      },
+      {
+        "pin": "2",
+        "ad": "A1"
+      },
+      {
+        "pin": "3",
+        "ad": "A2"
+      },
+      {
+        "pin": "4",
+        "ad": "P00"
+      },
+      {
+        "pin": "5",
+        "ad": "P01"
+      },
+      {
+        "pin": "6",
+        "ad": "P02"
+      },
+      {
+        "pin": "7",
+        "ad": "P03"
+      },
+      {
+        "pin": "8",
+        "ad": "P04"
+      },
+      {
+        "pin": "9",
+        "ad": "P05"
+      },
+      {
+        "pin": "10",
+        "ad": "P06"
+      },
+      {
+        "pin": "11",
+        "ad": "P07"
+      },
+      {
+        "pin": "12",
+        "ad": "VSS",
+        "tip": "power_in",
+        "gorev": "GND"
+      },
+      {
+        "pin": "13",
+        "ad": "P10"
+      },
+      {
+        "pin": "14",
+        "ad": "P11"
+      },
+      {
+        "pin": "15",
+        "ad": "P12"
+      },
+      {
+        "pin": "16",
+        "ad": "P13"
+      },
+      {
+        "pin": "17",
+        "ad": "P14"
+      },
+      {
+        "pin": "18",
+        "ad": "P15"
+      },
+      {
+        "pin": "19",
+        "ad": "P16"
+      },
+      {
+        "pin": "20",
+        "ad": "P17"
+      },
+      {
+        "pin": "21",
+        "ad": "A0"
+      },
+      {
+        "pin": "22",
+        "ad": "SCL",
+        "tip": "input"
+      },
+      {
+        "pin": "23",
+        "ad": "SDA",
+        "tip": "open_collector"
+      },
+      {
+        "pin": "24",
+        "ad": "VCC",
+        "tip": "power_in",
+        "gorev": "Besleme"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "pins": [
+            "24"
+          ],
+          "v_min": 1.65,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.02,
+          "i_max_ma": 0.1
+        }
+      ],
+      "ground_pins": [
+        "12"
+      ],
+      "io_current_max_ma": 25,
+      "pins": {
+        "1": {
+          "type": "open_drain",
+          "note": "pull-up gerekir"
+        },
+        "12": {
+          "type": "gnd"
+        },
+        "22": {
+          "type": "input"
+        },
+        "23": {
+          "type": "open_drain"
+        },
+        "24": {
+          "type": "power_in"
+        }
+      }
+    },
+    "notes": "1.8 V sistemlerde PCA9555 yerine tercih edilir. Kart açıkken beklenen: VCC (24) rayda, VSS (12) 0 V, I2C ve INT hatlarında pull-up.",
+    "datasheet": "TCA9535 datasheet (TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "TCA6416A",
+    "aliases": [
+      "TCA6416ARTWR",
+      "PCA6416A"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments",
+      "parca_numarasi": "TCA6416A",
+      "komponent_tipi": "I/O genişletici — 16 bit, I2C (çift besleme, seviye çevirici)",
+      "tanim": "İki ayrı besleme ucu (VCCI = arayüz tarafı, VCCP = port tarafı) ile aynı anda seviye çevirme yapan 16 bit I2C genişletici."
+    },
+    "ne_ise_yarar": "VCCI I2C tarafının (ör. 1.8 V MCU), VCCP port tarafının (ör. 3.3/5 V çevre birimleri) gerilimini belirler; böylece ayrı bir seviye çevirici gerekmez. Yazmaç düzeni TCA9535 ile aynıdır. Açık-drain INT çıkışı VCCI tarafına aittir ve o rayda pull-up ister.",
+    "teknik_ozellikler": {
+      "besleme": "VCCI ve VCCP ayrı, her biri 1.65-5.5 V",
+      "kanal": "16 GPIO",
+      "arayuz": "I2C, 400 kHz",
+      "ozellik": "dahili seviye çevirme (çift besleme)",
+      "Önerilen besleme gerilimi": "VCCI (arayüz): 1.8 V · VCCP (port): 3.3 V",
+      "Besleme akımı": "VCCI (arayüz): 0.02 mA · VCCP (port): 0.02 mA",
+      "Pin başına azami çıkış akımı": "25 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCCI (arayüz)",
+          "v_min": 1.65,
+          "v_typ": 1.8,
+          "v_max": 5.5,
+          "i_typ_ma": 0.02
+        },
+        {
+          "name": "VCCP (port)",
+          "v_min": 1.65,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.02
+        }
+      ],
+      "io_current_max_ma": 25
+    },
+    "pin_functions": {
+      "VCCI": "arayüz (I2C) tarafı besleme — 1.65-5.5 V",
+      "VCCP": "port tarafı besleme — 1.65-5.5 V",
+      "P00-P07 / P10-P17": "16 GPIO (push-pull)",
+      "SCL/SDA": "I2C",
+      "INT": "kesme çıkışı, açık-drain, VCCI tarafında pull-up ister",
+      "RESET": "aktif-düşük donanım reset",
+      "ADDR": "adres seçimi (0x20 / 0x21)"
+    },
+    "notes": "Pin numaraları kılıfa göre değişir (TSSOP24 / QFN24) — bu yüzden numara yerine işlev listesi verilmiştir. İki besleme ucu farklı raylara bağlanmalıdır; ikisi de aynı raydaysa seviye çevirme özelliği kullanılmıyor demektir.",
+    "datasheet": "TCA6416A datasheet (TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "PCA9548A",
+    "aliases": [
+      "TCA9548A",
+      "PCA9548APW"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Texas Instruments / NXP",
+      "parca_numarasi": "PCA9548A",
+      "komponent_tipi": "I2C çoklayıcı (mux) — 8 kanal",
+      "tanim": "Tek I2C hattını 8 ayrı alt hatta böler; aynı adrese sahip cihazların bir arada kullanılmasını ve farklı gerilimli alt hatların ayrılmasını sağlar."
+    },
+    "ne_ise_yarar": "Tek bir kontrol yazmacındaki bitler hangi kanalların ana hatta bağlanacağını seçer (birden çok kanal aynı anda açılabilir). Anahtarlar pasif geçiş (pass-gate) olduğundan her alt hattın kendi pull-up dirençleri olmalıdır ve alt hat gerilimi ana hattan farklı olabilir. RESET pini tüm kanalları kapatır. Adres A2..A0 ile 0x70-0x77.",
+    "teknik_ozellikler": {
+      "besleme": "1.65-5.5 V",
+      "kanal": "8 I2C alt hattı",
+      "adres": "0x70-0x77",
+      "ozellik": "alt hatlar farklı gerilimde olabilir (pasif anahtar)",
+      "Önerilen besleme gerilimi": "VCC: 3.3 V",
+      "Besleme akımı": "VCC: tipik 0.1 mA, azami 0.2 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "A0"
+      },
+      {
+        "pin": "2",
+        "ad": "A1"
+      },
+      {
+        "pin": "3",
+        "ad": "A2"
+      },
+      {
+        "pin": "4",
+        "ad": "RESET",
+        "tip": "input",
+        "gorev": "Aktif-düşük",
+        "elektriksel": "RESET — pull-up gerekir"
+      },
+      {
+        "pin": "5",
+        "ad": "SD0"
+      },
+      {
+        "pin": "6",
+        "ad": "SC0"
+      },
+      {
+        "pin": "7",
+        "ad": "SD1"
+      },
+      {
+        "pin": "8",
+        "ad": "SC1"
+      },
+      {
+        "pin": "9",
+        "ad": "SD2"
+      },
+      {
+        "pin": "10",
+        "ad": "SC2"
+      },
+      {
+        "pin": "11",
+        "ad": "SD3"
+      },
+      {
+        "pin": "12",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "13",
+        "ad": "SC3"
+      },
+      {
+        "pin": "14",
+        "ad": "SD4"
+      },
+      {
+        "pin": "15",
+        "ad": "SC4"
+      },
+      {
+        "pin": "16",
+        "ad": "SD5"
+      },
+      {
+        "pin": "17",
+        "ad": "SC5"
+      },
+      {
+        "pin": "18",
+        "ad": "SD6"
+      },
+      {
+        "pin": "19",
+        "ad": "SC6"
+      },
+      {
+        "pin": "20",
+        "ad": "SD7"
+      },
+      {
+        "pin": "21",
+        "ad": "SC7"
+      },
+      {
+        "pin": "22",
+        "ad": "SDA",
+        "tip": "open_collector",
+        "gorev": "Ana hat",
+        "elektriksel": "ana hat SDA — pull-up gerekir"
+      },
+      {
+        "pin": "23",
+        "ad": "SCL",
+        "tip": "input",
+        "gorev": "Ana hat",
+        "elektriksel": "ana hat SCL — pull-up gerekir"
+      },
+      {
+        "pin": "24",
+        "ad": "VCC",
+        "tip": "power_in",
+        "gorev": "Besleme"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "VCC",
+          "pins": [
+            "24"
+          ],
+          "v_min": 1.65,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 0.1,
+          "i_max_ma": 0.2
+        }
+      ],
+      "ground_pins": [
+        "12"
+      ],
+      "pins": {
+        "4": {
+          "type": "input",
+          "note": "RESET — pull-up gerekir"
+        },
+        "12": {
+          "type": "gnd"
+        },
+        "22": {
+          "type": "open_drain",
+          "note": "ana hat SDA — pull-up gerekir"
+        },
+        "23": {
+          "type": "input",
+          "note": "ana hat SCL — pull-up gerekir"
+        },
+        "24": {
+          "type": "power_in"
+        }
+      }
+    },
+    "notes": "Her alt hatta AYRI pull-up gerekir; yalnız ana hatta pull-up konması sık yapılan hatadır. Kart açıkken beklenen: VCC (24) rayda, GND (12) 0 V, RESET pull-up'lı.",
+    "datasheet": "PCA9548A / TCA9548A datasheet (TI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "MAX7219",
+    "aliases": [
+      "MAX7219CNG",
+      "MAX7221"
+    ],
+    "temel_bilgiler": {
+      "uretici": "Analog Devices (Maxim)",
+      "parca_numarasi": "MAX7219",
+      "komponent_tipi": "LED sürücü — 8 haneli 7-segment / 8×8 matris, SPI benzeri seri arayüz",
+      "tanim": "Ortak katotlu 8 hane × 8 segment LED'i çoklayarak sürer; parlaklık dijital ayarlanır, tek harici direnç (RSET) segment akımını belirler."
+    },
+    "ne_ise_yarar": "16 bitlik seri çerçeve (adres + veri) DIN'den girer, CLK ile kaydırılır ve LOAD/CS yükselen kenarında yazmaca alınır. DOUT ucu zincirleme (daisy-chain) için veriyi bir sonraki entegreye aktarır. Segment akımı ISEG ≈ 100 × IRSET biçiminde RSET direnciyle belirlenir (tipik 9.53k → ~40 mA segment). Dahili çoklayıcı haneleri sırayla tarar; yazılım yalnız yazmaç yazar.",
+    "teknik_ozellikler": {
+      "besleme": "4.0-5.5 V",
+      "kanal": "8 hane × 8 segment",
+      "arayuz": "seri (SPI benzeri), 10 MHz",
+      "segment_akimi": "RSET ile ayarlanır, ≤40 mA",
+      "toplam_akim": "~330 mA (tam parlaklık, 8 hane)",
+      "Önerilen besleme gerilimi": "V+: 5 V",
+      "Besleme akımı": "V+: tipik 330 mA, azami 500 mA"
+    },
+    "pinler": [
+      {
+        "pin": "1",
+        "ad": "DIN",
+        "tip": "input",
+        "gorev": "Seri veri girişi"
+      },
+      {
+        "pin": "2",
+        "ad": "DIG0"
+      },
+      {
+        "pin": "3",
+        "ad": "DIG4"
+      },
+      {
+        "pin": "4",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "5",
+        "ad": "DIG6"
+      },
+      {
+        "pin": "6",
+        "ad": "DIG2"
+      },
+      {
+        "pin": "7",
+        "ad": "DIG3"
+      },
+      {
+        "pin": "8",
+        "ad": "DIG7"
+      },
+      {
+        "pin": "9",
+        "ad": "GND",
+        "tip": "power_in"
+      },
+      {
+        "pin": "10",
+        "ad": "DIG5"
+      },
+      {
+        "pin": "11",
+        "ad": "DIG1"
+      },
+      {
+        "pin": "12",
+        "ad": "LOAD/CS",
+        "tip": "input",
+        "gorev": "Yükleme"
+      },
+      {
+        "pin": "13",
+        "ad": "CLK",
+        "tip": "input",
+        "gorev": "Saat"
+      },
+      {
+        "pin": "14",
+        "ad": "SEG A"
+      },
+      {
+        "pin": "15",
+        "ad": "SEG F"
+      },
+      {
+        "pin": "16",
+        "ad": "SEG B"
+      },
+      {
+        "pin": "17",
+        "ad": "SEG G"
+      },
+      {
+        "pin": "18",
+        "ad": "ISET",
+        "tip": "unspecified",
+        "gorev": "RSET direnci VCC'ye",
+        "elektriksel": "RSET direnci ile V+'ya bağlanır"
+      },
+      {
+        "pin": "19",
+        "ad": "V+",
+        "tip": "power_in",
+        "gorev": "Besleme",
+        "elektriksel": "azami 5.5 V"
+      },
+      {
+        "pin": "20",
+        "ad": "SEG C"
+      },
+      {
+        "pin": "21",
+        "ad": "SEG E"
+      },
+      {
+        "pin": "22",
+        "ad": "SEG DP"
+      },
+      {
+        "pin": "23",
+        "ad": "SEG D"
+      },
+      {
+        "pin": "24",
+        "ad": "DOUT",
+        "tip": "output",
+        "gorev": "Seri veri çıkışı — zincirleme",
+        "elektriksel": "azami 4 mA"
+      }
+    ],
+    "electrical": {
+      "supply": [
+        {
+          "name": "V+",
+          "pins": [
+            "19"
+          ],
+          "v_min": 4.0,
+          "v_typ": 5.0,
+          "v_max": 5.5,
+          "i_typ_ma": 330,
+          "i_max_ma": 500,
+          "note": "8 hane tam parlaklıkta ~330 mA — güç bütçesinde ihmal edilmemeli"
+        }
+      ],
+      "ground_pins": [
+        "4",
+        "9"
+      ],
+      "pins": {
+        "1": {
+          "type": "input"
+        },
+        "4": {
+          "type": "gnd"
+        },
+        "9": {
+          "type": "gnd"
+        },
+        "12": {
+          "type": "input"
+        },
+        "13": {
+          "type": "input"
+        },
+        "18": {
+          "type": "analog",
+          "note": "RSET direnci ile V+'ya bağlanır"
+        },
+        "19": {
+          "type": "power_in",
+          "v_max": 5.5
+        },
+        "24": {
+          "type": "output",
+          "i_max_ma": 4
+        }
+      },
+      "segment_current_max_ma": 40
+    },
+    "notes": "Besleme ucuna yakın 10-100 µF + 100 nF şart (tarama akımı darbelidir). V+ ve GND arası akım yüksektir; 5 V rayın bütçesinde bu entegre unutulmamalıdır.",
+    "datasheet": "MAX7219 datasheet (Maxim/ADI)",
+    "source": "manuel"
+  },
+  {
+    "part_number": "PCA9685",
+    "aliases": [
+      "PCA9685PW"
+    ],
+    "temel_bilgiler": {
+      "uretici": "NXP",
+      "parca_numarasi": "PCA9685",
+      "komponent_tipi": "PWM/LED sürücü — 16 kanal, 12 bit, I2C",
+      "tanim": "16 bağımsız 12 bit PWM kanalı; LED kısma ve RC servo sürme için yaygın. Kanal başına 25 mA batırma, ortak PWM frekansı 24 Hz-1526 Hz."
+    },
+    "ne_ise_yarar": "Dahili osilatör (25 MHz) PRE_SCALE yazmacıyla bölünerek tüm kanallar için ortak PWM frekansı üretilir. Her kanalın ON ve OFF sayaç değeri ayrı yazmaçlardadır; böylece faz kaydırmalı çıkış üretip ani akım sıçraması önlenir. OE (aktif-düşük) tüm çıkışları hızla kapatır. Çıkışlar varsayılan olarak açık-drain'dir; yazmaçla totem-pole yapılabilir. Adres 6 pin ile 0x40-0x7F aralığında seçilir.",
+    "teknik_ozellikler": {
+      "besleme": "2.3-5.5 V",
+      "kanal": "16 PWM (12 bit)",
+      "arayuz": "I2C, 1 MHz'e kadar",
+      "pwm_frekansi": "24 Hz - 1526 Hz",
+      "kanal_akimi": "25 mA sink (toplam 400 mA)",
+      "Önerilen besleme gerilimi": "VDD: 3.3 V",
+      "Besleme akımı": "VDD: tipik 5 mA, azami 10 mA",
+      "Pin başına azami çıkış akımı": "25 mA",
+      "Toplam sink akımı": "400 mA"
+    },
+    "electrical": {
+      "supply": [
+        {
+          "name": "VDD",
+          "v_min": 2.3,
+          "v_typ": 3.3,
+          "v_max": 5.5,
+          "i_typ_ma": 5.0,
+          "i_max_ma": 10.0,
+          "note": "LED yükü ayrıca V+ üzerinden çekilir"
+        }
+      ],
+      "io_current_max_ma": 25,
+      "total_sink_max_ma": 400
+    },
+    "pin_functions": {
+      "VDD": "lojik besleme — 2.3-5.5 V",
+      "VSS": "GND",
+      "LED0-LED15": "16 PWM çıkışı (25 mA sink)",
+      "SCL/SDA": "I2C",
+      "OE": "çıkış izni, aktif-düşük",
+      "EXTCLK": "harici saat girişi (opsiyonel)",
+      "A0-A5": "I2C adres bitleri"
+    },
+    "notes": "Servo sürerken servo besleme rayı entegrenin VDD'sinden AYRI olmalıdır; servo akımı entegreden geçmez. Pin numaraları TSSOP28/QFN28'e göre değiştiğinden işlev listesi verilmiştir.",
+    "datasheet": "PCA9685 datasheet (NXP)",
+    "source": "manuel"
+  }
+]

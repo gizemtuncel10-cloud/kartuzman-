@@ -99,8 +99,12 @@ Diğer sekmeler:
 
 ![Girdi](screenshots/2_girdi.png)
 
-1. Netlist dosyasını, datasheet klasörünü ve çıktı klasörünü `Seç…` ile seçin. Çıktı klasörü boş bırakılırsa `~/pcb_analyzer_cikti/<kart adı>` kullanılır. Seçilen klasöre yazılıp yazılamadığı hemen denenir; yazılamıyorsa (ör. Windows 'Denetimli klasör erişimi' Masaüstü/Belgeler'i koruyorsa) durum satırında nedeni yazar ve analiz başlamaz. Çözüm: Windows Güvenliği → Virüs ve tehdit koruması → Fidye yazılımı koruması → 'Denetimli klasör erişimi aracılığıyla bir uygulamaya izin ver' bölümünden programı ekleyin ya da başka bir klasör seçin.
-2. **Yükle ve kontrol et** düğmesine basın. Yükleme arka planda yapılır. Özet kutusunda şunlar görünür:
+1. **Netlist** kutusunda kaynağı seçin:
+   - **Kaynak dosyalardan üret** (varsayılan): kartın kaynak dosyalarını **Dosya seç…** ile (ör. ODB++ `kart.tgz` ve BOM `kart_bom_filled.xlsx`; birden çok dosya seçilebilir) ya da **Klasör seç…** ile (ODB++ klasörü ya da kart dosyalarının olduğu klasör) seçin. ODB++, BOM (csv/xlsx), KiCad, Altium (PcbDoc/SchDoc), Mentor, EDIF, PADS ve düz netlist dosyaları okunur. Netlist bu bilgisayarda üretilir, çıktı klasörüne `netlist_<kart>.json` olarak yazılır ve yüklenir; üretici uyarıları "Dönüştürücü uyarıları" sekmesinde görünür. Bu yüzden çıktı klasörü seçilmiş olmalıdır.
+   - **Hazır netlist.json seç**: daha önce üretilmiş bir netlist dosyasını seçersiniz (eski yol).
+
+   Datasheet klasörünü ve çıktı klasörünü `Seç…` ile seçin. Çıktı klasörü boş bırakılırsa `~/pcb_analyzer_cikti/<kart adı>` kullanılır. Seçilen klasöre yazılıp yazılamadığı hemen denenir; yazılamıyorsa (ör. Windows 'Denetimli klasör erişimi' Masaüstü/Belgeler'i koruyorsa) durum satırında nedeni yazar ve analiz başlamaz. Çözüm: Windows Güvenliği → Virüs ve tehdit koruması → Fidye yazılımı koruması → 'Denetimli klasör erişimi aracılığıyla bir uygulamaya izin ver' bölümünden programı ekleyin ya da başka bir klasör seçin.
+2. **Netlist üret, yükle ve kontrol et** (hazır netlist'te **Yükle ve kontrol et**) düğmesine basın. Yükleme arka planda yapılır. Özet kutusunda şunlar görünür:
    - bileşen sayısı, DNP sayısı, net sayısı
    - eşleşen ve eşleşmeyen datasheet sayısı
    - netlist iç tutarsızlıkları

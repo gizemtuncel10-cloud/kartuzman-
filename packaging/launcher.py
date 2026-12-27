@@ -49,6 +49,7 @@ def self_test() -> int:
         "dpapi": _dpapi_check(),
         "analiz": _pipeline_check(),
         "pdf": _pdf_check(),
+        "netlist": _netlist_check(),
     }
     window.close()
     for name, ok in checks.items():
@@ -63,6 +64,37 @@ def _dpapi_check() -> bool:
     from pcb_analyzer.keystore import _protect, _unprotect
     enc = _protect(b"deneme-anahtar")
     return bool(enc) and enc != b"deneme-anahtar" and _unprotect(enc) == b"deneme-anahtar"
+
+
+def _netlist_check() -> bool:
+    """Netlist üretimi (schematic-ai kodu): ODB++ (.tgz) + BOM (.xlsx, openpyxl) → netlist; IC veritabanı paketlendi mi."""
+    import tarfile
+    import tempfile
+    from pathlib import Path
+
+    from openpyxl import Workbook
+
+    from pcb_analyzer.netlist_gen import generate_netlist
+    from pcb_analyzer.netlist_gen.pcbai.knowledge.icdb import bundled_dir
+    tmp = Path(tempfile.mkdtemp())
+    step = tmp / "odb" / "steps" / "pcb"
+    (step / "eda").mkdir(parents=True)
+    (step / "layers" / "comp_+_top").mkdir(parents=True)
+    (tmp / "odb" / "matrix").mkdir()
+    (tmp / "odb" / "matrix" / "matrix").write_text("STEP { NAME=pcb }\n")
+    (step / "eda" / "data").write_text("HDR ODB++\nNET GND ;;\nNET P3V3 ;;\n")
+    (step / "layers" / "comp_+_top" / "components").write_text(
+        "UNITS = MM\n# CMP 0\nCMP 0 1.0 1.0 0 N C1 CAP0603 ;\nTOP 0 1.0 1.0 0 N 1 0 1\nTOP 1 1.1 1.0 0 N 0 0 2\n")
+    tgz = tmp / "kart.tgz"
+    with tarfile.open(tgz, "w:gz") as t:
+        t.add(tmp / "odb", arcname="kart")
+    wb = Workbook()
+    wb.active.append(["Refdes", "Malzeme Kodu", "Üretici Parça No", "Değer"])
+    wb.active.append(["C1", "MLZ-1", "GRM155", "100nF"])
+    wb.save(tmp / "kart_bom.xlsx")
+    doc, path = generate_netlist([str(tgz), str(tmp / "kart_bom.xlsx")], str(tmp / "out"))
+    c1 = (doc.get("components") or [{}])[0]
+    return bool(path) and Path(path).exists() and c1.get("part_number") == "MLZ-1" and bundled_dir() is not None
 
 
 def _pdf_check() -> bool:
