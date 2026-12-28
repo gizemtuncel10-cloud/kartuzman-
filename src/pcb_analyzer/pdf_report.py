@@ -2813,9 +2813,10 @@ def checklist_items(result: dr.ReviewResult, detail_anchors: dict[str, str] | No
             if a.criticality:
                 it.lines.append((T("Kritiklik (Excel)", "Criticality (Excel)"), dr.class_label(a.criticality)))
             summary, notes = report_answer(a)
-            if summary:
+            # cevap ve gerekçe "Fonksiyonu etkileyen bulgular"daki maddede yazıldı (kullanıcı isteği, 2026-12-28)
+            if summary and not it.ref_anchor:
                 it.lines.append((T("Cevap", "Answer"), summary))
-            if not it.ref_anchor:   # gerekçe "Fonksiyonu etkileyen bulgular"da yazıldı (kullanıcı isteği, 2026-12-28)
+            if not it.ref_anchor:
                 for n in notes:
                     it.lines.append((T("Gerekçe", "Reasoning"), n))
             for x in result.brs_lines(a):
@@ -3082,11 +3083,11 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         if it.ref_anchor:
             if it.shown_above:
                 nos = ", ".join(f"{it.ref_id}.{n}" for n in it.shown_above)
-                text = T(f"→ Gerekçe ve {nos}: Fonksiyonu etkileyen bulgular bölümünde kanıtlarıyla yazıldı",
-                         f"→ Reasoning and {nos}: given with evidence under Findings affecting board function")
+                text = T(f"→ Cevap, gerekçe ve {nos}: Fonksiyonu etkileyen bulgular bölümünde kanıtlarıyla yazıldı",
+                         f"→ Answer, reasoning and {nos}: given with evidence under Findings affecting board function")
             else:
-                text = T("→ Gerekçe ve kanıtlı ayrıntı: Fonksiyonu etkileyen bulgular",
-                         "→ Reasoning and details with evidence: Findings affecting board function")
+                text = T("→ Cevap, gerekçe ve kanıtlı ayrıntı: Fonksiyonu etkileyen bulgular",
+                         "→ Answer, reasoning and details with evidence: Findings affecting board function")
             out.append(f"<p style='margin-top:6px;margin-left:10px'><a href='#{it.ref_anchor}' "
                        f"style='color:{IMPACT};font-weight:bold'>{esc(text)}</a></p>")
         for k, (text, _ev) in enumerate(it.findings):

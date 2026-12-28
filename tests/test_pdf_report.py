@@ -1017,7 +1017,7 @@ def test_checklist_does_not_repeat_function_findings():
     assert [t for t, _ev in it.findings] == ["tavsiye bulgu"] and it.finding_nos == [1] and it.shown_above == [2]
     data = pr.ReportData("t", [], [], [], checklist=[it])
     page = pr.report_html(data, {})
-    assert "işlevi bozan bulgu" not in page and "Gerekçe ve Q02.2: Fonksiyonu etkileyen bulgular bölümünde" in page
+    assert "işlevi bozan bulgu" not in page and "Cevap, gerekçe ve Q02.2: Fonksiyonu etkileyen bulgular bölümünde" in page
     assert "href='#q_Q02'" in page
     alone = pr.checklist_items(res)[0]                    # fonksiyon bölümünde yoksa bütün bulgular yazılır
     assert len(alone.findings) == 2 and alone.finding_nos == [1, 2]
