@@ -122,6 +122,20 @@ class RunPage(QWidget):
         buttons.addWidget(self.start_button)
         layout.addLayout(buttons)
 
+        # Analiz bitince tasarım kontrolü (kullanıcı isteği, 2026-12-28): Tasarım kontrolü ekranındaki "Kontrolü
+        # başlat" ile aynı tam kontrol; model ve PDF/BRS seçimleri o ekrandan.
+        self.auto_review_check = QCheckBox("Analiz bitince tasarım kontrolünü de başlat")
+        self.auto_review_check.setToolTip(
+            "Şematik analiz biter bitmez Tasarım kontrolü ekranındaki tam kontrol (Excel'deki işaretli bütün sorular) "
+            "kendiliğinden başlar. Model, datasheet/şematik PDF'leri ve BRS o ekranda seçili olanlardır; PDF "
+            "raporu kontrol bitince yazılır. Zamanlı başlatmayla birlikte de çalışır.")
+        self.auto_review_check.setChecked(bool(self.config.design_review.start_after_analysis))
+        self.auto_review_check.toggled.connect(self._auto_review_toggled)
+        auto_row = QHBoxLayout()
+        auto_row.addStretch(1)
+        auto_row.addWidget(self.auto_review_check)
+        layout.addLayout(auto_row)
+
         # Zamanlı başlatma (kullanıcı isteği 2026-11-17: "3 saat sonra başlatılsın"): uygulama açık ve bilgisayar
         # uyanık kaldığı sürece seçilen anda "Başlat / devam et" çalışır.
         timer_row = QHBoxLayout()
@@ -491,6 +505,13 @@ class RunPage(QWidget):
                       str(st.calls), f"{st.blocks_done} / {st.blocks_failed}"]
             for col, value in enumerate(values):
                 self.token_table.setItem(row, col, QTableWidgetItem(value))
+
+    def _auto_review_toggled(self, checked: bool) -> None:
+        self.config.design_review.start_after_analysis = bool(checked)
+        try:
+            save_config(self.config)
+        except OSError:
+            pass
 
     def _log(self, text: str) -> None:
         self.log_view.appendPlainText(f"{time.strftime('%H:%M:%S')}  {text}")

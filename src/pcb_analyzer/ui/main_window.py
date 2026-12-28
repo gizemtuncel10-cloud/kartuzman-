@@ -58,6 +58,8 @@ class MainWindow(QMainWindow):
         self.results_page = ResultsPage(config, self.state)
         self.review_page = ReviewPage(config, self.state)
         self.chat_page = ChatPage(config, self.state)
+        # Analiz bitince tasarım kontrolü (2026-12-28): review_page analiz dosyasını kendi bağlantısıyla önce yükler.
+        self.state.production_finished.connect(self._auto_review)
         self.pages = [
             self.settings_page, self.input_page, self.rails_page,
             self.blocks_page, self.run_page, self.results_page, self.review_page, self.chat_page,
@@ -201,6 +203,10 @@ class MainWindow(QMainWindow):
                 return
             self.run_page.unschedule(None)
         super().closeEvent(event)
+
+    def _auto_review(self) -> None:
+        if self.config.design_review.start_after_analysis:
+            self.run_page._log(self.review_page.auto_start())
 
     def _on_config_saved(self) -> None:
         self.run_page.refresh_models()

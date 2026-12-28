@@ -167,6 +167,8 @@ class DesignReviewSettings:
     datasheet_pdf_dir: str = ""
     schematic_pdf: str = ""
     brs_file: str = ""          # BRS (DOORS HTML), BRS bağımlı sorular için (2026-12-25)
+    # Şematik analiz bitince tasarım kontrolü kendiliğinden başlasın (kullanıcı isteği, 2026-12-28; Çalıştırma ekranı).
+    start_after_analysis: bool = False
     # Tasarım kontrolü ve PDF raporunun dili (kullanıcı isteği, 2026-12-22: "pdf İngilizce olsun artık tamamen"):
     # "en" modelin cevapları, PDF etiketleri İngilizce ve datasheet alıntıları özgün; "tr" önceki gibi Türkçe.
     report_language: str = "en"

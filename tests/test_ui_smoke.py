@@ -477,6 +477,42 @@ def test_run_page_runs_production_with_mock(window, app, tmp_path):
     review.refresh_models()
 
 
+def test_review_starts_after_analysis(window, app, tmp_path):
+    """Kullanıcı isteği (2026-12-28): Çalıştırma ekranındaki kutu işaretliyse şematik analiz bitince tam tasarım
+    kontrolü kendiliğinden başlar; datasheet klasörü eşleştiriliyorsa eşleştirme bitince."""
+    from fake_llm import responder
+    from mock_llm_server import MockLLMServer
+    from pcb_analyzer.question_sheet import template_rows
+    from test_design_review import AllReviewer
+    window.config.design_review.question_list = template_rows()
+    review, page = window.review_page, window.run_page
+    orig = review.start
+    review.start = lambda client=None, **kw: orig(client=AllReviewer(), **kw)
+    assert not page.auto_review_check.isChecked()
+    page.auto_review_check.setChecked(True)
+    assert window.config.design_review.start_after_analysis
+    with MockLLMServer(responder=responder) as srv:
+        for m in window.config.models:
+            m.api_url, m.model_name, m.max_retries = srv.url, "good", 0
+        window.input_page.output_dir.setText(str(tmp_path))
+        _load_small(window, app)
+        review.choose_datasheet_dir(window.input_page.datasheet_dir.text())
+        window.rails_page.confirm_rails()
+        _wait_for_tasks(app)
+        page.refresh_models()
+        page.model_checks["model3"].setChecked(False)
+        assert page.start()
+        _wait_for_tasks(app)
+        _wait_for_tasks(app)
+    assert "Tasarım kontrolü" in page.log_view.toPlainText()
+    assert review.result is not None and review.result.answers
+    assert not any(a.status == "model_bekliyor" for a in review.result.answers)
+    assert named(tmp_path, "design_control.json").exists()
+    # kutu kapalıyken başlamaz
+    page.auto_review_check.setChecked(False)
+    assert not window.config.design_review.start_after_analysis
+
+
 def test_review_page_analysis_file_and_datasheets(window, app, tmp_path):
     """Kullanıcı kararı (2026-12-17): tasarım kontrolü yalnız analiz dosyasıyla, sonradan da çalışır; netlist
     seçilmez, datasheet klasörü analiz dosyasının MPN'leriyle eşleştirilir."""

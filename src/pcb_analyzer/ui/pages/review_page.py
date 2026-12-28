@@ -58,6 +58,7 @@ class ReviewPage(QWidget):
         self.board = None
         self.datasheet_dir: str | None = None
         self._load_task = None
+        self._auto_pending = None         # analiz sonrası kendiliğinden başlatma, datasheet eşleşmesini bekliyor
         self._pdf_task = None
         self._pdf_prefix = ""
         self.review_doc: dict | None = None     # kontrolde kullanılan belge (analiz dosyası + eklenen datasheet.ler)
@@ -262,6 +263,33 @@ class ReviewPage(QWidget):
             name = path.name if path else f"{prod['single']}.json"
             self.load_document(prod["single_doc"], f"Bu oturumun analizi ({name})", Path(out) if out else None)
 
+    def auto_start(self, client=None) -> str:
+        """Analiz bitince çağrılır (Çalıştırma ekranındaki kutu işaretliyse): tam kontrolü başlatır. Datasheet
+        klasörü eşleştiriliyorsa eşleştirme bitince başlar. Dönen metin Çalıştırma günlüğüne yazılır."""
+        if self._task is not None:
+            return "Tasarım kontrolü başlatılmadı: süren bir kontrol var."
+        if self.doc is None:
+            return "Tasarım kontrolü başlatılmadı: analiz dosyası yazılamadı (yalnız skorlama yapıldı)."
+        self.refresh_models()
+        if self._load_task is not None:
+            self._auto_pending = client or True
+            return "Tasarım kontrolü datasheet klasörü eşleştirilince başlayacak (Tasarım kontrolü ekranı)."
+        return self._auto_go(client)
+
+    def _auto_go(self, client=None) -> str:
+        self._auto_pending = None
+        if self.start(client=client):
+            name = self.model_combo.currentText() or "test"
+            return f"Tasarım kontrolü başladı (model: {name}); ilerleme Tasarım kontrolü ekranında."
+        return f"Tasarım kontrolü başlatılamadı: {self.status.text()}"
+
+    def _auto_resume(self) -> None:
+        pending = getattr(self, "_auto_pending", None)
+        if pending:
+            msg = self._auto_go(None if pending is True else pending)
+            if not self._task:
+                self.status.setText(msg)
+
     def open_file(self, path: str | None = None) -> bool:
         from ...chat import load_board_info
         if path is None:
@@ -347,6 +375,7 @@ class ReviewPage(QWidget):
                             "ile sorular cevaplanır.")
         self._update_board_label()
         self._render()
+        self._auto_resume()
 
     def _on_board_failed(self, message: str) -> None:
         self._load_task = None
@@ -354,6 +383,7 @@ class ReviewPage(QWidget):
         self.status.setText(f"Datasheet klasörü yüklenemedi: {message}")
         self._update_board_label()
         self._update_buttons()
+        self._auto_resume()
 
     def refresh_models(self) -> None:
         from ...llm import usable_models
