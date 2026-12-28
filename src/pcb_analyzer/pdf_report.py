@@ -1554,6 +1554,10 @@ class ReportItem:
     short: str = ""               # içindekiler satırı (tek satır açıklama)
     impacts: dict[int, str] = field(default_factory=dict)     # bulgu sırası (0'dan) → kartın işlevine etkisi
     ref_anchor: str = ""          # checklist maddesinde: kanıtlı ayrıntının (fonksiyonu etkileyen bölüm) bağlantısı
+    # checklist maddesinde: bulguların sıra numaraları (1'den) ve "Fonksiyonu etkileyen bulgular"da zaten yazıldığı
+    # için tekrar yazılmayan bulguların numaraları (kullanıcı isteği, 2026-12-28)
+    finding_nos: list[int] = field(default_factory=list)
+    shown_above: list[int] = field(default_factory=list)
     ref_id: str = ""              # soru/uyumsuzluk kimliği (Q05, M012, D003); geri bildirim bağlantısında
     # Geri bildirim isteğindeki madde bilgisi (kullanıcı isteği, 2026-12-24): soru/uyumsuzluk metni, sonuç, kısa cevap
     feedback: dict = field(default_factory=dict)
@@ -2677,9 +2681,10 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
                 item.lines.append((T("Nasıl doğrulanır", "How to verify"), a.how_to_check))
             for x in result.brs_lines(a):
                 item.lines.append((T("İlgili BRS maddesi", "Related BRS requirement"), x))
-            for f in a.findings:
+            for n, f in enumerate(a.findings, 1):
                 if not f.affects_function:          # yalnız işlevi etkileyen bulgular (2026-12-17)
                     continue
+                item.finding_nos.append(n)          # özgün bulgu numarası (Q02.2), checklist ile aynı
                 item.impacts[len(item.findings)] = f.impact
                 where = f"{f.block_id}: " if f.block_id else ""
                 ev = None
@@ -2814,10 +2819,14 @@ def checklist_items(result: dr.ReviewResult, detail_anchors: dict[str, str] | No
                 it.lines.append((T("Gerekçe", "Reasoning"), n))
             for x in result.brs_lines(a):
                 it.lines.append((T("İlgili BRS maddesi", "Related BRS requirement"), x))
-            for f in a.findings:
+            for n, f in enumerate(a.findings, 1):
+                if f.affects_function and it.ref_anchor:
+                    it.shown_above.append(n)     # kanıtlarıyla "Fonksiyonu etkileyen bulgular"da yazıldı
+                    continue
                 if f.affects_function:
                     it.impacts[len(it.findings)] = f.impact
                 it.findings.append(((f"{f.block_id}: " if f.block_id else "") + f.text, None))
+                it.finding_nos.append(n)
             out.append(it)
     return out
 
@@ -2972,9 +2981,12 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         for verdict, label, color, tint in (("true", T("✓ Doğru", "✓ True"), "#1e8449", "#e9f7ef"),
                                             ("false_alarm", T("✗ Yanlış alarm", "✗ False alarm"), "#b03a2e",
                                              "#fdedec")):
-            ftext = short_text(it.findings[finding - 1][0]) if finding and finding <= len(it.findings) else ""
+            idx = (it.finding_nos.index(finding) if finding in it.finding_nos else -1) if it.finding_nos \
+                else (finding - 1 if finding else -1)
+            ftext = short_text(it.findings[idx][0]) if 0 <= idx < len(it.findings) else ""
             url = feedback_link(data.feedback_url, data.feedback_params, id=it.ref_id, section=section,
-                                **it.feedback, item_findings=len(it.findings), finding=finding or "",
+                                **it.feedback, item_findings=len(it.findings) + len(it.shown_above),
+                                finding=finding or "",
                                 finding_text=ftext, verdict=verdict)
             cells.append(f"<td bgcolor='{tint}' style='border:1px solid {color};border-color:{color}' "
                          f"align='center'><a href='{href_url(url)}' style='color:{color};font-weight:bold;"
@@ -3029,13 +3041,14 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         out = [item_head(it, color, "function")]
         out.extend(lines_html(it.lines))
         for k, (text, ev) in enumerate(it.findings):
+            no = it.finding_nos[k] if k < len(it.finding_nos) else k + 1
             if text:
                 out.append(f"<p style='margin-top:8px;margin-left:10px'><span style='color:{color};font-weight:bold'>"
-                           f"{T('Bulgu', 'Finding')} {k + 1}</span> &nbsp;{esc(text)}</p>")
+                           f"{T('Bulgu', 'Finding')} {no}</span> &nbsp;{esc(text)}</p>")
             if k in it.impacts:
                 out.append(impact_line(it.impacts[k]))
             if text:
-                out.append(feedback_html(it, "function", k + 1))
+                out.append(feedback_html(it, "function", no))
             if ev is not None:
                 out.append(evidence_html(ev))
         out.append(back)
@@ -3064,18 +3077,24 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
     def check_html(it: ReportItem) -> str:
         color = _STATUS_COLOR.get(it.status_key, "#333")
         out = [item_head(it, color, "checklist")]
-        if it.ref_anchor:
-            out.append(f"<p style='margin-top:2px;margin-left:10px;font-size:8pt'><a href='#{it.ref_anchor}' "
-                       f"style='color:{IMPACT}'>" + T("→ Kanıtlı ayrıntı: Fonksiyonu etkileyen bulgular",
-                                                      "→ Details with evidence: Findings affecting board function")
-                       + "</a></p>")
         out.extend(lines_html(it.lines))
+        if it.ref_anchor:
+            if it.shown_above:
+                nos = ", ".join(f"{it.ref_id}.{n}" for n in it.shown_above)
+                text = T(f"→ {nos}: Fonksiyonu etkileyen bulgular bölümünde kanıtlarıyla yazıldı",
+                         f"→ {nos}: given with evidence under Findings affecting board function")
+            else:
+                text = T("→ Kanıtlı ayrıntı: Fonksiyonu etkileyen bulgular",
+                         "→ Details with evidence: Findings affecting board function")
+            out.append(f"<p style='margin-top:6px;margin-left:10px'><a href='#{it.ref_anchor}' "
+                       f"style='color:{IMPACT};font-weight:bold'>{esc(text)}</a></p>")
         for k, (text, _ev) in enumerate(it.findings):
+            no = it.finding_nos[k] if k < len(it.finding_nos) else k + 1
             out.append(f"<p style='margin-top:6px;margin-left:10px'><span style='color:{color};font-weight:bold'>"
-                       f"{T('Bulgu', 'Finding')} {k + 1}</span> &nbsp;{esc(text)}</p>")
+                       f"{T('Bulgu', 'Finding')} {no}</span> &nbsp;{esc(text)}</p>")
             if k in it.impacts:
                 out.append(impact_line(it.impacts[k]))
-            out.append(feedback_html(it, "checklist", k + 1))
+            out.append(feedback_html(it, "checklist", no))
         out.append(back)
         return "".join(out)
 

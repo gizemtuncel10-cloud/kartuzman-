@@ -1003,3 +1003,20 @@ def test_overlapping_evidence_merged_into_one_crop(app, tmp_path):
     assert "resistor divider" in m.quote and "VOUT = VREF" in m.quote and m.why == "kural denklem"
     assert m.region[1] <= min(a[0].region[1], b[0].region[1]) and m.region[3] >= max(a[0].region[3], b[0].region[3])
     idx.close()
+
+
+def test_checklist_does_not_repeat_function_findings():
+    """Kullanıcı isteği (2026-12-28): "Fonksiyonu etkileyen bulgular"da kanıtlı yazılan bulgu checklist'te yeniden
+    yazılmaz, yerine bağlantı kalır; bulgu numarası iki bölümde de özgün sıradadır."""
+    f = lambda t, af: dr.Finding(t, [], None, "model", affects_function=af, impact="e" if af else "")  # noqa: E731
+    a = dr.Answer("Q02", "G", "soru", "model", status=dr.BAD, criticality="Hata/Yüksek",
+                  findings=[f("tavsiye bulgu", False), f("işlevi bozan bulgu", True)])
+    res = dr.ReviewResult(answers=[a], issues=[])
+    it = pr.checklist_items(res, {"Q02": "q_Q02"})[0]
+    assert [t for t, _ev in it.findings] == ["tavsiye bulgu"] and it.finding_nos == [1] and it.shown_above == [2]
+    data = pr.ReportData("t", [], [], [], checklist=[it])
+    page = pr.report_html(data, {})
+    assert "işlevi bozan bulgu" not in page and "Q02.2: Fonksiyonu etkileyen bulgular bölümünde" in page
+    assert "href='#q_Q02'" in page
+    alone = pr.checklist_items(res)[0]                    # fonksiyon bölümünde yoksa bütün bulgular yazılır
+    assert len(alone.findings) == 2 and alone.finding_nos == [1, 2]
