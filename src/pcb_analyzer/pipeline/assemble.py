@@ -306,8 +306,12 @@ def build_uncertainties(board: LoadedBoard, blocks: list[dict], components: list
             add("missing_datasheet", [c["refdes"]], f"{c['refdes']} için datasheet yok; yorum yalnız netlist ve açıklamaya dayanıyor.")
         if c["type"] is None:
             add("unknown_type", [c["refdes"]], f"{c['refdes']} parça türü bilinmiyor.")
-        if c["value_source"] == "mpn":
+        vsrc = str(c["value_source"] or "")
+        if vsrc == "mpn" or vsrc.startswith("mpn:"):
             add("value_from_mpn", [c["refdes"]], f"{c['refdes']} değeri ({c['value']}) parça numarasından çıkarıldı, doğrulanmadı.")
+        elif vsrc.startswith("llm:"):           # netlist üretiminde modele soruldu (2026-12-28)
+            add("value_from_model", [c["refdes"]], f"{c['refdes']} değeri ({c['value']}) netlist üretilirken modele "
+                "sorularak bulundu, doğrulanmadı.")
         if c["confidence"] == "low":
             add("low_confidence_component", [c["refdes"]], f"{c['refdes']} yorumu düşük güvenli.")
         for p in c["pins"]:

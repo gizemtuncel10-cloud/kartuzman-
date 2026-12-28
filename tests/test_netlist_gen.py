@@ -103,3 +103,50 @@ def test_output_names_start_with_board_no():
     assert on.doc_tag({}) == "kart"
     res = dr.ReviewResult([], "KART123", "x")
     assert dr.file_stem(res) == "KART123_design_control" and pr.pdf_name(res) == "KART123_design_control.pdf"
+
+
+def test_empty_passive_values_filled(tmp_path):
+    """Kullanıcı bildirimi 2026-12-28: üretilen netlist'te value boştu. Sıra: BOM tanımı → IC veritabanı → model."""
+    from types import SimpleNamespace as NS
+    from openpyxl import Workbook
+    import netlist_gen_fixture as fx
+    from pcb_analyzer.netlist_gen import value_from_description
+    assert value_from_description("RES,10K,1%", "R") == "10K"
+    assert value_from_description("CAP,330PF(50V)", "C") == "330PF" and value_from_description("RES 4,7K 1%", "R") == "4.7K"
+    assert value_from_description("RES 10K 1K", "R") is None                     # iki farklı değer: tahmin yok
+    assert value_from_description("CAP,10UF", "R") is None                       # birim türe uymuyor
+    tgz, _ = fx.write_sources(tmp_path)
+    bom = [fx.BOM[0], fx.BOM[1],
+           ["R1", "MLZ-0003", "SYNRES-A", "Synth", "", "RES,10K,1%,0402"],
+           ["R2", "MLZ-0004", "SYNRES-B", "Synth", "", "RESISTOR SMD 0402"],
+           ["C1", "MLZ-0006", "SYNCAP-C", "Synth", "", "CAPACITOR SMD"]]
+    wb = Workbook()
+    for row in bom:
+        wb.active.append(row)
+    xlsx = tmp_path / "SYNKART_bom_filled.xlsx"
+    wb.save(xlsx)
+    asked = []
+
+    class Client:
+        def chat(self, messages, json_mode=True, **_):
+            text = messages[-1]["content"]
+            asked.append(text)
+            return NS(content="330R" if "SYNRES-B" in text else "BİLİNMİYOR")
+
+    doc, _ = generate_netlist([str(tgz), str(xlsx)], client=Client())
+    comps = {c["refdes"]: c for c in doc["components"]}
+    assert comps["R1"]["value"] == value_from_description("RES,10K", "R")
+    assert comps["R1"]["value_source"] == "description" and not any("SYNRES-A" in a for a in asked)
+    assert comps["R2"]["value"] and comps["R2"]["value_source"] == "llm:SYNRES-B"
+    board = load_board(_write(tmp_path, doc), None, Patterns())
+    assert board.netlist.components["R2"].value_source == "llm:SYNRES-B"
+    assert comps["C1"].get("value") is None and any("SYNCAP-C" in a for a in asked)     # model bilmiyor: boş kalır
+    doc2, _ = generate_netlist([str(tgz), str(xlsx)])                                # model yok: yalnız tanım
+    comps2 = {c["refdes"]: c for c in doc2["components"]}
+    assert comps2["R1"]["value_source"] == "description" and comps2["R2"].get("value") is None
+
+
+def _write(tmp_path, doc):
+    p = tmp_path / "netlist_vals.json"
+    p.write_text(json.dumps(doc), encoding="utf-8")
+    return str(p)

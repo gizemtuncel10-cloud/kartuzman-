@@ -150,7 +150,7 @@ class InputPage(QWidget):
                                     "gitmez. Öneriler hemen uygulanmaz: tabloda işaretleyip 'Seçilenleri uygula'.")
         self.infer_types.clicked.connect(self.start_type_inference)
         self.infer_model = QComboBox()
-        self.infer_model.setToolTip("Tür tamamlamada kullanılacak model")
+        self.infer_model.setToolTip("Tür tamamlamada ve netlist üretilirken değeri bulunamayan pasiflerde kullanılacak model")
         load_row.addWidget(self.infer_model)
         load_row.addWidget(self.infer_types)
         self._infer_task: BackgroundTask | None = None
@@ -399,13 +399,21 @@ class InputPage(QWidget):
         self.load_button.setEnabled(False)
         self._status("Netlist üretiliyor…" if sources else "Yükleniyor…", ok=True)
         no_pn_dnp = self.config.thresholds.dnp_without_part_number
+        value_client = None
+        if sources:                       # değeri boş pasifler için seçili model (tür sorusundaki model)
+            self.refresh_models()
+            model_id = self.infer_model.currentData()
+            if model_id is not None:
+                from ...llm import make_client
+                value_client = make_client(self.config.model(model_id), self.config)
 
-        def work(report, _token):
+        def work(report, token):
             path = netlist
             if sources:
                 from ...netlist_gen import generate_netlist
                 report(0, 1, "Netlist kaynak dosyalardan üretiliyor")
-                _doc, path = generate_netlist(sources, self.config.output_dir)
+                _doc, path = generate_netlist(sources, self.config.output_dir, client=value_client,
+                                              report=report, token=token)
                 self._generated_path = path
             return load_board(path, ds_dir, patterns, report, dnp_without_part_number=no_pn_dnp)
 
