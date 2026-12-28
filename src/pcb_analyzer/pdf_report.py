@@ -2815,8 +2815,9 @@ def checklist_items(result: dr.ReviewResult, detail_anchors: dict[str, str] | No
             summary, notes = report_answer(a)
             if summary:
                 it.lines.append((T("Cevap", "Answer"), summary))
-            for n in notes:
-                it.lines.append((T("Gerekçe", "Reasoning"), n))
+            if not it.ref_anchor:   # gerekçe "Fonksiyonu etkileyen bulgular"da yazıldı (kullanıcı isteği, 2026-12-28)
+                for n in notes:
+                    it.lines.append((T("Gerekçe", "Reasoning"), n))
             for x in result.brs_lines(a):
                 it.lines.append((T("İlgili BRS maddesi", "Related BRS requirement"), x))
             for n, f in enumerate(a.findings, 1):
@@ -3081,11 +3082,11 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         if it.ref_anchor:
             if it.shown_above:
                 nos = ", ".join(f"{it.ref_id}.{n}" for n in it.shown_above)
-                text = T(f"→ {nos}: Fonksiyonu etkileyen bulgular bölümünde kanıtlarıyla yazıldı",
-                         f"→ {nos}: given with evidence under Findings affecting board function")
+                text = T(f"→ Gerekçe ve {nos}: Fonksiyonu etkileyen bulgular bölümünde kanıtlarıyla yazıldı",
+                         f"→ Reasoning and {nos}: given with evidence under Findings affecting board function")
             else:
-                text = T("→ Kanıtlı ayrıntı: Fonksiyonu etkileyen bulgular",
-                         "→ Details with evidence: Findings affecting board function")
+                text = T("→ Gerekçe ve kanıtlı ayrıntı: Fonksiyonu etkileyen bulgular",
+                         "→ Reasoning and details with evidence: Findings affecting board function")
             out.append(f"<p style='margin-top:6px;margin-left:10px'><a href='#{it.ref_anchor}' "
                        f"style='color:{IMPACT};font-weight:bold'>{esc(text)}</a></p>")
         for k, (text, _ev) in enumerate(it.findings):
