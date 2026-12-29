@@ -106,47 +106,128 @@ def test_output_names_start_with_board_no():
 
 
 def test_empty_passive_values_filled(tmp_path):
-    """Kullanıcı bildirimi 2026-12-28: üretilen netlist'te value boştu. Sıra: BOM tanımı → IC veritabanı → model."""
+    """Değeri boş pasifler schematic-ai'deki gibi modele sorulur; tanımdan okunmaz, kaynak dosyaya yazılmaz."""
     from types import SimpleNamespace as NS
     from openpyxl import Workbook
     import netlist_gen_fixture as fx
-    from pcb_analyzer.netlist_gen import value_from_description
-    assert value_from_description("RES,10K,1%", "R") == "10K"
-    assert value_from_description("CAP,330PF(50V)", "C") == "330PF" and value_from_description("RES 4,7K 1%", "R") == "4.7K"
-    assert value_from_description("RES 10K 1K", "R") is None                     # iki farklı değer: tahmin yok
-    assert value_from_description("CAP,10UF", "R") is None                       # birim türe uymuyor
     tgz, _ = fx.write_sources(tmp_path)
-    bom = [fx.BOM[0], fx.BOM[1],
-           ["R1", "MLZ-0003", "SYNRES-A", "Synth", "", "RES,10K,1%,0402"],
-           ["R2", "MLZ-0004", "SYNRES-B", "Synth", "", "RESISTOR SMD 0402"],
-           ["C1", "MLZ-0006", "SYNCAP-C", "Synth", "", "CAPACITOR SMD"]]
     wb = Workbook()
-    for row in bom:
+    for row in [fx.BOM[0], fx.BOM[1],
+                ["R1", "MLZ-0003", "SYNRES-A", "Synth", "", "RES,10K,1%,0402"],
+                ["R2", "MLZ-0004", "SYNRES-B", "Synth", "", "RESISTOR SMD 0402"],
+                ["C1", "MLZ-0006", "SYNCAP-C", "Synth", "", "CAPACITOR SMD"]]:
         wb.active.append(row)
     xlsx = tmp_path / "SYNKART_bom_filled.xlsx"
     wb.save(xlsx)
-    asked = []
 
     class Client:
         def chat(self, messages, json_mode=True, **_):
-            text = messages[-1]["content"]
-            asked.append(text)
-            return NS(content="330R" if "SYNRES-B" in text else "BİLİNMİYOR")
+            return NS(content="330R" if "SYNRES-B" in messages[-1]["content"] else "BİLİNMİYOR")
 
-    doc, _ = generate_netlist([str(tgz), str(xlsx)], client=Client())
+    sources = {}
+    doc, path = generate_netlist([str(tgz), str(xlsx)], str(tmp_path / "out"), client=Client(), value_sources=sources)
     comps = {c["refdes"]: c for c in doc["components"]}
-    assert comps["R1"]["value"] == value_from_description("RES,10K", "R")
-    assert comps["R1"]["value_source"] == "description" and not any("SYNRES-A" in a for a in asked)
-    assert comps["R2"]["value"] and comps["R2"]["value_source"] == "llm:SYNRES-B"
-    board = load_board(_write(tmp_path, doc), None, Patterns())
-    assert board.netlist.components["R2"].value_source == "llm:SYNRES-B"
-    assert comps["C1"].get("value") is None and any("SYNCAP-C" in a for a in asked)     # model bilmiyor: boş kalır
-    doc2, _ = generate_netlist([str(tgz), str(xlsx)])                                # model yok: yalnız tanım
-    comps2 = {c["refdes"]: c for c in doc2["components"]}
-    assert comps2["R1"]["value_source"] == "description" and comps2["R2"].get("value") is None
+    assert comps["R2"]["value"] and sources == {"R2": "llm:SYNRES-B"}
+    assert comps["R1"].get("value") is None and comps["C1"].get("value") is None       # model bilmiyor: boş kalır
+    saved = json.loads(open(path, encoding="utf-8").read())
+    assert set(saved) == {"board", "components", "nets", "warnings", "integrity"}      # schematic-ai'deki bölümler
+    assert not any("value_source" in c for c in saved["components"])
+    doc2, _ = generate_netlist([str(tgz), str(xlsx)])                                  # model yok: boş
+    assert not any(c.get("value") for c in doc2["components"] if c["refdes"] in ("R1", "R2", "C1"))
 
 
-def _write(tmp_path, doc):
-    p = tmp_path / "netlist_vals.json"
-    p.write_text(json.dumps(doc), encoding="utf-8")
-    return str(p)
+# --- kullanıcı bildirimi 2026-12-29: aynı kartta BOM alanları ve pin adları boş geliyordu ---
+class _NoOpenpyxl:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] == "openpyxl":
+            raise ImportError(name)
+
+
+def _block_openpyxl(monkeypatch):
+    import sys
+    for k in [k for k in sys.modules if k.split(".")[0] == "openpyxl"]:
+        monkeypatch.delitem(sys.modules, k)
+    monkeypatch.setattr(sys, "meta_path", [_NoOpenpyxl(), *sys.meta_path])
+
+
+def test_xlsx_bom_read_without_openpyxl(tmp_path, monkeypatch):
+    from openpyxl import Workbook
+    from pcb_analyzer.netlist_gen.pcbai.parsers import bom
+    tgz, xlsx = write_sources(tmp_path)
+    wb = Workbook()                                        # BOM ikinci (etkin) sayfada; sayı, boş hücre, boş satır
+    wb.active.append(["kapak"])
+    ws = wb.create_sheet("BOM")
+    for row in (["Refdes", None, "Malzeme Kodu", "Adet"], ["U1", None, 10062753, 1.5], [], ["R1", "Ğ & <ş>", 7, True]):
+        ws.append(row)
+    wb.active = 1
+    other = tmp_path / "iki_sayfa.xlsx"
+    wb.save(other)
+    trim = lambda rows: [r for r in ([c for c in row] for row in rows) if any(r)]  # noqa: E731
+    pad = lambda rows: [r + [""] * (4 - len(r)) for r in rows]  # noqa: E731
+    with_lib = trim(bom._read_rows("x.xlsx", other.read_bytes()))
+    ref, _ = generate_netlist([str(tgz), str(xlsx)])
+    _block_openpyxl(monkeypatch)
+    assert pad(trim(bom._read_rows("x.xlsx", other.read_bytes()))) == pad(with_lib)
+    assert with_lib[1][2] == "10062753"
+    doc, _ = generate_netlist([str(tgz), str(xlsx)])
+    assert doc["components"] == ref["components"] and doc["nets"] == ref["nets"]
+
+
+def test_unusable_bom_stops_generation(tmp_path):
+    from pcb_analyzer.netlist_gen import BomError
+    tgz, xlsx = write_sources(tmp_path)
+    out = tmp_path / "out"
+    bad = tmp_path / "bozuk.xlsx"
+    bad.write_bytes(b"bozuk")
+    no_col = tmp_path / "kolonsuz.csv"
+    no_col.write_text("a,b\n1,2\n", encoding="utf-8")
+    other = tmp_path / "baska.csv"
+    other.write_text("Refdes,MPN\nU900,X1\n", encoding="utf-8")
+    for p, msg in ((bad, "bozuk.xlsx"), (no_col, "refdes kolonu"), (other, "eşleşmiyor")):
+        with pytest.raises(BomError, match=msg):
+            generate_netlist([str(tgz), str(p)], str(out))
+    assert not out.exists()                                # eksik netlist yazılmaz
+
+
+def test_pin_names_from_datasheet_dir_only_without_own_records(tmp_path):
+    def record(folder, name):
+        folder.mkdir(parents=True)
+        (folder / "SYNMCU8.json").write_text(json.dumps({
+            "1. TEMEL BİLGİLER": {"Parça numarası (MPN)": "SYNMCU8", "Tip": "IC"}, "2. NE İŞE YARAR?": "x",
+            "4. PINLER VE PIN FONKSİYONLARI": [{"Pin numarası": "1", "Pin adı": name, "Görevi": "x"}]}), encoding="utf-8")
+    tgz, xlsx = write_sources(tmp_path)
+    ds = tmp_path / "ds"
+    record(ds, "NRST")
+    pin1 = lambda **k: next(p.get("name") for c in generate_netlist([str(tgz), str(xlsx)], **k)[0]["components"]  # noqa: E731
+                            if c["refdes"] == "U1" for p in c["pins"] if p["pin"] == "1")
+    assert pin1() is None and pin1(datasheet_dir=str(ds)) == "NRST" and pin1() is None
+    record(tmp_path / "home" / ".pcbai" / "ic_bilgi", "RESET_OWN")
+    assert pin1(datasheet_dir=str(ds)) == "RESET_OWN" == pin1()                       # schematic-ai ile aynı
+
+
+def test_input_page_never_drops_bom(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setenv("PCB_ANALYZER_CONFIG_DIR", str(tmp_path / "cfg"))
+    from test_ui_smoke import _wait_for_tasks
+    from pcb_analyzer.ui.pages.input_page import InputPage
+    from pcb_analyzer.ui.state import AppState
+    tgz, xlsx = write_sources(tmp_path)
+    page = InputPage(AppConfig(), AppState())
+    page.output_dir.setText(str(tmp_path / "cikti"))
+    page._set_sources([str(tgz)])
+    page._set_sources([str(xlsx)])                         # yalnız BOM: kart dosyası silinmez
+    assert page.source_list() == [str(tgz), str(xlsx)]
+    page._set_sources([str(tgz)])
+    assert page.source_list() == [str(tgz)]                # yeni kart: eski kartın BOM'u taşınmaz
+    asked = []
+    monkeypatch.setattr(page, "_ask_bom", lambda: asked.append(1) or "")
+    page.start_load()
+    _wait_for_tasks(app)
+    assert asked and "BOM VERİLMEDİ" in page.load_status.text()
+    monkeypatch.setattr(page, "_ask_bom", lambda: str(xlsx))
+    page.start_load()
+    _wait_for_tasks(app)
+    assert page.source_list() == [str(tgz), str(xlsx)] and "BOM VERİLMEDİ" not in page.load_status.text()
+    doc = json.loads((tmp_path / "cikti" / "netlist_SYNKART.json").read_text(encoding="utf-8"))
+    assert next(c for c in doc["components"] if c["refdes"] == "U1")["manufacturer_pn"] == "SYNMCU8"

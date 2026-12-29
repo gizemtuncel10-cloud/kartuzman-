@@ -259,6 +259,61 @@ def _metin_coz(data: bytes) -> str:
     return data.decode("latin-1")
 
 
+def _xlsx_satirlari(data: bytes) -> list[list[str]]:
+    """Etkin sayfanın satırları, yalnız standart kütüphaneyle (xlsx = zip + XML).
+
+    openpyxl kurulu olmayan bilgisayarda BOM'un tamamı düşüyor, netlist parça no /
+    üretici / pin adı olmadan yazılıyordu. Hücre metni openpyxl yoluyla aynıdır."""
+    import posixpath
+    import zipfile
+    import xml.etree.ElementTree as ET
+    metin = lambda k: "".join(t.text or "" for t in  # noqa: E731
+                              k.findall("{*}t") + k.findall("{*}r/{*}t"))
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        adlar = set(z.namelist())
+        ortak = [metin(si) for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("{*}si")] \
+            if "xl/sharedStrings.xml" in adlar else []
+        kitap = ET.fromstring(z.read("xl/workbook.xml"))
+        gorunum = kitap.find("{*}bookViews/{*}workbookView")
+        sayfalar = kitap.findall("{*}sheets/{*}sheet")
+        sira = int(gorunum.get("activeTab") or 0) if gorunum is not None else 0
+        sayfa = sayfalar[sira if sira < len(sayfalar) else 0]
+        rid = next(v for k, v in sayfa.attrib.items() if k.endswith("}id"))
+        hedef = next(r.get("Target") for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+                     if r.get("Id") == rid)
+        yol = hedef.lstrip("/") if hedef.startswith("/") else posixpath.normpath("xl/" + hedef)
+        kok = ET.fromstring(z.read(yol))
+
+    def hucre(c) -> str:
+        tip = c.get("t")
+        if tip == "inlineStr":
+            ic = c.find("{*}is")
+            return metin(ic) if ic is not None else ""
+        v = c.find("{*}v")
+        ham = (v.text or "") if v is not None else ""
+        if tip == "s":
+            return ortak[int(ham)] if ham else ""
+        if tip == "b":
+            return str(ham == "1") if ham else ""
+        if tip in ("str", "e", "d") or not ham:
+            return ham
+        try:
+            return str(float(ham)) if re.search(r"[.eE]", ham) else str(int(ham))
+        except ValueError:
+            return ham
+
+    rows: list[list[str]] = []
+    for satir in kok.findall("{*}sheetData/{*}row"):
+        dolu: dict[int, str] = {}
+        for c in satir.findall("{*}c"):
+            kolon = 0
+            for ch in re.match(r"[A-Z]*", c.get("r") or "").group(0):
+                kolon = kolon * 26 + ord(ch) - 64
+            dolu[kolon - 1 if kolon else len(dolu)] = hucre(c)
+        rows.append([dolu.get(i, "") for i in range(max(dolu) + 1)] if dolu else [])
+    return rows
+
+
 def _read_rows(filename: str, data: bytes) -> list[list[str]]:
     if filename.lower().endswith(".xls") or data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
         try:
@@ -272,7 +327,7 @@ def _read_rows(filename: str, data: bytes) -> list[list[str]]:
         try:
             from openpyxl import load_workbook
         except ImportError:
-            raise RuntimeError("xlsx için openpyxl gerekli")
+            return _xlsx_satirlari(data)      # openpyxl kurulu değil: BOM yine okunur
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         ws = wb.active
         rows = []

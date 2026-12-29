@@ -43,6 +43,7 @@ bir kaydın üstüne asla LLM kaydı yazmaz.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import pickle
@@ -157,6 +158,19 @@ def bundled_dir() -> str | None:
     return d if os.path.isdir(d) else None
 
 
+# KARTAI: seçilen datasheet klasörü. YALNIZ bu bilgisayarda schematic-ai'nin kendi
+# kullanıcı kayıtları yoksa onların yerine okunur (varsa sonuç schematic-ai ile aynı kalır).
+EK_DIZIN: contextvars.ContextVar[str | None] = contextvars.ContextVar("pcbai_icdb_ek_dizin", default=None)
+
+
+def _kullanici_dizini() -> str:
+    user = default_dir()
+    ek = EK_DIZIN.get()
+    if ek and not (os.path.isdir(user) and any(True for _ in _json_dosyalari(user))):
+        return ek
+    return user
+
+
 class ICDatabase:
     """Yerel IC bilgi havuzu. Yükleme bir kez yapılır (init).
 
@@ -175,7 +189,7 @@ class ICDatabase:
             self.dir = user                     # yazma daima kullanıcı dizinine
             bundle = bundled_dir()
             # önce paketlenen (temel), sonra kullanıcı (ezer/tamamlar)
-            self._dirs = [d for d in (bundle, user) if d]
+            self._dirs = [d for d in (bundle, _kullanici_dizini()) if d]
         self._records: dict[str, dict] = {}    # normalize PN -> kayıt
         self._alias: dict[str, str] = {}       # normalize alias -> normalize PN
         self._series: dict[str, str] = {}      # normalize seri öneki -> PN

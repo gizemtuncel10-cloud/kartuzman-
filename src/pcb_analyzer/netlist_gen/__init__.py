@@ -5,10 +5,10 @@ Mentor, EDIF, PADS… okuyucuları ve netlist'teki tür / değer / net sınıfı
 zinciri. Çıktı schematic-ai'nin ``netlist_<kart>.json`` dosyasıyla aynıdır. Entegre bilgisi (LLM / datasheet
 zenginleştirmesi) netlist'e girmez.
 
-Pasif değerleri (kullanıcı kararı, 2026-12-28: üretilen netlist'te ``value`` boştu; schematic-ai bunları
-zenginleştirme adımında veritabanı + LLM ile dolduruyordu): değeri boş direnç/kondansatör/bobin/ferrit için sırayla
-(1) BOM tanımı kodla okunur ("RES,10K,1%" → 10k; ``value_source: "description"``), (2) yerel IC veritabanı,
-(3) seçili model (schematic-ai'nin değer sorgusu; kalıba uymayan cevap reddedilir; ``value_source: "llm:<MPN>"``).
+Dosya schematic-ai'nin yazdığıyla aynıdır (kullanıcı isteği, 2026-12-29); değişen yalnız üretim damgasıdır
+(``generator_build``, ``generated_at``, ``integrity``). Değeri boş direnç/kondansatör/bobin/ferrit schematic-ai'deki
+gibi yerel IC veritabanından, yoksa seçili modelden (kalıba uymayan cevap reddedilir) doldurulur. Değerin kaynağı
+dosyaya yazılmaz; çağıran isterse ``value_sources`` sözlüğüyle alır.
 """
 from __future__ import annotations
 
@@ -17,21 +17,72 @@ import re
 
 
 def generate_netlist(paths: list[str], out_dir: str | None = None, board_name: str | None = None,
-                     client=None, report=None, token=None) -> tuple[dict, str | None]:
+                     client=None, report=None, token=None, datasheet_dir: str | None = None,
+                     value_sources: dict | None = None
+                     ) -> tuple[dict, str | None]:
     """Girdi dosyaları/klasörleri → (netlist sözlüğü, yazılan dosya). ``out_dir`` verilirse
     ``netlist_<kart>.json`` olarak (schematic-ai'deki gibi mühürlü) yazılır. ``client`` (KARTAI model istemcisi)
-    verilirse tanımdan ve veritabanından çözülemeyen pasif değerleri modele sorulur."""
+    verilirse veritabanından çözülemeyen pasif değerleri modele sorulur. ``datasheet_dir``: bu
+    bilgisayarda schematic-ai'nin IC kayıtları yoksa pin adları bu klasördeki entegre JSON'larından okunur.
+    ``value_sources`` verilirse {refdes: değerin kaynağı} ("mpn:…", "ic-db:…", "llm:…") ile doldurulur.
+    Verilen BOM okunamaz ya da kartla eşleşmezse ``BomError`` (eksik netlist yazılmaz)."""
+    from .pcbai import circuits
+    from .pcbai.knowledge.icdb import EK_DIZIN
+    mark = EK_DIZIN.set(str(datasheet_dir) if datasheet_dir else None)
+    circuits._ICDB_ONB.clear()            # program açıkken klasör değişirse eski kayıtlar kullanılmasın
+    try:
+        return _generate(paths, out_dir, board_name, client, report, token, value_sources)
+    finally:
+        EK_DIZIN.reset(mark)
+        circuits._ICDB_ONB.clear()
+
+
+class BomError(ValueError):
+    """BOM verildi ama kullanılamadı: parça no, üretici ve pin adları eksik bir netlist üretilmesin."""
+
+
+def _check_bom(board) -> None:
+    if not board.have_bom:
+        return
+    for w in board.warnings:
+        if w.startswith("BOM hatası") or (w.startswith("BOM '") and "refdes kolonu bulunamadı" in w):
+            raise BomError(f"{w}. Netlist üretilmedi (parça no ve pin adları eksik olurdu). Dosyayı kapatıp yeniden "
+                           "deneyin ya da .xlsx/.csv olarak kaydedin.")
+    with_pins = [c for c in board.components.values() if c.pins]
+    if with_pins and not any(c.extra.get("in_bom") for c in with_pins):
+        raise BomError("BOM'daki hiçbir refdes karttaki parçalarla eşleşmiyor; BOM başka bir karta ait olabilir. "
+                       "Netlist üretilmedi.")
+
+
+def missing_bom(paths: list[str]) -> bool:
+    """Kaynaklar arasında ODB++ var ama BOM yok mu? (schematic-ai bu durumda BOM'u ayrıca sorar.)"""
+    from .pcbai.parsers import detect, odbpp
+    files = []
+    for p in map(str, paths):
+        files += [os.path.join(p, f) for f in os.listdir(p)] if os.path.isdir(p) and not odbpp.is_odbpp_dir(p) else [p]
+    if any(is_bom(f) for f in files):
+        return False
+    return any(odbpp.is_odbpp_archive(os.path.basename(f).lower()) if os.path.isfile(f)
+               else detect.classify_path(f) == "odbpp_dir" for f in files)
+
+
+def is_bom(path: str) -> bool:
+    from .pcbai.parsers import bom
+    return not os.path.isdir(path) and bom.looks_like(str(path))
+
+
+def _generate(paths, out_dir, board_name, client, report, token, value_sources) -> tuple[dict, str | None]:
     from .pcbai import muhur
     from .pcbai.jsonbuild import build_netlist_json
     from .pcbai.pipeline import analyze, parse_inputs
-    board = analyze(parse_inputs([str(p) for p in paths], board_name))
+    board = parse_inputs([str(p) for p in paths], board_name)
+    _check_bom(board)
+    board = analyze(board)
     fill_values(board, client, report, token)
     doc = build_netlist_json(board)
-    for c in doc.get("components") or []:       # değerin kaynağı (SPEC 4.1 value_source): tanım, veritabanı, model…
-        comp = board.components.get(c.get("refdes"))
-        src = comp.extra.get("value_source") if comp is not None else None
-        if src and c.get("value"):
-            c["value_source"] = src
+    if value_sources is not None:
+        value_sources.update({r: c.extra["value_source"] for r, c in board.components.items()
+                              if c.value and c.extra.get("value_source")})
     path = None
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
@@ -42,36 +93,6 @@ def generate_netlist(paths: list[str], out_dir: str | None = None, board_name: s
 
 def safe_name(name: str) -> str:
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name or "board").strip() or "board"
-
-
-_DESC_SPLIT = re.compile(r"[\s;()/\[\]]+|,(?!\d)|(?<!\d),")
-
-
-def value_from_description(text: str | None, kind: str) -> str | None:
-    """BOM tanımındaki değer ("RES,10K,1%", "CAP,330PF(50V)", "4,7K"). Birden çok farklı değer varsa ``None``
-    (tahmin yok)."""
-    from .pcbai.partvalue import normalize_value_text
-    found = {v for tok in _DESC_SPLIT.split(str(text or "")) if tok
-             for v in [normalize_value_text(tok.strip(" *.:-"), kind)] if v}
-    return found.pop() if len(found) == 1 else None
-
-
-def fill_from_description(board) -> list[str]:
-    from .pcbai.partvalue import value_kind
-    filled = []
-    for refdes in sorted(board.components):
-        comp = board.components[refdes]
-        kind = value_kind(comp.refdes, comp.type)
-        if comp.value or kind is None:
-            continue
-        val = value_from_description(comp.description, kind)
-        if val:
-            comp.value = val
-            comp.extra["value_source"] = "description"
-            filled.append(refdes)
-    if filled:
-        board.warnings.append(f"{len(filled)} pasifin değeri BOM tanımından okundu (value_source: description)")
-    return filled
 
 
 class _ValueLLM:
@@ -95,12 +116,8 @@ class _ValueLLM:
 
 
 def fill_values(board, client=None, report=None, token=None) -> dict:
-    """Değeri boş pasifler: tanım → yerel IC veritabanı → model (bkz. modül açıklaması)."""
+    """Değeri boş pasifler: yerel IC veritabanı → model (schematic-ai'nin zenginleştirme adımı)."""
     from types import SimpleNamespace
     from .pcbai.knowledge.icdb import ICDatabase
     from .pcbai.pipeline import fill_values_from_knowledge
-    desc = fill_from_description(board)
-    llm = _ValueLLM(client, report, token)
-    out = fill_values_from_knowledge(board, SimpleNamespace(icdb=ICDatabase(), llm=llm))
-    out["from_description"] = desc
-    return out
+    return fill_values_from_knowledge(board, SimpleNamespace(icdb=ICDatabase(), llm=_ValueLLM(client, report, token)))

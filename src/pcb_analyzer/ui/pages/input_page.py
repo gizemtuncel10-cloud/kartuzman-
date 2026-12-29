@@ -330,8 +330,21 @@ class InputPage(QWidget):
             "Kart dosyaları (*.tgz *.tar *.gz *.zip *.xlsx *.xlsm *.xls *.csv *.bom *.net *.txt *.edf *.edif "
             "*.kicad_pcb *.kicad_sch *.PcbDoc *.SchDoc *.PrjPcb *.pro *.kyn *.hkp *.asc *.cmp);;Tümü (*)")
         if paths:
-            self.source_paths.setText("; ".join(paths))
-            self._remember_paths()
+            self._set_sources(paths)
+
+    def _set_sources(self, paths: list[str]) -> None:
+        """Yalnız BOM seçildiyse önceki ODB++/kart seçimine eklenir (eskiden onu siliyordu), yoksa seçimi değiştirir."""
+        from ...netlist_gen import is_bom
+        if all(is_bom(p) for p in paths):
+            paths = [p for p in self.source_list() if not is_bom(p)] + list(paths)
+        self.source_paths.setText("; ".join(paths))
+        self._remember_paths()
+
+    def _ask_bom(self) -> str:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "ODB++ için BOM dosyasını seçin (parça no, üretici ve pin adları BOM'dan gelir)",
+            self._start_dir(self.source_list()[0]), "BOM (*.xlsx *.xls *.csv *.bom);;Tümü (*)")
+        return path
 
     def _browse_source_dir(self) -> None:
         current = self.source_list()
@@ -392,6 +405,13 @@ class InputPage(QWidget):
                 return
             if self.check_output_dir():
                 return
+            from ...netlist_gen import missing_bom
+            if missing_bom(sources):              # schematic-ai'deki gibi: ODB++ var, BOM yok → sor
+                bom = self._ask_bom()
+                if bom:
+                    sources.append(bom)
+                    self.source_paths.setText("; ".join(sources))
+                    self._remember_paths()
         elif not netlist:
             self._status("Önce netlist dosyasını seçin.", ok=False)
             return
@@ -408,14 +428,19 @@ class InputPage(QWidget):
                 value_client = make_client(self.config.model(model_id), self.config)
 
         def work(report, token):
-            path = netlist
+            path, value_sources = netlist, {}
             if sources:
                 from ...netlist_gen import generate_netlist
                 report(0, 1, "Netlist kaynak dosyalardan üretiliyor")
                 _doc, path = generate_netlist(sources, self.config.output_dir, client=value_client,
-                                              report=report, token=token)
+                                              report=report, token=token, datasheet_dir=ds_dir,
+                                              value_sources=value_sources)
                 self._generated_path = path
-            return load_board(path, ds_dir, patterns, report, dnp_without_part_number=no_pn_dnp)
+            board = load_board(path, ds_dir, patterns, report, dnp_without_part_number=no_pn_dnp)
+            for refdes, src in value_sources.items():      # dosyada yok; analizde "doğrulanmadı" uyarısı için
+                if refdes in board.netlist.components:
+                    board.netlist.components[refdes].value_source = src
+            return board
 
         self._generated_path = None
         task = BackgroundTask(work)
@@ -664,7 +689,10 @@ class InputPage(QWidget):
         s = board.summary()
         note = " Kontrol edilmesi gereken noktalar var." if (s.netlist_issue_count or s.review_count or s.missing_ic_count) else ""
         made = f" Netlist üretildi: {generated}." if generated else ""
-        self._status("Yüklendi." + made + note, ok=True)
+        no_bom = generated and any("BOM dosyası yok" in w for w in board.netlist.warnings)
+        if no_bom:
+            made += " BOM VERİLMEDİ: parça no, üretici ve pin adları eksik; kaynaklara BOM ekleyip yeniden üretin."
+        self._status("Yüklendi." + made + note, ok=not no_bom)
 
     def _on_failed(self, message: str) -> None:
         self.load_button.setEnabled(True)
