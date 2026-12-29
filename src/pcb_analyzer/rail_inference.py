@@ -4,11 +4,13 @@ Kod tespitinin (ad deseni, net sınıfı, pin bilgisi) kaçırdığı besleme/gr
 sordurur. İsteğe bağlıdır ve kullanıcı düğmeye basınca çalışır. Modele her net için kısa bir
 profil gider: ad, net sınıfı, bağlı entegre pinleri (datasheet pin adlarıyla) ve pasif türü
 sayıları. Öneriler listeye **işaretsiz** eklenir, kararı kullanıcı verir. Ad deseni veya net
-sınıfıyla zaten işaretli gelen net'ler sorulmaz.
+sınıfıyla zaten işaretli gelen net'ler ve çizim programının verdiği otomatik adlar (``$11N6624``,
+``N$12``) sorulmaz (kullanıcı kararı, 2026-12-29).
 """
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass
 
@@ -16,13 +18,19 @@ from .loading import LoadedBoard
 from .netlist.classify import IC
 from .rails import (
     GROUND, KIND_LABELS, MAIN, NEGATIVE, POSITIVE, RailCandidate, _pin_sort_key, default_ground_kind,
-    parse_voltage,
+    parse_voltage, strip_hierarchy,
 )
 
 MODEL_SOURCE = "model"
 SUGGESTED_KINDS = (POSITIVE, NEGATIVE, GROUND)
 CONFIDENCE_LABELS = {"low": "düşük", "medium": "orta", "high": "yüksek"}
 MAX_PINS_IN_PROFILE = 10
+_AUTO_NAME = re.compile(r"^(\$.*|[nN]\$\d+|(?i:net)-?\(.*|(?i:net)\d+|Net[A-Z]+\d+_\w+|[nN]\d{3,}|(?i:xsig)\d+|(?i:unnamed).*)$")
+
+
+def is_auto_name(net: str) -> bool:
+    """Çizim programının verdiği, anlam taşımayan ad: "$11N6624", "/N$13935", "Net-(U1-Pad3)", "NetU1_5"."""
+    return any(_AUTO_NAME.match(n) for n in (net.strip().lstrip("/"), strip_hierarchy(net)))
 
 SYSTEM_RAILS = """You are an expert in electrical/electronic board TEST DESIGN. From a netlist summary, find \
 nets that are most likely POWER SUPPLY rails (positive or negative) or GROUND, although their names did not \
@@ -55,12 +63,13 @@ class RailSuggestion:
 
 
 def net_profiles(board: LoadedBoard, candidates: list[RailCandidate]) -> list[dict]:
-    """Modele sorulacak net'ler: ad deseni/net sınıfıyla işaretli gelmeyen ve en az iki dizili parçaya bağlı olanlar."""
+    """Modele sorulacak net'ler: ad deseni/net sınıfıyla işaretli gelmeyen, gerçek bir adı
+    olan (otomatik ad değil) ve en az iki dizili parçaya bağlı olanlar."""
     settled = {c.net for c in candidates if c.checked and {"name_regex", "net_class"} & set(c.detected_by)}
     netlist = board.netlist
     out = []
     for net in sorted(netlist.nets.values(), key=lambda n: n.name):
-        if net.name in settled:
+        if net.name in settled or is_auto_name(net.name):
             continue
         members = [(r, p) for r, p in net.members if netlist.components[r].populated]
         if len(members) < 2:

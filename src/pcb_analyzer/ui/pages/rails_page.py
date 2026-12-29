@@ -404,6 +404,7 @@ class RailsPage(QWidget):
             parts.append("Hatalar: " + "; ".join(errors))
         if accepted:
             parts.append("Yeni öneriler işaretsiz; kontrol edip işaretleyin.")
+        parts.append("Otomatik adlı net'ler ($N…) sorulmaz.")
         self.ai_status.setText(" ".join(parts))
         self._update_ai_button()
         self._on_edited()

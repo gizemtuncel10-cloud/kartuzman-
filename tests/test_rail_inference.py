@@ -6,7 +6,7 @@ from mock_llm_server import MockLLMServer
 from pcb_analyzer.config import ModelConfig, Patterns
 from pcb_analyzer.llm.client import LLMClient, LLMError
 from pcb_analyzer.rail_inference import (
-    MODEL_SOURCE, apply_suggestions, net_profiles, parse_suggestions, run_rail_inference,
+    MODEL_SOURCE, apply_suggestions, is_auto_name, net_profiles, parse_suggestions, run_rail_inference,
 )
 from pcb_analyzer.rails import MAIN, NEGATIVE, POSITIVE, detect_rails, diff_rails, verified_rails
 from test_rails import make_board
@@ -22,11 +22,19 @@ def test_profiles_skip_settled_nets_and_carry_evidence():
     profiles = {p["net"]: p for p in net_profiles(board, cands)}
     settled = {c.net for c in cands if c.checked}
     assert not settled & set(profiles)                       # +5V, GND… sorulmaz
-    assert "VREF" in profiles and "N$2" in profiles          # olası ve hiç tespit edilmemiş net'ler sorulur
+    assert "VREF" in profiles and "CTRL_B" in profiles       # olası ve hiç tespit edilmemiş net'ler sorulur
+    assert not any("$" in n for n in profiles)               # otomatik adlar ("N$2") sorulmaz
     vref = profiles["VREF"]
     assert "U4.8 (NC)" in vref["ic_pins"] and vref["other_parts"]["Resistor"] == 2
     assert all(p["connections"] >= 2 for p in profiles.values())
     assert "R9" not in json.dumps(profiles["CTRL_B"])        # DNP parça profile girmez
+
+
+def test_auto_names():
+    for n in ("$11N6624", "/N$13935", "/PWR/$6N3306", "$NONE$", "Net-(U1-Pad3)", "Net-(U1-A/B)", "NetU1_5", "N13935", "XSIG0102"):
+        assert is_auto_name(n), n
+    for n in ("PWR_12V", "PWR_3V3", "N5V", "N12V", "N150V", "/A/VREF", "NET_5V", "NVCC", "JTAG_TCK", "VLOCAL"):
+        assert not is_auto_name(n), n
 
 
 def test_parse_suggestions_validates():
@@ -81,7 +89,7 @@ def test_run_with_mock_server_batches_and_reports_errors():
                                                  report=lambda d, t, m: progress.append(m))
     asked = len(net_profiles(board, cands))
     assert len(srv.requests) == -(-asked // 5) and not errors
-    assert {s.net for s in suggestions if s.accepted} == {"VREF", "N$2"}
+    assert {s.net for s in suggestions if s.accepted} == {"VREF", "CTRL_B"}
     assert any(not s.accepted and s.net == "UYDURMA_NET" for s in suggestions)
     assert progress[-1] == "Ray önerisi bitti"
     failing = ScriptedClient([LLMError("Zaman aşımı"), FakeResult("bozuk {")])

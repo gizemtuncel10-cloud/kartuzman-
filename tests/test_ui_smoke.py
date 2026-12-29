@@ -195,17 +195,18 @@ def test_rails_page_model_suggestions(window, app):
         assert not page.ai_button.isEnabled()
         _wait_for_tasks(app)
     rows = {c.net: c for c in page.table.candidates()}
-    assert not rows["N$2"].checked and rows["N$2"].kind == "negative_supply" and rows["N$2"].detected_by == ["model"]
+    assert not rows["CTRL_B"].checked and rows["CTRL_B"].kind == "negative_supply" and rows["CTRL_B"].detected_by == ["model"]
     assert "model" in rows["VREF"].detected_by and not rows["+5V"].checked
     assert "2 net önerdi (1 yeni, 1 listede vardı)" in page.ai_status.text()
-    row = [c.net for c in page.table.candidates()].index("N$2")
+    assert "N$2" not in rows and "Otomatik adlı" in page.ai_status.text()
+    row = [c.net for c in page.table.candidates()].index("CTRL_B")
     from pcb_analyzer.ui.pages.rails_page import COL_WARN
     assert "şarj pompası" in page.table.item(row, COL_WARN).text()
-    page.table.set_checked("N$2", True)
+    page.table.set_checked("CTRL_B", True)
     assert page.confirm_rails()
     rails = {r["net"]: r for r in window.state.verified_rails}
-    assert rails["N$2"]["detected_by"] == ["model"] and "model_note" in rails["N$2"]
-    assert {e.describe() for e in window.state.rail_edits} >= {"N$2: onay işaretsiz -> işaretli"}
+    assert rails["CTRL_B"]["detected_by"] == ["model"] and "model_note" in rails["CTRL_B"]
+    assert {e.describe() for e in window.state.rail_edits} >= {"CTRL_B: onay işaretsiz -> işaretli"}
     assert page.ai_button.isEnabled()
 
 

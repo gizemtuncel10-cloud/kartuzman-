@@ -153,7 +153,7 @@ Sütunlar: onay kutusu, net adı, entegre sayısı, bağlı IC pinleri, tür, ge
 - ⚠ simgesi, adla pin bilgisinin çeliştiğini gösterir. Örnek: adı `-5V` olan bir net, bir entegrenin `V+` pinine bağlıysa. Böyle satırları mutlaka kontrol edin.
 - Ferritten sonraki adsız yerel besleme (ör. `N$77`) gibi, adı desene uymayan ama bağlı bütün entegre pinleri (datasheet'e göre) aynı türde besleme/ground pini olan net'ler de işaretli gelir. Tespit kaynağında "tüm IC pinleri besleme" yazar.
 - **Listede olmayan net ekle…** ile elle ray eklenir. **Yeniden tespit et** düğmesi listeyi baştan kurar.
-- **Yapay zekâya sor** (isteğe bağlı): Ad deseni ve net sınıfının kaçırdığı besleme/ground net'lerini seçili modele sorar.
+- **Yapay zekâya sor** (isteğe bağlı): Ad deseni ve net sınıfının kaçırdığı besleme/ground net'lerini seçili modele sorar. `$11N6624`, `N$12` gibi otomatik adlı net'ler sorulmaz; bunlardan biri gerçekten beslemeyse elle ekleyin.
   - Modele yalnız henüz işaretli olmayan net'ler gider. Her net için ad, net sınıfı, bağlı entegre pinleri (datasheet pin adlarıyla) ve pasif sayıları gönderilir.
   - Önerilen yeni net'ler listeye **işaretsiz** eklenir. Tespit kaynağında "yapay zekâ" yazar. "Uyarı / model notu" sütununda modelin türü, güveni ve gerekçesi görünür.
   - Listede zaten olan bir net için model başka bir tür söylerse satıra uyarı eklenir. Sizin seçtiğiniz tür ve işaret değişmez.
