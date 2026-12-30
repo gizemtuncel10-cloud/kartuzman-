@@ -61,9 +61,14 @@ def _dpapi_check() -> bool:
     """Şifreli anahtar dosyası yolu: DPAPI ile şifreleyip çözme (Windows'ta; başka sistemde atlanır)."""
     if not sys.platform.startswith("win"):
         return True
-    from pcb_analyzer.keystore import _protect, _unprotect
+    from pcb_analyzer.keystore import _file_delete, _file_get, _file_set, _protect, _unprotect
     enc = _protect(b"deneme-anahtar")
-    return bool(enc) and enc != b"deneme-anahtar" and _unprotect(enc) == b"deneme-anahtar"
+    if not enc or enc == b"deneme-anahtar" or _unprotect(enc) != b"deneme-anahtar":
+        return False
+    try:                                    # ayar klasöründeki dosyaya yazıp geri okuma
+        return _file_set("oz-denetim", "deneme-anahtar") and _file_get("oz-denetim") == "deneme-anahtar"
+    finally:
+        _file_delete("oz-denetim")
 
 
 def _netlist_check() -> bool:

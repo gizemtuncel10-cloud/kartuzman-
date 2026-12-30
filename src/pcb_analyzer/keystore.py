@@ -1,12 +1,15 @@
 """API anahtarı saklama (SPEC 2.4).
 
-Sıra: işletim sistemi anahtar deposu (keyring) -> Windows DPAPI ile şifreli dosya -> ortam değişkeni ->
+Sıra: Windows DPAPI ile şifreli dosya -> işletim sistemi anahtar deposu (keyring) -> ortam değişkeni ->
 oturumluk bellek. Anahtar hiçbir zaman düz metin olarak ayar dosyasına veya loga yazılmaz.
 
 Şifreli dosya (kullanıcı isteği, 2026-12-22: "API anahtarı bir kere girildikten sonra kaydetsin"): anahtar deposu
 kullanılamayan bilgisayarda (CredRead 1312) anahtar her açılışta yeniden isteniyordu. Depo yoksa anahtar Windows
 DPAPI (CryptProtectData, kullanıcı kapsamı) ile şifrelenip ayar klasöründe `api_keys.dat` dosyasına yazılır; dosyayı
 yalnız aynı Windows kullanıcısı aynı bilgisayarda çözebilir. Windows dışında bu yol kullanılmaz.
+
+Kullanıcı bildirimi, 2026-12-30: anahtar yine her açılışta isteniyordu. Depo hata vermeden kabul edip kaydı
+oturum kapanınca silebildiği için anahtar artık her zaman ikisine de yazılır ve geri okunarak doğrulanır.
 """
 from __future__ import annotations
 
@@ -153,10 +156,19 @@ def _file_delete(model_id: str) -> None:
         _write_file(data)
 
 
+def saved_key_unreadable(model_id: str) -> bool:
+    """Şifreli dosyada kayıt var ama bu Windows kullanıcısı / bilgisayar çözemiyor (başka bilgisayarda kaydedilmiş)."""
+    return bool(_read_file().get(model_id)) and _file_get(model_id) is None
+
+
 def get_api_key(model_id: str) -> tuple[str | None, str]:
-    """(anahtar, kaynak) döndürür. Kaynak: 'keyring' | 'file' | 'env' | 'session' | 'none'."""
+    """(anahtar, kaynak) döndürür. Kaynak: 'file' | 'keyring' | 'env' | 'session' | 'none'.
+
+    Şifreli dosya önce okunur: her kayıtta yazıldığı için en güncel olan odur."""
+    value = _file_get(model_id)
+    if value:
+        return value, "file"
     kr = _keyring()
-    value = None
     if kr is not None:
         try:
             value = kr.get_password(SERVICE_NAME, model_id)
@@ -164,9 +176,6 @@ def get_api_key(model_id: str) -> tuple[str | None, str]:
             _disable(exc)
         if value:
             return value, "keyring"
-    value = _file_get(model_id)
-    if value:
-        return value, "file"
     value = os.environ.get(env_var_name(model_id))
     if value:
         return value, "env"
@@ -177,20 +186,22 @@ def get_api_key(model_id: str) -> tuple[str | None, str]:
 
 
 def set_api_key(model_id: str, value: str) -> str:
-    """Anahtarı keyring'e, olmazsa DPAPI ile şifreli dosyaya yazar, o da olmazsa oturum belleğinde tutar.
-    Kaynağı döndürür."""
+    """Anahtarı hem DPAPI ile şifreli dosyaya hem anahtar deposuna yazar ve geri okuyarak doğrular; ikisi de
+    olmazsa oturum belleğinde tutar. Kaynağı döndürür."""
+    in_file = _file_set(model_id, value) and _file_get(model_id) == value
+    if not in_file:
+        _file_delete(model_id)          # eski anahtar dosyada kalıp yenisinin önüne geçmesin
+    in_keyring = False
     kr = _keyring()
     if kr is not None:
         try:
             kr.set_password(SERVICE_NAME, model_id, value)
-            _session_keys.pop(model_id, None)
-            _file_delete(model_id)
-            return "keyring"
+            in_keyring = kr.get_password(SERVICE_NAME, model_id) == value
         except Exception as exc:  # noqa: BLE001
             _disable(exc)
-    if _file_set(model_id, value):
+    if in_file or in_keyring:
         _session_keys.pop(model_id, None)
-        return "file"
+        return "file" if in_file else "keyring"
     _session_keys[model_id] = value
     return "session"
 

@@ -267,10 +267,12 @@ def test_connection_test_button_success_and_failure(window, app):
         _wait_for_tasks(app)
         assert "Bağlantı başarılı" in form.test_result.text()
         assert "120 girdi" in form.test_result.text()
+        assert form.api_key.text() == "" and keystore.get_api_key("model1")[0] == "dogru"   # Kaydet beklenmeden
         form.api_key.setText("yanlis")
         form.run_connection_test()
         _wait_for_tasks(app)
         assert "Bağlantı başarısız" in form.test_result.text() and "Yetki" in form.test_result.text()
+        assert keystore.get_api_key("model1")[0] == "dogru"          # çalışmayan anahtar saklanmaz
     assert form.test_button.isEnabled()
 
 

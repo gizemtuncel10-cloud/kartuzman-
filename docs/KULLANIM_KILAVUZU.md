@@ -12,7 +12,7 @@ Kısa akış: **Ayarlar → Girdi → Ray onayı → Blok önizleme → Çalış
 
 `KARTAI-Sematik-Analizi.exe` dosyasını istediğiniz bir klasöre koyup çift tıklayın. Kurulum gerekmez.
 - İlk açılış 10-20 saniye sürebilir, çünkü dosya kendini geçici klasöre açar.
-- Ayarlar her kullanıcı için `%APPDATA%\pcb_analyzer\` altında tutulur. API anahtarları Windows Kimlik Bilgisi Yöneticisi'ne kaydedilir.
+- Ayarlar her kullanıcı için `%APPDATA%\pcb_analyzer\` altında tutulur. API anahtarları aynı klasörde Windows kullanıcınıza şifrelenmiş `api_keys.dat` dosyasında ve Windows Kimlik Bilgisi Yöneticisi'nde saklanır.
 - SSL doğrulama "Açık" iken Windows'un sertifika deposu kullanılır. Şirket kök sertifikası orada kayıtlıysa ek ayar gerekmez.
 - Uygulama açılmazsa hata ayrıntısı `%APPDATA%\pcb_analyzer\baslatma_hatasi.log` dosyasına yazılır.
 - Uygulama kendiliğinden kapanırsa yeniden açmadan önce ya da sonra `%APPDATA%\pcb_analyzer\baslatma_gunlugu_onceki.log` (yeniden açıldıysa) veya `baslatma_gunlugu.log` dosyasına bakın; çökme dökümü (faulthandler) buradadır.
@@ -68,7 +68,7 @@ Her model (`model1`, `model2`, `model3`) kendi sekmesindedir:
 | API URL | `https://sunucu`, `https://sunucu/v1` veya tam `/v1/chat/completions` adresi. |
 | Model adı | Sunucudaki model kimliği. |
 | Kullanıcı adı | Sizin adınız (ör. ad.soyad). Yalnız ileride veri toplamak için ayar dosyasında saklanır; API'ye gönderilmez. |
-| API anahtarı | İşletim sisteminin anahtar deposuna (keyring) kaydedilir, ayar dosyasına yazılmaz. `Anahtarı sil` ile kaldırılır. Bazı bilgisayarlarda (ör. program ağ klasöründen açıldığında) Windows anahtar deposu kullanılamaz; o zaman anahtar Windows kullanıcınıza şifrelenmiş olarak ayar klasöründeki `api_keys.dat` dosyasına kaydedilir ve bir kez girmeniz yeter (durum: "Kayıtlı (Windows kullanıcısına şifreli dosyada)"). Dosya yalnız sizin Windows kullanıcınızla bu bilgisayarda çözülebilir. O da olmazsa anahtar yalnız program açıkken tutulur; kalıcı olsun isterseniz `PCB_ANALYZER_API_KEY_MODEL1` (MODEL2, MODEL3) ortam değişkenine yazın. |
+| API anahtarı | Bir kez girip `Kaydet`e basmanız yeter; `Bağlantıyı test et` başarılı olursa da kaydedilir. `Anahtarı sil` ile kaldırılır. Anahtar ayar dosyasına yazılmaz; Windows kullanıcınıza şifrelenmiş olarak ayar klasöründeki `api_keys.dat` dosyasında ve Windows anahtar deposunda saklanır (durum: "Kayıtlı (Windows kullanıcısına şifreli dosyada)"). Dosya yalnız sizin Windows kullanıcınızla bu bilgisayarda çözülebilir; başka bilgisayarda bir kez yeniden girmeniz gerekir. İkisi de olmazsa anahtar yalnız program açıkken tutulur; kalıcı olsun isterseniz `PCB_ANALYZER_API_KEY_MODEL1` (MODEL2, MODEL3) ortam değişkenine yazın. |
 
 **Bağlantıyı test et** düğmesi formdaki (henüz kaydedilmemiş) değerlerle kısa bir istek gönderir. Cevap süresini, `usage` bilgisini ve JSON modunun desteklenip desteklenmediğini gösterir.
 

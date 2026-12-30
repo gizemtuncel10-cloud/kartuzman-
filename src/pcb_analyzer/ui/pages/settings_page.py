@@ -224,6 +224,7 @@ class ModelForm(QWidget):
             return make_client(model, api_key=typed_key).test_connection()
 
         task = BackgroundTask(work)
+        self._tested_key = typed_key
         task.signals.finished.connect(self._on_test_done)
         task.signals.failed.connect(self._on_test_failed)
         self._test_task = task.start()
@@ -238,6 +239,11 @@ class ModelForm(QWidget):
                  "(uzun cevaplarda zaman aşımı artırılmalı)"]
         if not info["json_ok"]:
             notes.append("Uyarı: model istenen JSON'u döndürmedi")
+        # Çalıştığı görülen anahtar "Kaydet" beklenmeden saklanır (kullanıcı bildirimi, 2026-12-30)
+        if self._tested_key and self._tested_key == self.api_key.text().strip():
+            source = self.save_key_if_entered()
+            notes.append("API anahtarı kaydedildi" if source != "session"
+                         else "API anahtarı kalıcı kaydedilemedi, yalnız bu oturumda tutuluyor")
         self.test_result.setStyleSheet(f"color: {theme.color('success' if info['json_ok'] else 'warning')};")
         self.test_result.setText("\n".join(notes))
 
@@ -259,6 +265,8 @@ class ModelForm(QWidget):
     def refresh_key_status(self) -> None:
         _, source = keystore.get_api_key(self.model_id)
         text = KEY_SOURCE_LABELS[source]
+        if source == "none" and keystore.saved_key_unreadable(self.model_id):
+            text = "Kayıtlı anahtar bu bilgisayarda / Windows kullanıcısında çözülemedi; bir kez yeniden girin"
         if keystore.keyring_unavailable() and source == "session":
             text += (" — Windows anahtar deposu ve şifreli dosya bu oturumda kullanılamıyor; girilen anahtar yalnız "
                      "uygulama açıkken tutulur (kalıcı için PCB_ANALYZER_API_KEY_" + self.model_id.upper()
@@ -294,8 +302,8 @@ class SettingsPage(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(PageHeader(
             "1. Ayarlar",
-            "Modelleri, eşikleri ve ray tespit desenlerini girin. API anahtarları işletim sistemi "
-            "anahtar deposunda saklanır, ayar dosyasına yazılmaz.",
+            "Modelleri, eşikleri ve ray tespit desenlerini girin. API anahtarları Windows "
+            "kullanıcınıza şifrelenerek saklanır, ayar dosyasına yazılmaz.",
         ))
 
         tabs = QTabWidget()

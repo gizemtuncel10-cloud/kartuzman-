@@ -205,3 +205,31 @@ def test_keystore_encrypted_file_when_keyring_missing(monkeypatch, tmp_path):
     monkeypatch.setattr(keystore, "_protect", lambda b: None)        # DPAPI yoksa oturum belleği
     assert keystore.set_api_key("model1", "x") == "session"
     keystore.delete_api_key("model1")
+
+
+def test_key_survives_forgetful_keyring(monkeypatch, tmp_path):
+    """Kullanıcı bildirimi, 2026-12-30: depo anahtarı kabul edip sonra unutuyordu; şifreli dosyadaki kopya kalır."""
+    class Forgetful(dict):
+        def set_password(self, s, u, p):
+            self[u] = p
+
+        def get_password(self, s, u):
+            return self.get(u)
+
+        def delete_password(self, s, u):
+            self.pop(u, None)
+
+    kr = Forgetful()
+    monkeypatch.setenv("PCB_ANALYZER_CONFIG_DIR", str(tmp_path))
+    monkeypatch.delenv(keystore.env_var_name("model1"), raising=False)
+    monkeypatch.setattr(keystore, "_keyring", lambda: kr)
+    assert keystore.set_api_key("model1", "eski") == "keyring"          # DPAPI yoksa yalnız depo
+    monkeypatch.setattr(keystore, "_protect", lambda b: b"ENC" + b[::-1])
+    monkeypatch.setattr(keystore, "_unprotect", lambda b: b[3:][::-1])
+    assert keystore.set_api_key("model1", "yeni") == "file" and kr["model1"] == "yeni"
+    kr.clear()
+    assert keystore.get_api_key("model1") == ("yeni", "file")
+    monkeypatch.setattr(keystore, "_unprotect", lambda b: None)         # başka bilgisayar
+    assert keystore.get_api_key("model1") == (None, "none") and keystore.saved_key_unreadable("model1")
+    keystore.delete_api_key("model1")
+    assert not keystore.saved_key_unreadable("model1")
