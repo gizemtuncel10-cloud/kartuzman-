@@ -1,4 +1,5 @@
 """Tasarım kontrolü PDF raporu (kullanıcı kararı, 2026-12-13): sentetik datasheet ve şematik PDF'leriyle."""
+import re
 import json
 import os
 from pathlib import Path
@@ -1017,7 +1018,41 @@ def test_checklist_does_not_repeat_function_findings():
     assert [t for t, _ev in it.findings] == ["tavsiye bulgu"] and it.finding_nos == [1] and it.shown_above == [2]
     data = pr.ReportData("t", [], [], [], checklist=[it])
     page = pr.report_html(data, {})
-    assert "işlevi bozan bulgu" not in page and "Cevap, gerekçe ve Q02.2: Fonksiyonu etkileyen bulgular bölümünde" in page
-    assert "href='#q_Q02'" in page
+    text = re.sub(r"<[^>]+>", "", page)
+    assert "işlevi bozan bulgu" not in page and "Cevap, gerekçe ve Q02.2: Fonksiyonu etkileyen bulgular bölümünde" in text
+    assert "href='#q_Q02'" in page and "href='#q_Q02_f2'" in page       # bağlantı doğrudan bulguya (2026-12-30)
     alone = pr.checklist_items(res)[0]                    # fonksiyon bölümünde yoksa bütün bulgular yazılır
     assert len(alone.findings) == 2 and alone.finding_nos == [1, 2]
+
+
+def test_links_go_to_the_finding(app, tmp_path):
+    """Kullanıcı isteği (2026-12-30): Q30.2'ye tıklayınca sorunun başı değil 2. bulgu açılır; tek bulguda maddenin başı."""
+    import ctypes
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+    f = lambda t, af=True: dr.Finding(t, [], None, "model", affects_function=af, impact=t if af else "")  # noqa: E731
+    mk = lambda q, fs: dr.Answer(q, "G", "soru", "model", status=dr.BAD, criticality="Hata/Yüksek", findings=fs)  # noqa: E731
+    res = dr.ReviewResult(answers=[mk("Q30", [f("ilk bulgu. " * 150), f("ikinci bulgu")]), mk("Q31", [f("tek bulgu")]),
+                                   mk("Q32", [f("tavsiye", False), f("son bulgu")])], issues=[])
+    data = pr.build_report(res, {"blocks": [], "components": [], "verified_rails": []})
+    page = pr.report_html(data, {})
+    targets = set(re.findall(r"href='#([^']+)'", page))
+    assert {"q_Q30_f1", "q_Q30_f2", "q_Q31", "q_Q32_f2"} <= targets and "q_Q31_f1" not in targets
+    assert targets <= set(re.findall(r"<a name='([^']*)'", page))        # her bağlantının hedefi var
+    out = pr.write_html_pdf(page, {}, tmp_path / "l.pdf", "t", "h", "f")
+    doc = pdfium.PdfDocument(str(out))
+    dests = set()
+    for n in range(len(doc)):
+        pos, link = ctypes.c_int(0), raw.FPDF_LINK()
+        while raw.FPDFLink_Enumerate(doc[n], pos, link):
+            dest = raw.FPDFLink_GetDest(doc, link)
+            if not dest:
+                action = raw.FPDFLink_GetAction(link)
+                dest = raw.FPDFAction_GetDest(doc, action) if action else None
+            if dest:
+                hx, hy, hz = ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
+                x, y, z = ctypes.c_float(), ctypes.c_float(), ctypes.c_float()
+                raw.FPDFDest_GetLocationInPage(dest, hx, hy, hz, x, y, z)
+                dests.add((raw.FPDFDest_GetDestPageIndex(doc, dest), round(y.value)))
+    doc.close()
+    assert len(dests) == 6, dests      # Q30 başı, .1, .2; Q31 başı; Q32 başı, .2

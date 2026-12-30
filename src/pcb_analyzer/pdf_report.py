@@ -2117,6 +2117,11 @@ def check_relevance(items: list, client, pdfs: list, cancelled=None) -> tuple[in
     return calls, notes
 
 
+def finding_anchor(anchor: str, no: int) -> str:
+    """Birden çok bulgusu olan soruda bulgunun kendi hedefi (Q30.2 → "q_Q30_f2"; kullanıcı isteği, 2026-12-30)."""
+    return f"{anchor}_f{no}"
+
+
 def _anchor(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_]", "_", str(text or "")) or "x"
 
@@ -2757,10 +2762,16 @@ def _build_report(result: dr.ReviewResult, doc: dict, board, settings, datasheet
         notes.append(T("Model seçilmediği için datasheet PDF'lerinden kesit eklenmedi.",
                        "No excerpts from datasheet PDFs were added because no model was selected."))
     anchors = {it.title.split(".")[0]: it.anchor for it in q_items + i_items}
+    many = {a.qid for a in qs if len(a.findings) > 1}      # bağlantı doğrudan bulguya gider
+
+    def target(x: dict) -> str:
+        anc = anchors.get(x["id"], "")
+        return finding_anchor(anc, x["finding"]) if anc and x.get("finding") and x["id"] in many else anc
+
     impacts = []
     for x in result.functional_impacts():
         b = view.blocks.get(x.get("block_id")) or {}
-        impacts.append(dict(x, anchor=anchors.get(x["id"], ""),
+        impacts.append(dict(x, anchor=target(x),
                             block_label=(f"{x['block_id']} · {b.get('name')}" if b.get("name") else x["block_id"])
                             if x.get("block_id") else T("Kart geneli", "Whole board")))
     impacts, merge_notes = merge_duplicate_impacts(impacts, result, None if cancelled() else client, cancelled)
@@ -3045,7 +3056,8 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         for k, (text, ev) in enumerate(it.findings):
             no = it.finding_nos[k] if k < len(it.finding_nos) else k + 1
             if text:
-                out.append(f"<p style='margin-top:8px;margin-left:10px'><span style='color:{color};font-weight:bold'>"
+                out.append(f"<p style='margin-top:8px;margin-left:10px'><a name='{finding_anchor(it.anchor, no)}'></a>"
+                           f"<span style='color:{color};font-weight:bold'>"
                            f"{T('Bulgu', 'Finding')} {no}</span> &nbsp;{esc(text)}</p>")
             if k in it.impacts:
                 out.append(impact_line(it.impacts[k]))
@@ -3080,7 +3092,15 @@ def _report_html(data: ReportData, images: dict[str, bytes]) -> str:
         color = _STATUS_COLOR.get(it.status_key, "#333")
         out = [item_head(it, color, "checklist")]
         out.extend(lines_html(it.lines))
-        if it.ref_anchor:
+        if it.ref_anchor and it.shown_above and len(it.shown_above) + len(it.findings) > 1:
+            def link(target: str, text: str) -> str:
+                return f"<a href='#{target}' style='color:{IMPACT};font-weight:bold'>{esc(text)}</a>"
+            nos = ", ".join(link(finding_anchor(it.ref_anchor, n), f"{it.ref_id}.{n}") for n in it.shown_above)
+            head = link(it.ref_anchor, T("Cevap, gerekçe", "Answer, reasoning"))
+            out.append(f"<p style='margin-top:6px;margin-left:10px;color:{IMPACT}'>→ {head} {T('ve', 'and')} {nos}: "
+                       + esc(T("Fonksiyonu etkileyen bulgular bölümünde kanıtlarıyla yazıldı",
+                               "given with evidence under Findings affecting board function")) + "</p>")
+        elif it.ref_anchor:
             if it.shown_above:
                 nos = ", ".join(f"{it.ref_id}.{n}" for n in it.shown_above)
                 text = T(f"→ Cevap, gerekçe ve {nos}: Fonksiyonu etkileyen bulgular bölümünde kanıtlarıyla yazıldı",
