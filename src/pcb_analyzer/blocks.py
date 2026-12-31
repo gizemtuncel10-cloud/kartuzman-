@@ -547,6 +547,47 @@ def _name(kind: str, refs: list[str], ic_refs: list[str], hubs: list[str] = (), 
     return f"Pasif devre ({refs[0]})"
 
 
+def no_net_names(board: LoadedBoard) -> list[str]:
+    """ODB++'ta hattı olmayan pinlere verilen ad (``$NONE$``); gerçek bir net değildir."""
+    return [n for n in board.netlist.nets if n.rsplit("/", 1)[-1].upper() == "$NONE$"]
+
+
+def disconnect_nets(board: LoadedBoard, names: list[str]) -> int:
+    """Bu net'lerdeki pinleri bağlantısız yapar (pin kalır, net ``None``). Bağlantısı kesilen pin sayısı döner."""
+    drop, count = set(names), 0
+    for comp in board.netlist.components.values():
+        for p in comp.pins:
+            if p.net in drop:
+                p.net = None
+                count += 1
+    for n in drop:
+        board.netlist.nets.pop(n, None)
+    board.__dict__.pop("_dc_analysis_cache", None)
+    return count
+
+
+def analyse_blocks(board: LoadedBoard, verified_rails: list[dict], patterns, budget: int, **options):
+    """Uyumsuzluklar + blok ayırma. Bütçe konnektör hat listesi yüzünden aşılmışsa ve kartta ``$NONE$`` varsa bu
+    pinler bağlantısız sayılıp ikisi de yeniden hesaplanır (kullanıcı kararı, 2026-12-31: yalnız böyle kartlarda;
+    diğer kartların analizi değişmesin). (BlockResult, uyumsuzluklar) döner."""
+    from .discrepancy import find_discrepancies
+    from .netlist.loader import NetlistIssue
+    found = find_discrepancies(board, verified_rails, patterns)
+    result = split_blocks(board, verified_rails, budget, discrepancies=found, **options)
+    rails = {r["net"] for r in verified_rails}
+    names = [n for n in no_net_names(board) if n not in rails] if result.link_limit else []
+    if names:
+        count = disconnect_nets(board, names)
+        note = f"{count} pin $NONE$ (hattı yok) olarak işaretliydi; gerçek bir hat olmadığı için bağlantısız sayıldı."
+        board.netlist.issues.append(NetlistIssue("no_net_pins", note))
+        found = find_discrepancies(board, verified_rails, patterns)
+        result = split_blocks(board, verified_rails, budget, discrepancies=found, **options)
+    note = next((i.message for i in board.netlist.issues if i.kind == "no_net_pins"), None)
+    if note:
+        result.notes.append(note)
+    return result, found
+
+
 def _pack(splitter: _Splitter, refs: list[str]) -> list[list[str]]:
     """Bütçeyi aşan grubu bağlantı sırasıyla (refdes sırasıyla değil) paketler: devreler parçalanmasın."""
     chunks, current = [], []

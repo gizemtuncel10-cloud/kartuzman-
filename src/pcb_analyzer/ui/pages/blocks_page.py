@@ -8,10 +8,9 @@ from PySide6.QtWidgets import (
     QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ...blocks import KIND_LABELS, BlockResult, anchor_of, apply_block_edits, describe_edit, split_blocks
+from ...blocks import KIND_LABELS, BlockResult, analyse_blocks, anchor_of, apply_block_edits, describe_edit
 from ...config import AppConfig
 from ...discrepancy import KIND_LABELS as DISC_LABELS
-from ...discrepancy import find_discrepancies
 from ...netlist.classify import CATEGORY_LABELS
 from ...tokens import block_budget
 from ..state import AppState
@@ -433,13 +432,11 @@ class BlocksPage(QWidget):
         patterns = self.config.patterns
 
         def work(_report, _token):
-            found = find_discrepancies(board, rails, patterns)
-            result = split_blocks(board, rails, budget, t.chars_per_token, t.block_max_ics,
-                                  t.block_min_components, discrepancies=found,
+            return analyse_blocks(board, rails, patterns, budget, chars_per_token=t.chars_per_token,
+                                  max_ics=t.block_max_ics, min_components=t.block_min_components,
                                   hub_min_nets=t.hub_min_nets, hub_min_ics=t.hub_min_ics,
                                   output_budget=out_budget, output_factor=t.output_token_factor,
                                   local_rail_max=t.local_rail_max)
-            return result, found
 
         task = BackgroundTask(work)
         job = self._job

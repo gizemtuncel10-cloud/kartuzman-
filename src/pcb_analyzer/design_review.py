@@ -2743,7 +2743,7 @@ def board_document(board, config, rails: list[dict] | None = None, blocks=None, 
     """Analiz dosyası yokken yüklü netlist (+ datasheet klasörü) ile kart bilgi belgesi: bağlantılar, raylar,
     bloklar, datasheet'ler ve kod çözümlemeleri doldurulur; model yorum alanları (işlev, özet, rol) boş kalır.
     ``rails`` verilmezse ray tespitinin varsayılan işaretli satırları kabul edilir (CLI gibi) ve notta yazılır."""
-    from .blocks import split_blocks
+    from .blocks import analyse_blocks
     from .discrepancy import find_discrepancies
     from .output_estimate import output_budget
     from .pipeline.assemble import assemble_model_json
@@ -2758,13 +2758,14 @@ def board_document(board, config, rails: list[dict] | None = None, blocks=None, 
                      + ", ".join(r["net"] for r in rails[:20]) + (" …" if len(rails) > 20 else "") + ").")
     else:
         notes.append("Raylar: ray onay ekranında onaylanan liste.")
-    if discrepancies is None or blocks is None:
+    if discrepancies is None and blocks is not None:
         discrepancies = find_discrepancies(board, rails, config.patterns)
     if blocks is None:
         if budget is None:
             budget = block_budget(config)[0] or 40_000
-        blocks = split_blocks(board, rails, budget, t.chars_per_token, t.block_max_ics, t.block_min_components,
-                              discrepancies=discrepancies, hub_min_nets=t.hub_min_nets, hub_min_ics=t.hub_min_ics,
+        blocks, discrepancies = analyse_blocks(
+                              board, rails, config.patterns, budget, chars_per_token=t.chars_per_token,
+                              max_ics=t.block_max_ics, min_components=t.block_min_components, hub_min_nets=t.hub_min_nets, hub_min_ics=t.hub_min_ics,
                               output_budget=output_budget(config), output_factor=t.output_token_factor,
                               local_rail_max=t.local_rail_max)
     doc = assemble_model_json(board, rails, blocks, discrepancies, "netlist", "", {}, test_plan=False)

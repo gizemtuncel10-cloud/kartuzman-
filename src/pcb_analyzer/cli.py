@@ -13,9 +13,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from .blocks import split_blocks
+from .blocks import analyse_blocks
 from .config import AppConfig, load_config
-from .discrepancy import find_discrepancies
 from .llm import make_client, usable_models
 from .loading import load_board
 from .pipeline.finalize import finalize
@@ -39,11 +38,12 @@ def run_all(netlist: Path, datasheets: Path | None, out_dir: Path, config: AppCo
         if c.warning and c.checked:
             log(f"  UYARI {c.net}: {c.warning}")
     budget, _ = block_budget(config, model_ids)
-    found = find_discrepancies(board, rails, config.patterns)
     t = config.thresholds
     from .output_estimate import output_budget
-    blocks = split_blocks(board, rails, budget, t.chars_per_token, t.block_max_ics, t.block_min_components,
-                          discrepancies=found, hub_min_nets=t.hub_min_nets, hub_min_ics=t.hub_min_ics,
+    blocks, found = analyse_blocks(
+                          board, rails, config.patterns, budget, chars_per_token=t.chars_per_token,
+                          max_ics=t.block_max_ics, min_components=t.block_min_components,
+                          hub_min_nets=t.hub_min_nets, hub_min_ics=t.hub_min_ics,
                           output_budget=output_budget(config, model_ids), output_factor=t.output_token_factor,
                           local_rail_max=t.local_rail_max)
     log(f"{len(blocks.blocks)} blok, {len(found)} uyumsuzluk.")

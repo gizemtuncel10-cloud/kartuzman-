@@ -136,11 +136,11 @@ def test_answered_parts_are_not_asked_again(tmp_path):
     assert {c["refdes"] for c in rec["response"]["components"]} >= set(first)
 
 
-def shared_net_board():
+def shared_net_board(shared="ORTAK"):
     nl, sheets = fpga_board()
     nets = {n["name"]: n for n in nl["nets"]}
     for k in range(1, 6):
-        pins = [{"pin": str(i), "net": "ORTAK" if i <= 160 else f"BP_{i}"} for i in range(1, 181)]
+        pins = [{"pin": str(i), "net": shared if i <= 160 else f"BP_{i}"} for i in range(1, 181)]
         nl["components"].append({"refdes": f"J9{k}", "type": "Connector", "populated": True, "pins": pins})
         for p in pins:
             nets.setdefault(p["net"], {"name": p["net"], "class": "signal", "connections": []})["connections"].append(
@@ -169,3 +169,24 @@ def test_keep_awake_is_released_after_errors(monkeypatch):
     with pytest.raises(ValueError), awake.keep_awake():
         raise ValueError
     assert calls == [0x80000001, 0x80000000]
+
+
+def test_none_pins_become_unconnected_only_when_the_board_overflows():
+    from pcb_analyzer.blocks import analyse_blocks
+    board, rails = shared_net_board("$NONE$")
+    result, found = analyse_blocks(board, rails, Patterns(), 112_200)
+    assert "$NONE$" not in board.netlist.nets and not result.over_budget()
+    assert not result.link_limit                                   # gerçek hatların listesi kısaltılmaz
+    links = [x for p in result.payloads.values() for x in p.get("connector_links", [])]
+    assert {x["net"] for x in links if x["net"].startswith("BP_")} == {f"BP_{i}" for i in range(161, 181)}
+    assert all(len(x["to"]) <= 4 for x in links if x["net"].startswith("BP_"))
+    assert "$NONE$" not in json.dumps(result.payloads)
+    placed = [r for b in result.blocks for r in b.components]
+    assert len(placed) == len(set(placed)) and {f"J9{k}" for k in range(1, 6)} <= set(placed)
+    assert any("bağlantısız sayıldı" in n for n in result.notes)
+    again, _ = analyse_blocks(board, rails, Patterns(), 112_200)   # yeniden hesaplama aynı sonucu verir
+    assert again.payloads == result.payloads and again.notes == result.notes
+
+    roomy, rails = shared_net_board("$NONE$")
+    kept, _ = analyse_blocks(roomy, rails, Patterns(), 10 ** 7)     # sığan kartta davranış değişmez
+    assert "$NONE$" in roomy.netlist.nets and not any("bağlantısız sayıldı" in n for n in kept.notes)
