@@ -35,8 +35,9 @@ class LLMError(RuntimeError):
     """Türkçe, kullanıcıya gösterilebilir hata."""
 
     def __init__(self, message: str, status: int | None = None, retryable: bool = False,
-                 timeout: bool = False) -> None:
+                 timeout: bool = False, overflow: bool = False) -> None:
         super().__init__(message)
+        self.overflow = overflow          # istek modelin bağlam penceresine sığmadı
         self.status = status
         self.retryable = retryable
         self.timeout = timeout
@@ -399,6 +400,11 @@ class LLMClient:
         }
 
 
+_OVERFLOW = re.compile(r"context[ _-]?(window|length|size|limit)|maximum context|too many (input )?tokens|"
+                       r"(prompt|input|request)( is| was)? too (long|large)|exceeds? .{0,40}(token|context)",
+                       re.IGNORECASE)
+
+
 def _http_error(status: int, resp: httpx.Response) -> LLMError:
     detail = ""
     try:
@@ -415,7 +421,8 @@ def _http_error(status: int, resp: httpx.Response) -> LLMError:
         return LLMError(f"Hız sınırı aşıldı (HTTP 429){detail}", status, retryable=True)
     if status >= 500:
         return LLMError(f"Sunucu hatası (HTTP {status}){detail}", status, retryable=True)
-    return LLMError(f"İstek reddedildi (HTTP {status}){detail}", status)
+    return LLMError(f"İstek reddedildi (HTTP {status}){detail}", status,
+                    overflow=status == 413 or bool(_OVERFLOW.search(detail)))
 
 
 def _read_sse(resp: httpx.Response) -> dict:

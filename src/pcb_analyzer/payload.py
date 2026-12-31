@@ -209,6 +209,53 @@ def interface_paths(board: LoadedBoard, net: str, inside: set[str], rails, label
     return paths
 
 
+# Yalnız sunucu isteği "bağlam penceresi aşıldı" diye reddederse kullanılır (kullanıcı bildirimi, 2026-12-31).
+TRIM_LEVELS = [
+    (1, "istek modele sığmadığı için datasheet'in ek notları ve uzun metinleri kısaltıldı"),
+    (2, "istek modele sığmadığı için datasheet'ler yalnız pin adlarıyla gönderildi"),
+]
+_TRIM_TEXT = {1: 400, 2: 120}
+
+
+def _shorten(value, limit: int):
+    if isinstance(value, str):
+        return value if len(value) <= limit else value[:limit] + "… (kısaltıldı)"
+    if isinstance(value, dict):
+        return {k: _shorten(v, limit) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_shorten(v, limit) for v in value]
+    return value
+
+
+def trim_payload(payload: dict, rails: list[dict], level: int) -> tuple[dict, list[dict]]:
+    """Blok girdisinin kısaltılmış kopyası. Parçaların pin-net bağlantıları, uyumsuzluklar ve kod çözümlemesi
+    aynen kalır; datasheet metinleri, konnektör hat listeleri ve başka blokların rayları kısalır."""
+    limit = _TRIM_TEXT[level]
+    out = dict(payload)
+    sheets = []
+    for d in payload.get("datasheets", []):
+        d = {k: v for k, v in d.items() if k != "notes"}
+        if level >= 2:
+            d = {k: d[k] for k in ("mpn", "basic", "purpose") if k in d} | {
+                "pins": [{k: p[k] for k in ("pin", "name") if k in p} for p in d.get("pins", [])]}
+        sheets.append(_shorten(d, limit) | {"shortened": "istek sığmadığı için kısaltıldı"})
+    if sheets:
+        out["datasheets"] = sheets
+    if payload.get("connector_links"):
+        out["connector_links"] = [dict(x, to=_capped([t for t in x["to"] if not t.startswith("…")], 8 // level))
+                                  for x in payload["connector_links"]]
+    own = set(payload.get("supply_rails", [])) | set(payload.get("ground", []))
+    small_rails = [{k: v for k, v in r.items() if k in ("net", "type", "nominal_voltage", "ground_kind")}
+                   for r in rails if r["net"] in own]
+    return out, small_rails
+
+
+def _capped(items: list[str], limit: int) -> list[str]:
+    """``limit`` 0: liste aynen. Yüzlerce pinli tek net'te her pin için bütün karşı uçları yazmak konnektör
+    bloğunu yüz binlerce token'a çıkarıyordu (kullanıcı bildirimi, 2026-12-31)."""
+    return items[:limit] + [f"… (+{len(items) - limit})"] if limit and len(items) > limit else items
+
+
 def interface_context(board: LoadedBoard, block, rail_nets) -> dict:
     """Bağlam kopmasın diye bloğun dışındaki karşı uçlar (kod, kesin). ``rail_nets``: ray net'leri kümesi ya
     da net -> onaylı ray kaydı (yollarda gerilim yazılır).
@@ -269,7 +316,8 @@ def interface_context(board: LoadedBoard, block, rail_nets) -> dict:
                             far.extend(ends)
                             via.append(r)
             if far:
-                links.append({"from": f"{refdes}.{p.pin}", "net": p.net, "to": sorted(set(far)),
+                links.append({"from": f"{refdes}.{p.pin}", "net": p.net,
+                              "to": _capped(sorted(set(far)), getattr(block, "link_limit", 0)),
                               **({"via": sorted(set(via))} if via else {})})
     out = {}
     if pins:

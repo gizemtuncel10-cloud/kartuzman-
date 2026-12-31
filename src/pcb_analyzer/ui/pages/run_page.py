@@ -20,6 +20,7 @@ from ...pipeline.scoring_log import build_scoring_log, write_scoring_log
 from ..state import AppState
 from .. import theme
 from ..widgets import PageHeader
+from ..awake import keep_awake
 from ..workers import BackgroundTask
 
 TOKEN_COLUMNS = ["Model", "Tahmini girdi", "Gerçek girdi", "Gerçek çıktı", "Çağrı", "Tamam / başarısız blok"]
@@ -354,7 +355,11 @@ class RunPage(QWidget):
             final = finalize(run, results, score, list(rail_edits), None, token)
             return results, score, final
 
-        task = BackgroundTask(work)
+        def awake_work(report, token):
+            with keep_awake():
+                return work(report, token)
+
+        task = BackgroundTask(awake_work)
         task.signals.event.connect(self._on_event)
         task.signals.finished.connect(self._on_finished)
         task.signals.cancelled.connect(self._on_cancelled)

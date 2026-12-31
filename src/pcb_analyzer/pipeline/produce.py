@@ -18,7 +18,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from ..blocks import BlockResult
 from ..config import AppConfig, ModelConfig
@@ -30,7 +30,7 @@ from ..llm.prompts import (
 )
 from ..loading import LoadedBoard
 from ..netlist.classify import CONNECTOR, DISCRETE, IC, PASSIVE, TEST_POINT
-from ..payload import assign_dnp, block_payload, dnp_entry
+from ..payload import TRIM_LEVELS, assign_dnp, block_payload, dnp_entry, trim_payload
 from ..output_estimate import (
     OUTPUT_SAFETY, TOKENS_PER_COMPONENT, clamp_factor, main_output_tokens,
 )
@@ -177,22 +177,70 @@ class RunStore:
 def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], max_corrections: int,
              calibrator: TokenCalibrator | None = None, max_tokens: int | None = None,
              on_call: Callable[[dict], None] | None = None, token=None,
-             repair: Callable[[dict], tuple[dict, list[str]]] | None = None) -> tuple[dict, dict]:
+             repair: Callable[[dict], tuple[dict, list[str]]] | None = None,
+             fallbacks: Callable[[], Iterator[tuple[list[dict], str]]] | None = None) -> tuple[dict, dict]:
     """Geçerli JSON gelene kadar devam/düzeltme turları yapar. (nesne, kayıt) döndürür.
 
     ``repair`` verilirse ve turlar bittiğinde ayrıştırılabilmiş bir cevap varsa, blok düşürülmez:
-    geçersiz kısımlar atılarak kabul edilir ve ``record["repaired"]`` notları yazılır."""
+    geçersiz kısımlar atılarak kabul edilir ve ``record["repaired"]`` notları yazılır.
+
+    Bağlam penceresi aşılırsa (kullanıcı bildirimi, 2026-12-31): düzeltme/devam turlarında eski cevaplar
+    istekten çıkarılır; ilk istek sığmıyorsa ``fallbacks`` ile verilen kısaltılmış istekler (istek, not) sırayla
+    denenir. Bunlar yalnız sunucu isteği reddedince devreye girer; sığan istekler değişmez."""
     record = {"attempts": 0, "continuations": 0, "corrections": 0, "raw": [], "errors": [],
               "prompt_tokens": 0, "completion_tokens": 0}
+    base = list(messages)
     convo = list(messages)
-    last_obj = None
+    last_obj, last_errors, last_text = None, [], ""
+
+    def shorter(cont_text: str | None):
+        """Aynı turun daha kısa istekleri (istek, bu tur devam turu mu)."""
+        if cont_text is not None:
+            yield base + [{"role": "assistant", "content": cont_text}, continuation_message()]
+        elif last_errors:
+            yield base + [{"role": "assistant", "content": last_text}, correction_message(last_errors)]
+            yield base + [correction_message(last_errors)]
+
     for _round in range(max_corrections + 1):
         if token is not None and token.cancelled:
             raise CallFailed("İptal edildi.", record)
         text = ""
+        overflowed = False
         call_convo = list(convo)
         for cont in range(MAX_CONTINUATIONS + 1):
-            result = client.chat(call_convo, json_mode=True, max_tokens=max_tokens)
+            previous = result if cont else None
+            try:
+                result = client.chat(call_convo, json_mode=True, max_tokens=max_tokens)
+            except LLMError as exc:
+                if not exc.overflow:
+                    raise
+                record["overflows"] = record.get("overflows", 0) + 1
+                result = None
+                for variant in shorter(text if cont else None):
+                    if len(variant) >= len(call_convo):
+                        continue                  # aynı istek: yeniden sorulmaz
+                    result = _chat_or_overflow(client, variant, max_tokens)
+                    if result is not None:
+                        call_convo = variant
+                        if not cont:
+                            convo = variant
+                        break
+                if result is None and not cont and not last_errors and fallbacks is not None:
+                    for variant, note in fallbacks():
+                        result = _chat_or_overflow(client, variant, max_tokens)
+                        if result is not None:
+                            base, convo, call_convo = list(variant), list(variant), list(variant)
+                            record["input_trimmed"] = note
+                            break
+                if result is None:
+                    if cont:
+                        result = previous
+                        break                     # yarım metin ayrıştırıcıda son tam öğeye kadar kapatılır
+                    if last_errors and repair is not None and last_obj is not None:
+                        overflowed = True
+                        break
+                    exc.record = record           # önceki turların cevapları ve sayaçları kaybolmasın
+                    raise
             record["attempts"] += 1
             record["prompt_tokens"] += result.prompt_tokens or 0
             record["completion_tokens"] += result.completion_tokens or 0
@@ -214,6 +262,8 @@ def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], m
                 break
             record["continuations"] += 1
             call_convo = call_convo + [{"role": "assistant", "content": text}, continuation_message()]
+        if overflowed:
+            break                                 # düzeltme sorulamıyor: eldeki son cevap onarılır
         try:
             obj = parse_json_response(text)
             last_obj = obj
@@ -229,6 +279,7 @@ def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], m
             return obj, record
         record["errors"].append(errors)
         record["corrections"] += 1
+        last_errors, last_text = errors, text
         convo = convo + [{"role": "assistant", "content": text}, correction_message(errors)]
     if repair is not None and last_obj is not None:
         fixed, notes = repair(last_obj)
@@ -236,6 +287,15 @@ def ask_json(client, messages: list[dict], check: Callable[[dict], list[str]], m
         return fixed, record
     raise CallFailed(f"{max_corrections} düzeltme turundan sonra geçerli cevap alınamadı: {record['errors'][-1][0]}",
                      record)
+
+
+def _chat_or_overflow(client, messages, max_tokens):
+    try:
+        return client.chat(messages, json_mode=True, max_tokens=max_tokens)
+    except LLMError as exc:
+        if exc.overflow:
+            return None
+        raise
 
 
 _LOOP_WINDOW = 300        # bu uzunluktaki son parça metinde …
@@ -310,6 +370,8 @@ class ProductionRun:
             if d.block_id:
                 self.disc_by_block.setdefault(d.block_id, []).append(d)
         self.stats = {m: ModelStats() for m in self.model_ids}
+        # Başarısız blokta cevabı alınmış parçalar: sonraki plan ve turlarda yeniden sorulmaz.
+        self._answered: dict[tuple[str, str], dict[str, dict]] = {}
         self.output_ratios: list[float] = []     # gerçek çıktı / tahmin (ana çağrılar)
         nl = self.board.netlist
         self._board_refdes = set(nl.components)
@@ -585,6 +647,8 @@ class ProductionRun:
                 rec["strategy"] = label
                 rec["split_retry"] = True
             total = rec
+            if rec["status"] == "ok":
+                self._answered.pop((model.model_id, block.block_id), None)
             if rec["status"] == "ok" or rec.get("fatal") or (token is not None and token.cancelled):
                 break
         total.pop("timed_out", None)
@@ -616,24 +680,45 @@ class ProductionRun:
             record["errors"].extend(rec["errors"])
             if rec.get("repaired"):
                 record.setdefault("repaired", []).extend(rec["repaired"])
+            if rec.get("input_trimmed") and rec["input_trimmed"] not in record.get("input_trimmed", []):
+                record.setdefault("input_trimmed", []).append(rec["input_trimmed"])
+
+        answered = self._answered.setdefault((model.model_id, block.block_id), {})
+
+        def trimmed(call_payload, build):
+            """Sunucu ilk isteği bağlam aşımıyla reddederse denenecek kısaltılmış istekler."""
+            def variants():
+                for level, note in TRIM_LEVELS:
+                    small, rails = trim_payload(call_payload, self.rails, level)
+                    yield build(small, rails), note
+            return variants
 
         def ask_components(refs, call_payload):
+            ready = [answered[r] for r in refs if r in answered]
+            refs = [r for r in refs if r not in answered]
+            if not refs:
+                return ready
             bctx = self.context(block, refs)
-            msgs = component_batch_messages(call_payload, self.rails, refs)
+            build = lambda p, rails: component_batch_messages(p, rails, refs)      # noqa: E731
+            msgs = build(call_payload, self.rails)
             part, rec = ask_json(client, msgs, lambda o, c=bctx: check_component_batch(o, c), max_corr,
                                  calibrator, None, on_call, token,
-                                 repair=lambda o, c=bctx: repair_component_batch(o, c))
+                                 repair=lambda o, c=bctx: repair_component_batch(o, c),
+                                 fallbacks=trimmed(call_payload, build))
             merge(rec)
-            return part["components"]
+            answered.update({c["refdes"]: c for c in part["components"] if c.get("refdes")})
+            return ready + part["components"]
 
         try:
             if plan.single:
                 required = [r for r in block.components if r not in plan.optional]
                 ctx = self.context(block, required)
-                messages = block_messages(payload, self.rails, dnp, required, plan.optional)
+                build = lambda p, rails: block_messages(p, rails, dnp, required, plan.optional)  # noqa: E731
+                messages = build(payload, self.rails)
                 response, rec = ask_json(client, messages, lambda o: check_block_response(o, ctx), max_corr,
                                          calibrator, None, on_call, token,
-                                         repair=lambda o: repair_block_response(o, ctx))
+                                         repair=lambda o: repair_block_response(o, ctx),
+                                         fallbacks=trimmed(payload, build))
                 merge(rec)
                 self._observe_output(block, required, rec)
             else:
@@ -652,10 +737,12 @@ class ProductionRun:
                 notes = [{k: c.get(k) for k in ("refdes", "role", "expected_operation") if c.get(k)}
                          for c in components]
                 ctx = self.context(block, [])
-                messages = block_messages(main_payload, self.rails, dnp, [], [], component_notes=notes)
+                build = lambda p, rails: block_messages(p, rails, dnp, [], [], component_notes=notes)  # noqa: E731
+                messages = build(main_payload, self.rails)
                 response, rec = ask_json(client, messages, lambda o: check_block_response(o, ctx), max_corr,
                                          calibrator, None, on_call, token,
-                                         repair=lambda o: repair_block_response(o, ctx))
+                                         repair=lambda o: repair_block_response(o, ctx),
+                                         fallbacks=trimmed(main_payload, build))
                 merge(rec)
                 seen = {c["refdes"] for c in components}
                 response["components"] = components + [c for c in response.get("components", [])
@@ -666,8 +753,11 @@ class ProductionRun:
             record.update(status="failed", error=str(exc))
             record["timed_out"] = isinstance(exc.__cause__, LLMError) and exc.__cause__.timeout
         except LLMError as exc:
+            if getattr(exc, "record", None):
+                merge(exc.record)
+            # Kısaltılmış istek de sığmadıysa aynı istek yinelenmez (her plan aynı hatayı alır).
             record.update(status="failed", error=str(exc), timed_out=exc.timeout,
-                          fatal=exc.status in (401, 403, 404) or "API URL" in str(exc))
+                          fatal=(exc.overflow and not exc.record["attempts"]) or exc.status in (401, 403, 404) or "API URL" in str(exc))
         record["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         return record
 

@@ -84,6 +84,7 @@ def assemble_model_json(board: LoadedBoard, rails: list[dict], blocks: BlockResu
             "repaired": list(rec.get("repaired") or []) if resp else [],
             "source_model": None,
             "block_score": None,
+            **({"input_trimmed": list(rec["input_trimmed"])} if resp and rec.get("input_trimmed") else {}),
         })
 
     comp_resp: dict[str, dict] = {}
@@ -322,6 +323,8 @@ def build_uncertainties(board: LoadedBoard, blocks: list[dict], components: list
             add("repaired_block", [b["block_id"]],
                 f"{b['block_id']}: model cevabı kod kontrolünü tam geçemedi, geçersiz kısımlar atıldı: "
                 + "; ".join(b["repaired"][:6]))
+        if b.get("input_trimmed"):
+            add("input_trimmed", [b["block_id"]], f"{b['block_id']}: " + "; ".join(b["input_trimmed"]) + ".")
         if b["status"] != "ok":
             add("failed_block", [b["block_id"]], f"{b['block_id']} bu model tarafından analiz edilemedi: {b.get('error') or 'çalıştırılmadı'}")
     for d in discs:

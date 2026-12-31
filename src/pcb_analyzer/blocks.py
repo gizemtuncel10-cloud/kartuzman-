@@ -76,6 +76,7 @@ class Block:
     est_call_tokens: int = 0
     est_calls: int = 1                      # tahmini model çağrısı (blok tek çağrıya sığmazsa > 1)
     call_note: str = ""                     # neden çok çağrı
+    link_limit: int = 0                     # connector_links'te pin başına en fazla karşı uç (0: hepsi)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -91,6 +92,7 @@ class BlockResult:
     payloads: dict = field(default_factory=dict, repr=False)   # blok -> modele gidecek tam girdi
     link_rails: list[str] = field(default_factory=list)        # blok ayırmada bağlantı sayılan yerel raylar
     chars_per_token: float = 3.0
+    link_limit: int = 0
 
     def over_budget(self) -> list[Block]:
         return [b for b in self.blocks if (b.est_call_tokens or b.est_tokens) > self.budget]
@@ -560,6 +562,37 @@ def _pack(splitter: _Splitter, refs: list[str]) -> list[list[str]]:
     return chunks
 
 
+LINK_LIMIT = 8            # bütçe konnektör hatları yüzünden aşılırsa pin başına yazılan karşı uç sayısı
+
+
+def _links_dominate(payload: dict, budget: int, chars_per_token: float) -> bool:
+    links = payload.get("connector_links")
+    return bool(links) and any(len(x["to"]) > LINK_LIMIT for x in links) \
+        and estimate_tokens(links, chars_per_token) > budget * 0.25
+
+
+def _split_rounds(board, verified_rails, budget, chars_per_token, max_ics, min_components, hub_min_nets, hub_min_ics,
+                  output_budget, output_factor, disc_refs, linked, discrepancies, link_limit):
+    rail_types = {r["net"]: r["type"] for r in verified_rails}
+    factor, result, splitter = 1.0, None, None
+    for _round in range(4):
+        splitter = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components,
+                             hub_min_nets, hub_min_ics, output_budget, output_factor, disc_refs, linked)
+        splitter.factor = factor
+        splitter.link_limit = link_limit
+        result = _split_once(board, verified_rails, splitter, budget, chars_per_token, discrepancies)
+        # Tam girdisi bütçeyi aşan, bölünebilir (çok parçalı) blok varsa tahmin katsayısını büyütüp yeniden böl.
+        over = [b for b in result.blocks if b.est_call_tokens > budget and len(b.components) > 1]
+        if not over:
+            break
+        ratios = [b.est_call_tokens / max(1, splitter.input_cost(b.components) / factor) for b in over]
+        new_factor = max(ratios) * 1.05
+        if new_factor <= factor * 1.01:
+            break
+        factor = new_factor
+    return factor, result, splitter
+
+
 def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, chars_per_token: float = 3.0,
                  max_ics: int = 0, min_components: int = 3, discrepancies: list | None = None,
                  hub_min_nets: int = 24, hub_min_ics: int = 3, output_budget: int = 0,
@@ -592,21 +625,17 @@ def split_blocks(board: LoadedBoard, verified_rails: list[dict], budget: int, ch
         why = info.reason if info and info.local else "kullanıcı bağlantı saydı"
         local_notes.append(f"{net} yerel ray, blok ayırmada bağlantı sayıldı ({why}).")
     local_notes += [f"{n} yerel ray olarak bağlantı sayılınca blok bütçeyi aşıyordu; ortak sayıldı." for n in dropped]
-    factor, result = 1.0, None
-    for _round in range(4):
-        splitter = _Splitter(board, rail_types, budget, chars_per_token, max_ics, min_components,
-                             hub_min_nets, hub_min_ics, output_budget, output_factor, disc_refs, linked)
-        splitter.factor = factor
-        result = _split_once(board, verified_rails, splitter, budget, chars_per_token, discrepancies)
-        # Tam girdisi bütçeyi aşan, bölünebilir (çok parçalı) blok varsa tahmin katsayısını büyütüp yeniden böl.
-        over = [b for b in result.blocks if b.est_call_tokens > budget and len(b.components) > 1]
-        if not over:
-            break
-        ratios = [b.est_call_tokens / max(1, splitter.input_cost(b.components) / factor) for b in over]
-        new_factor = max(ratios) * 1.05
-        if new_factor <= factor * 1.01:
-            break
-        factor = new_factor
+    factor, result, splitter = _split_rounds(board, verified_rails, budget, chars_per_token, max_ics, min_components,
+                                             hub_min_nets, hub_min_ics, output_budget, output_factor, disc_refs,
+                                             linked, discrepancies, 0)
+    if any(_links_dominate(result.payloads[b.block_id], budget, chars_per_token) for b in result.over_budget()):
+        # Yalnız bütçe aşıldıysa ve nedeni konnektör hat listesiyse: liste sınırlanıp blok ayırma yinelenir.
+        # Bütçeye sığan kartların blokları ve girdileri değişmez.
+        factor, result, splitter = _split_rounds(board, verified_rails, budget, chars_per_token, max_ics,
+                                                 min_components, hub_min_nets, hub_min_ics, output_budget,
+                                                 output_factor, disc_refs, linked, discrepancies, LINK_LIMIT)
+        result.notes.append(f"Aynı net'e bağlı çok sayıda konnektör pini blok girdisini bütçenin üstüne çıkarıyordu; "
+                            f"konnektör hatlarında pin başına en fazla {LINK_LIMIT} karşı uç yazıldı, kalanı sayıyla.")
     if factor > 1.0:
         result.notes.append(f"Blokların tam girdisi bölme tahmininden büyük çıktı; bölme {factor:.2f} katsayıyla "
                             "yeniden yapıldı.")
@@ -668,7 +697,8 @@ def _assemble(board, verified_rails, splitter, final, budget, chars_per_token, d
     block_of: dict[str, str] = {}
     for i, (kind, refs, name) in enumerate(final, start=1):
         block_id = f"B{i:02d}"
-        block = Block(block_id, name, kind, list(refs), ics=splitter.ics(refs))
+        block = Block(block_id, name, kind, list(refs), ics=splitter.ics(refs),
+                      link_limit=getattr(splitter, "link_limit", 0))
         rails = sorted({n for r in refs for n in splitter.rails_of[r]}, key=natural_key)
         block.supply_rails = [n for n in rails if rail_types[n] != GROUND]
         block.ground = [n for n in rails if rail_types[n] == GROUND]
@@ -694,7 +724,7 @@ def _assemble(board, verified_rails, splitter, final, budget, chars_per_token, d
             b.warnings.append(f"Bağlantı özeti ve en büyük datasheet ~{b.est_call_tokens} token, bütçe {budget}. "
                               "Tek parça/datasheet bütçeyi aşıyor.")
     return BlockResult(blocks, block_of, budget, list(notes), hubs=list(hubs), payloads=payloads,
-                       chars_per_token=chars_per_token)
+                       chars_per_token=chars_per_token, link_limit=getattr(splitter, "link_limit", 0))
 
 
 # --- elle / yapay zekâ önerisiyle düzenleme -----------------------------------------------------
@@ -822,6 +852,7 @@ def apply_block_edits(board: LoadedBoard, verified_rails: list[dict], result: Bl
             applied.append(edit)
     final = [(g["kind"], sorted(g["refs"], key=natural_key), g["name"]) for g in groups]
     notes = list(result.notes) + [f"Düzenleme: {describe_edit(e)}" for e in applied]
+    sp.link_limit = result.link_limit
     edited = _assemble(board, verified_rails, sp, final, budget, chars_per_token, discrepancies, notes, result.hubs)
     edited.output_budget, edited.output_factor = result.output_budget, result.output_factor
     edited.link_rails = list(result.link_rails)

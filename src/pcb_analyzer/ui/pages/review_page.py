@@ -25,6 +25,7 @@ from ...config import AppConfig
 from ..state import AppState
 from .. import theme
 from ..widgets import PageHeader
+from ..awake import keep_awake
 from ..workers import BackgroundTask
 
 COLUMNS = ["No", "Grup", "Soru", "Kritiklik", "BRS", "Sonuç", "Kaynak", "Bulgu", "Özet"]
@@ -442,7 +443,9 @@ class ReviewPage(QWidget):
             notes = []
             d = doc
             run = dr.run_issues_review if issues_only else dr.run_all_model_review
-            res = run(d, settings, board, client, budget, cpt, rounds, max_out, report, cancelled, source, name, notes)
+            with keep_awake():
+                res = run(d, settings, board, client, budget, cpt, rounds, max_out, report, cancelled, source, name,
+                          notes)
             return run_id, res, d, board
 
         self.result, self.written = None, []
